@@ -20,6 +20,7 @@ import { z } from 'zod';
 import fs from 'node:fs/promises';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
+import { resolveVisionModel, selectVisionModel } from './vision-provider.js';
 import { runAuthoredBlenderJob, probeBlender } from '../blender/runner.js';
 import { blenderPreviewUrlForPath } from '../../lib/blender-preview.js';
 import type { ModelTarget } from './fallback.js';
@@ -85,41 +86,38 @@ const healthTool = tool({
 /**
  * T2 visual verification: score a preview render against the brief using a
  * vision model. Returns a match score (0–1) and targeted issue descriptions
- * the authoring agent can use to refine the PART. Skips cleanly when no
- * visionModel is configured (T1-only pipeline).
+ * the authoring agent can use to refine the PART. Uses the explicit Settings
+ * vision model first, otherwise the best available vision model; skips cleanly
+ * when none can serve the task (T1-only pipeline).
  */
 const scoreRenderTool = tool({
   description:
     'Score a Blender preview render against the asset brief using a vision model. ' +
     'Returns a match score (0–1) and specific issues to fix. ' +
-    'Only available when a vision model is configured in Settings.',
+    'Uses the explicit Settings vision model first, otherwise the best available vision model.',
   inputSchema: z.object({
     previewPath: z.string().min(1).describe('Absolute path to the preview PNG.'),
     brief: z.string().min(3).max(240).describe('The asset brief text.'),
   }),
   execute: async ({ previewPath, brief }) => {
-    const visionModelSpec = getSettings().blender?.visionModel;
-    if (!visionModelSpec) {
+    const selection = await selectVisionModel('asset-scoring');
+    if (!selection) {
       return {
         skipped: true as const,
-        reason: 'No visionModel configured in Settings → Blender → visionModel. T2 verification is disabled.',
+        reason:
+          'No vision model is available. Configure one in Settings → AI & Models → Vision model, or add an OpenRouter/Gemini/Ollama vision model. T2 verification is disabled.',
       };
     }
-
-    // Parse "providerId/modelId" format
-    const slashIdx = visionModelSpec.indexOf('/');
-    if (slashIdx < 0) {
+    const model = resolveVisionModel(selection.providerId, selection.modelId);
+    if (!model) {
       return {
         skipped: true as const,
-        reason: `visionModel format must be "providerId/modelId" (got: ${visionModelSpec}).`,
+        reason: `Vision model ${selection.providerId}/${selection.modelId} could not be resolved. Check the provider key and model id in Settings → AI & Models → Vision model.`,
       };
     }
-    const providerId = visionModelSpec.slice(0, slashIdx);
-    const modelId = visionModelSpec.slice(slashIdx + 1);
 
     try {
       const imageBuffer = await fs.readFile(previewPath);
-      const model = resolveModel(providerId, modelId);
 
       const result = await generateText({
         model: model as any,

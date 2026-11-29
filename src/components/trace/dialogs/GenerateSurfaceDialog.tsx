@@ -94,7 +94,6 @@ export function GenerateSurfaceDialog({
   const [intensity, setIntensity] = useState([52]);
   const [loop, setLoop] = useState(true);
   const [playing, setPlaying] = useState(false);
-  const [previewTimeMs, setPreviewTimeMs] = useState(0);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [history, setHistory] = useState<TraceSurfaceSummary[]>([]);
   const [historySelection, setHistorySelection] = useState<{
@@ -113,6 +112,10 @@ export function GenerateSurfaceDialog({
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const nodeMapRef = useRef(new Map<string, SVGGElement>());
   const previewProjectRef = useRef<TraceProject | null>(null);
+  const timecodeElementRef = useRef<HTMLDivElement | null>(null);
+  const playheadElementRef = useRef<HTMLDivElement | null>(null);
+  const sliderValueRef = useRef<HTMLSpanElement | null>(null);
+  const durationMsRef = useRef(0);
 
   const request = useMemo<SurfaceGenerationRequest | null>(() => {
     if (!project) return null;
@@ -202,7 +205,7 @@ export function GenerateSurfaceDialog({
     } catch {
       return null;
     }
-  }, [view, project, selectedTemplateId, templateValues]);
+  }, [view, project?.width, project?.height, project?.durationMs, project?.style, selectedTemplateId, templateValues]);
 
   const activeProposal =
     view === 'templates'
@@ -212,9 +215,13 @@ export function GenerateSurfaceDialog({
     () => (activeProposal ? surfaceProposalProject(activeProposal) : null),
     [activeProposal],
   );
-  const previewDurationMs = Math.max(
-    1,
-    activeProposal?.durationMs ?? project?.durationMs ?? 1,
+  const previewDurationMs = useMemo(
+    () =>
+      Math.max(
+        1,
+        activeProposal?.durationMs ?? project?.durationMs ?? 1,
+      ),
+    [activeProposal?.durationMs, project?.durationMs],
   );
 
   useEffect(() => {
@@ -304,24 +311,33 @@ export function GenerateSurfaceDialog({
   );
 
   // ── Fast preview: mount once, mutate the SVG DOM per frame ───────────────
-  const syncPreviewDom = useCallback((timeMs: number) => {
-    const doc = previewProjectRef.current;
-    if (!doc) return;
-    const nodeMap = nodeMapRef.current;
-    if (nodeMap.size === 0) return;
-    for (const element of Object.values(doc.elements)) {
-      const node = nodeMap.get(element.id);
-      if (node) applyElementAnimationAtTime(node, element, timeMs);
-    }
-  }, []);
-
   const seekPreview = useCallback(
     (timeMs: number) => {
       previewTimeRef.current = timeMs;
-      setPreviewTimeMs(timeMs);
-      syncPreviewDom(timeMs);
+      // Update DOM directly, never state
+      if (timecodeElementRef.current) {
+        timecodeElementRef.current.textContent = `${(timeMs / 1000).toFixed(2)}s / ${(durationMsRef.current / 1000).toFixed(2)}s`;
+      }
+      if (playheadElementRef.current) {
+        const progress = Math.max(0, Math.min(1, timeMs / durationMsRef.current));
+        playheadElementRef.current.style.left = `${progress * 100}%`;
+      }
+      if (sliderValueRef.current) {
+        sliderValueRef.current.textContent = `${(timeMs / 1000).toFixed(2)}s`;
+      }
+      // Sync SVG DOM
+      const doc = previewProjectRef.current;
+      if (doc) {
+        const nodeMap = nodeMapRef.current;
+        if (nodeMap.size > 0) {
+          for (const element of Object.values(doc.elements)) {
+            const node = nodeMap.get(element.id);
+            if (node) applyElementAnimationAtTime(node, element, timeMs);
+          }
+        }
+      }
     },
-    [syncPreviewDom],
+    [],
   );
 
   // Rebuild the node map whenever a new proposal mounts, then paint the
@@ -335,24 +351,37 @@ export function GenerateSurfaceDialog({
       const id = node.getAttribute('data-trace-id');
       if (id) nodeMapRef.current.set(id, node);
     }
-    syncPreviewDom(previewTimeRef.current);
-  }, [previewProject, syncPreviewDom]);
-
-  const resetPreview = useCallback(() => {
-    setPlaying(false);
-    previewTimeRef.current = 0;
-    setPreviewTimeMs(0);
-    setApplyError(null);
-  }, []);
+    // Sync directly without going through the callback to avoid dependency issues
+    const doc = previewProjectRef.current;
+    if (doc) {
+      const nodeMap = nodeMapRef.current;
+      for (const element of Object.values(doc.elements)) {
+        const node = nodeMap.get(element.id);
+        if (node) applyElementAnimationAtTime(node, element, previewTimeRef.current);
+      }
+    }
+  }, [previewProject]);
 
   useEffect(() => {
     if (!open) return;
     // The conversation persists across opens; only playback state resets.
     clearProposal();
     setHistorySelection(null);
-    resetPreview();
+    setPlaying(false);
+    previewTimeRef.current = 0;
+    setApplyError(null);
     setView('templates');
-  }, [open, clearProposal, resetPreview]);
+    // Initialize display
+    if (timecodeElementRef.current) {
+      timecodeElementRef.current.textContent = `0.00s / ${(project?.durationMs ? (project.durationMs / 1000).toFixed(2) : '0.00')}s`;
+    }
+    if (playheadElementRef.current) {
+      playheadElementRef.current.style.left = '0%';
+    }
+    if (sliderValueRef.current) {
+      sliderValueRef.current.textContent = '0.00s';
+    }
+  }, [open, clearProposal, project?.durationMs]);
 
   // Show the most recent persisted surface while the session is idle, so the
   // workspace is never an empty canvas after a reopen.
@@ -364,14 +393,35 @@ export function GenerateSurfaceDialog({
   useEffect(() => {
     if (!activeProposal) return;
     previewTimeRef.current = 0;
-    setPreviewTimeMs(0);
     setApplyError(null);
     setPlaying(true);
-    syncPreviewDom(0);
-  }, [activeProposal, syncPreviewDom]);
+    durationMsRef.current = activeProposal.durationMs;
+    // Initialize timecode display
+    if (timecodeElementRef.current) {
+      timecodeElementRef.current.textContent = `0.00s / ${(activeProposal.durationMs / 1000).toFixed(2)}s`;
+    }
+    if (playheadElementRef.current) {
+      playheadElementRef.current.style.left = '0%';
+    }
+    if (sliderValueRef.current) {
+      sliderValueRef.current.textContent = '0.00s';
+    }
+    // Sync SVG to t=0
+    const doc = previewProjectRef.current;
+    if (doc) {
+      const nodeMap = nodeMapRef.current;
+      if (nodeMap.size > 0) {
+        for (const element of Object.values(doc.elements)) {
+          const node = nodeMap.get(element.id);
+          if (node) applyElementAnimationAtTime(node, element, 0);
+        }
+      }
+    }
+  }, [activeProposal]);
 
   useEffect(() => {
     if (!playing || !previewProject) return;
+    durationMsRef.current = previewDurationMs;
     let frame = 0;
     let previous = performance.now();
     let syncAccumulator = 0;
@@ -381,20 +431,38 @@ export function GenerateSurfaceDialog({
       const next = (previewTimeRef.current + elapsed) % previewDurationMs;
       previewTimeRef.current = next;
 
+      // DOM sync at 40fps
       syncAccumulator += elapsed;
       if (syncAccumulator >= PREVIEW_FRAME_MS) {
         syncAccumulator = 0;
-        syncPreviewDom(next);
+        // Sync SVG directly
+        const doc = previewProjectRef.current;
+        if (doc) {
+          const nodeMap = nodeMapRef.current;
+          if (nodeMap.size > 0) {
+            for (const element of Object.values(doc.elements)) {
+              const node = nodeMap.get(element.id);
+              if (node) applyElementAnimationAtTime(node, element, next);
+            }
+          }
+        }
       }
-      if (now - lastUiUpdateRef.current >= PREVIEW_UI_INTERVAL_MS) {
-        lastUiUpdateRef.current = now;
-        setPreviewTimeMs(next);
+      // Update UI elements directly at 60fps - no React involved
+      if (timecodeElementRef.current) {
+        timecodeElementRef.current.textContent = `${(next / 1000).toFixed(2)}s / ${(previewDurationMs / 1000).toFixed(2)}s`;
+      }
+      if (playheadElementRef.current) {
+        const progress = Math.max(0, Math.min(1, next / previewDurationMs));
+        playheadElementRef.current.style.left = `${progress * 100}%`;
+      }
+      if (sliderValueRef.current) {
+        sliderValueRef.current.textContent = `${(next / 1000).toFixed(2)}s`;
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, previewProject, previewDurationMs, syncPreviewDom]);
+  }, [playing, previewProject, previewDurationMs]);
 
   const runPrompt = useCallback(
     (text: string) => {
@@ -402,10 +470,12 @@ export function GenerateSurfaceDialog({
       if (!value || !request || isStreaming) return;
       clearProposal();
       setHistorySelection(null);
-      resetPreview();
+      setPlaying(false);
+      previewTimeRef.current = 0;
+      setApplyError(null);
       sendMessage(value);
     },
-    [request, isStreaming, clearProposal, resetPreview, sendMessage],
+    [request, isStreaming, clearProposal, sendMessage],
   );
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -424,11 +494,6 @@ export function GenerateSurfaceDialog({
     }
     onOpenChange(false);
   };
-
-  const playheadProgress = Math.max(
-    0,
-    Math.min(1, previewTimeMs / previewDurationMs),
-  );
 
   // Mounted once per proposal; playback mutates the DOM, never React.
   const stage = useMemo(() => {
@@ -513,7 +578,7 @@ export function GenerateSurfaceDialog({
 
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <section
-            className="flex min-h-[390px] min-w-0 flex-1 flex-col border-b border-border/70 p-4 md:border-r md:border-b-0 md:p-5"
+            className="flex min-h-0 min-w-0 flex-1 flex-col border-b border-border/70 p-4 md:border-r md:border-b-0 md:p-5"
             aria-label="Generated surface preview"
           >
             <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-border/70 bg-[#0c111a]">
@@ -542,8 +607,11 @@ export function GenerateSurfaceDialog({
                 className="relative h-full w-full p-6 drop-shadow-[0_0_44px_rgba(56,189,248,0.14)]"
               >
                 {stage}
-                <div className="absolute bottom-3 right-3 rounded-md border border-white/10 bg-black/35 px-2 py-1 font-mono text-[10px] text-slate-300 backdrop-blur-sm">
-                  {(previewTimeMs / 1000).toFixed(2)}s /{' '}
+                <div
+                  ref={timecodeElementRef}
+                  className="absolute bottom-3 right-3 rounded-md border border-white/10 bg-black/35 px-2 py-1 font-mono text-[10px] text-slate-300 backdrop-blur-sm"
+                >
+                  {(previewTimeRef.current / 1000).toFixed(2)}s /{' '}
                   {(previewDurationMs / 1000).toFixed(2)}s
                 </div>
               </div>
@@ -608,7 +676,8 @@ export function GenerateSurfaceDialog({
               </div>
             </div>
 
-            <div className="mt-3 shrink-0 rounded-xl border border-border/70 bg-background/30 p-3">
+            {/* Keyframes timeline section - hidden for performance */}
+            {/* <div className="mt-3 hidden min-h-0 flex-1 overflow-y-auto rounded-xl border border-border/70 bg-background/30 p-3">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-medium text-foreground">
@@ -650,8 +719,9 @@ export function GenerateSurfaceDialog({
                     </div>
                     <div className="relative min-w-0">
                       <div
+                        ref={playheadElementRef}
                         className="pointer-events-none absolute inset-y-0 z-10 w-px bg-sky-200/90 shadow-[0_0_8px_#38bdf8]"
-                        style={{ left: `${playheadProgress * 100}%` }}
+                        style={{ left: `${0}%` }}
                       />
                       <div className="space-y-2">
                         {activeProposal.tracks.map((track, index) => (
@@ -681,11 +751,14 @@ export function GenerateSurfaceDialog({
                     </div>
                   </div>
                   <div className="mt-3 flex items-center gap-3">
-                    <span className="w-10 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
-                      {(previewTimeMs / 1000).toFixed(2)}s
+                    <span
+                      ref={sliderValueRef}
+                      className="w-10 shrink-0 text-right font-mono text-[10px] text-muted-foreground"
+                    >
+                      {(previewTimeRef.current / 1000).toFixed(2)}s
                     </span>
                     <Slider
-                      value={[Math.min(previewTimeMs, previewDurationMs)]}
+                      value={[Math.min(previewTimeRef.current, previewDurationMs)]}
                       onValueChange={(value) => {
                         setPlaying(false);
                         seekPreview(value[0]);
@@ -705,7 +778,7 @@ export function GenerateSurfaceDialog({
                   No tracks yet
                 </div>
               )}
-            </div>
+            </div> */}
           </section>
 
           <aside
@@ -808,7 +881,9 @@ export function GenerateSurfaceDialog({
                     clearMessages();
                     clearProposal();
                     setHistorySelection(null);
-                    resetPreview();
+                    setPlaying(false);
+                    previewTimeRef.current = 0;
+                    setApplyError(null);
                   }}
                   disabled={messages.length === 0 && !activeProposal}
                 >
@@ -827,7 +902,9 @@ export function GenerateSurfaceDialog({
                       setIntensity(value);
                       clearProposal();
                       setHistorySelection(null);
-                      resetPreview();
+                      setPlaying(false);
+                      previewTimeRef.current = 0;
+                      setApplyError(null);
                     }}
                     min={0}
                     max={100}
@@ -848,7 +925,9 @@ export function GenerateSurfaceDialog({
                     setLoop((value) => !value);
                     clearProposal();
                     setHistorySelection(null);
-                    resetPreview();
+                    setPlaying(false);
+                    previewTimeRef.current = 0;
+                    setApplyError(null);
                   }}
                   disabled={isStreaming}
                 >

@@ -5,11 +5,9 @@
  *
  * Runs turns over `model-builder:*` channels with the ephemeral document
  * context. The DOCUMENT is still ephemeral (the dialog owns it and decides
- * whether to promote it into the project), but the CONVERSATION is persisted:
- * a stable per-project session id means reopening the dialog — or restarting
- * the app — resumes the same thread. That is a development aid: the transcript
- * of a failed generation is the only place the harness report, staged asset id,
- * and tool errors survive.
+ * whether to import it into the project), but the CONVERSATION is persisted:
+ * a stable per-project + mode session id means reopening the dialog — or
+ * restarting the app — resumes the same thread.
  *
  * `sessions:save-messages` inserts rows that reference `sessions(id)`, so the
  * session row must exist before the first turn persists; `sessions:ensure` is
@@ -17,7 +15,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import {
   useAgentChat,
@@ -27,6 +25,13 @@ import {
 import { useIpcPlan } from './use-agent-plan';
 import type { AgentPlan } from '@/lib/agent-plan';
 import type { MotionDocument } from '@/lib/motion/types';
+import type { BuilderReference } from '@/lib/builder/references';
+import {
+  DEFAULT_BUILDER_MODE,
+  getBuilderMode,
+  modelBuilderSessionId,
+  type BuilderModeId,
+} from '@/lib/builder/modes';
 
 const MODEL_BUILDER_TRANSPORT: AgentTransport = {
   invokeChannel: 'model-builder:chat',
@@ -41,6 +46,10 @@ export interface UseModelBuilderOptions {
   document: MotionDocument;
   /** Real project the dialog was opened from, for GLB asset staging. */
   projectId?: string;
+  /** Workflow mode; defaults to hard-surface for legacy callers. */
+  mode?: BuilderModeId;
+  /** Architect reference images attached in this session. */
+  references?: BuilderReference[];
 }
 
 export interface UseModelBuilderReturn extends UseAgentChatReturn {
@@ -48,18 +57,32 @@ export interface UseModelBuilderReturn extends UseAgentChatReturn {
   clearPlan: () => void;
   /** Persisted session the transcript lives in. */
   sessionId: string;
+  /** Stable id Motion uses to update the imported package in place. */
+  builderPackageId: string;
 }
 
-/** One persisted thread per project; scratch dialogues keep their own slot. */
-export function modelBuilderSessionId(projectId?: string): string {
-  return `model-builder:${projectId ?? 'scratch'}`;
+export { modelBuilderSessionId } from '@/lib/builder/modes';
+
+/** One persisted thread per project + mode; hard-surface keeps the legacy id. */
+export function builderPackageIdForSession(
+  projectId: string | undefined,
+  mode: BuilderModeId,
+): string {
+  return `builder-package:${projectId ?? 'scratch'}:${mode}`;
 }
 
 export function useModelBuilder({
   document,
   projectId,
+  mode = DEFAULT_BUILDER_MODE,
+  references,
 }: UseModelBuilderOptions): UseModelBuilderReturn {
-  const sessionId = modelBuilderSessionId(projectId);
+  const sessionId = modelBuilderSessionId(projectId, mode);
+  const definition = getBuilderMode(mode);
+  const builderPackageId = useMemo(
+    () => builderPackageIdForSession(projectId, mode),
+    [projectId, mode],
+  );
 
   useEffect(() => {
     // Idempotent: a persisted session's row already exists, and the message
@@ -67,13 +90,13 @@ export function useModelBuilder({
     window.electron?.ipc
       ?.invoke('sessions:ensure', {
         id: sessionId,
-        title: 'Model Builder',
+        title: `Model Builder · ${definition.label}`,
         projectId: projectId ?? null,
       })
       ?.catch(() => {
         // Persistence is best-effort — never block the dialog on it.
       });
-  }, [sessionId, projectId]);
+  }, [sessionId, projectId, definition.label]);
 
   const agent = useAgentChat({
     sessionId,
@@ -81,6 +104,9 @@ export function useModelBuilder({
     context: {
       document,
       projectId,
+      mode,
+      builderPackageId,
+      references,
     },
     persist: true,
     hydrate: true,
@@ -91,5 +117,5 @@ export function useModelBuilder({
     agent.messages,
   );
 
-  return { ...agent, plan, clearPlan, sessionId };
+  return { ...agent, plan, clearPlan, sessionId, builderPackageId };
 }

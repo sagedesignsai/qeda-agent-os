@@ -228,7 +228,13 @@ export function MessageList({
                           {Object.entries(input).map(([k, v]) => (
                             <div key={k}>
                               <span className="font-medium">{k}: </span>
-                              <code className="text-xs">{String(v)}</code>
+                              {k === 'code' || k === 'part' ? (
+                                <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 font-mono text-[10px]">
+                                  {String(v)}
+                                </pre>
+                              ) : (
+                                <code className="text-xs">{String(v)}</code>
+                              )}
                             </div>
                           ))}
                         </div>

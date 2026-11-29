@@ -186,27 +186,47 @@ async function getOllamaVisionCapabilities(): Promise<VisionCapability[]> {
   }
 }
 
-/** The explicit Settings choice, if one is set. */
-function explicitSelection(): VisionModelSelection | null {
-  const settings = getSettings();
-  const explicit = settings.blender?.visionModel;
+/**
+ * Parse a `visionModel` spec into provider + model.
+ *
+ * Format: `"providerId/modelId"`. A bare `"modelId"` (no slash) assumes the
+ * first available vision provider. The split is on the FIRST slash, because
+ * model ids themselves can contain slashes (e.g. OpenRouter's
+ * `nvidia/nemotron-3.5-super-vl:free` → `openrouter/nvidia/nemotron-3.5-super-vl:free`).
+ * Empty / whitespace-only / `offline` specs return null.
+ */
+export function parseVisionModelSpec(
+  spec: string | null | undefined,
+): { providerId: string; modelId: string } | null {
+  const explicit = spec?.trim();
   if (!explicit) return null;
 
-  // Format: "providerId/modelId" or "modelId" (assume first available provider)
   const slashIndex = explicit.indexOf('/');
   const providerId =
     slashIndex === -1
       ? VISION_MODELS[0]?.providerId
       : explicit.slice(0, slashIndex);
   const modelId = slashIndex === -1 ? explicit : explicit.slice(slashIndex + 1);
-  if (!providerId || providerId === 'offline') return null;
+  if (!providerId || !modelId || providerId === 'offline') return null;
+
+  return { providerId, modelId };
+}
+
+/** The explicit Settings choice, if one is set. */
+function explicitSelection(): VisionModelSelection | null {
+  const settings = getSettings();
+  const explicit = settings.blender?.visionModel?.trim();
+  if (!explicit) return null;
+
+  const parsed = parseVisionModelSpec(explicit);
+  if (!parsed) return null;
 
   return {
-    providerId,
-    modelId,
+    providerId: parsed.providerId,
+    modelId: parsed.modelId,
     modelName: `User choice: ${explicit}`,
-    offline: providerId === 'ollama',
-    reason: 'User-configured vision model (Settings → Blender → visionModel)',
+    offline: parsed.providerId === 'ollama',
+    reason: 'User-configured vision model (Settings → AI & Models → Vision model)',
   };
 }
 
@@ -324,7 +344,7 @@ export async function getVisionStatus(): Promise<{
 
   return {
     available: all.length > 0,
-    configured: settings.blender?.visionModel ?? null,
+    configured: settings.blender?.visionModel?.trim() || null,
     recommended,
     allOptions: all,
     note:

@@ -11,6 +11,14 @@ import type { UIMessage } from 'ai';
 import type { Session } from '../db/sessions.js';
 import type { AppSettings } from '../ai/settings.js';
 import type { MotionDocument } from '../../lib/motion/types';
+import type { BuilderModeId } from '../../lib/builder/modes';
+import type { BuilderReference } from '../../lib/builder/references';
+import type {
+  BuilderLivePickResult,
+  BuilderLiveSnapshot,
+  BuilderLiveStatus,
+  BuilderLiveViewport,
+} from '../../lib/builder/live';
 import type { TraceProject } from '../../lib/trace/types';
 import type { SvgAnimationRequest, TraceAnimationPlan } from '../../lib/trace/animation-plan';
 import type {
@@ -57,6 +65,7 @@ import type {
   ResearchSourceWithEvidence,
 } from '../db/research.js';
 import type { ServiceStatus } from '../services/keys.js';
+import type { VisionModelSelection } from '../ai/vision-provider.js';
 import type {
   TtsAsset,
   TtsAssetPage,
@@ -181,6 +190,7 @@ export type { Notebook, Page, PageVersion, SearchHit, RecentPage };
 export type { Block };
 export type { ResearchRun, ResearchSourceWithEvidence };
 export type { ServiceStatus };
+export type { VisionModelSelection };
 export type {
   BuilderEngine,
   McpServerSettings,
@@ -1002,6 +1012,12 @@ export interface IpcChannels {
     req: { providerId: string };
     res: { models: string[]; error?: string };
   };
+  /**
+   * Vision-capable models currently available (keyed providers + installed
+   * Ollama vision models), best first. What automatic vision selection picks
+   * when `blender.visionModel` is unset.
+   */
+  'vision-models:list': { req: void; res: VisionModelSelection[] };
 
   // ── Ollama Local Models ─────────────────────────────────────────────────────
   /** Check if Ollama server is running and reachable. */
@@ -2255,6 +2271,10 @@ export interface IpcChannels {
       messages: UIMessage[];
       context: {
         document: MotionDocument;
+        projectId?: string;
+        mode?: BuilderModeId;
+        builderPackageId?: string;
+        references?: BuilderReference[];
       };
     };
     res: void;
@@ -2273,6 +2293,55 @@ export interface IpcChannels {
   'model-builder:plan-event': { data: AgentPlanEvent };
   /** Pushed after a turn completes with the updated ephemeral document. */
   'model-builder:doc-updated': { document: MotionDocument };
+  /** Attach an Architect reference image; copied into the builder workspace. */
+  'model-builder:pick-reference': {
+    req: { sessionId?: string } | void;
+    res: {
+      reference: BuilderReference | null;
+      error?: string;
+    };
+  };
+
+  // ── Model Builder live Blender session (Architect mode) ──────────────────
+  'builder-live:status': { req: void; res: BuilderLiveStatus };
+  'builder-live:connect': { req: void; res: BuilderLiveStatus };
+  /**
+   * Open the GUI Blender on the live host/port if it is not already reachable,
+   * then wait for the MCP add-on's socket. Never starts a second copy when the
+   * open Blender already answers.
+   */
+  'builder-live:launch': {
+    req: void;
+    res: {
+      launched: boolean;
+      alreadyRunning?: boolean;
+      pid?: number;
+      path?: string;
+      error?: string;
+      status: BuilderLiveStatus;
+    };
+  };
+  'builder-live:disconnect': { req: void; res: BuilderLiveStatus };
+  'builder-live:snapshot': {
+    req: { maxAgeMs?: number } | void;
+    res: BuilderLiveSnapshot;
+  };
+  'builder-live:viewport': {
+    req: { sessionId: string; maxSize?: number; fresh?: boolean };
+    res: BuilderLiveViewport;
+  };
+  'builder-live:pick': {
+    req: { x: number; y: number };
+    res: BuilderLivePickResult;
+  };
+  'builder-live:frame': {
+    req: { frame: number };
+    res: { frame: number };
+  };
+  'builder-live:select': {
+    req: { names: string[] };
+    res: { selected: string };
+  };
 
   // ── Document Drafter (Professional Document Drafting Agent) ───────────────
   /**

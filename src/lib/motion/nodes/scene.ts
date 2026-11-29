@@ -18,7 +18,16 @@ export const sceneGroup: MotionNodeTypeDefinition = {
   label: 'Group',
   category: 'scene',
   description: 'A transformable parent for organizing scene objects.',
-  propsSchema: z.object({ opacity: z.number().min(0).max(1).default(1) }),
+  propsSchema: z.object({
+    opacity: z.number().min(0).max(1).default(1),
+    /**
+     * Model Builder provenance. Present only on package roots; used to update
+     * an imported package in place instead of duplicating it.
+     */
+    builderPackageId: z.string().min(1).optional(),
+    builderMode: z.enum(['architect', 'hard-surface']).optional(),
+    builderName: z.string().min(1).optional(),
+  }),
   defaultProps: { opacity: 1 },
   animatableProperties: {
     opacity: { description: 'Group opacity inherited by its child nodes.' },

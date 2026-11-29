@@ -233,7 +233,12 @@ function getFriendlyToolSummary(
     }
     case 'execute_blender_code':
     case 'mcp_blender_execute_blender_code':
+    case 'builder.live.execute':
       title = 'Execute Python in Blender';
+      break;
+    case 'builder.live.viewport':
+    case 'builder.architect.preview':
+      title = 'Capture camera-matched Blender preview';
       break;
     case 'look':
     case 'mcp_blender_look': {

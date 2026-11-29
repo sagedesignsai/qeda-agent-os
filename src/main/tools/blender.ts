@@ -27,6 +27,7 @@ import { runBlenderJob, runAuthoredBlenderJob, type BlenderReport } from '../ble
 import { getMotionAssetStore } from '../motion/service';
 import { blenderPreviewUrlForPath } from '../../lib/blender-preview.js';
 import type { MotionAsset } from '../../lib/motion/types';
+import { motionVector3Schema } from '../../lib/motion/nodes/definition';
 import { mcpManager } from '../ai/mcp/manager.js';
 
 const nodePlacementSchema = {
@@ -34,9 +35,9 @@ const nodePlacementSchema = {
   nodeId: z.string().min(1).describe('Node id for the placed model.gltf node.'),
   transform: z
     .object({
-      position: z.tuple([z.number(), z.number(), z.number()]).optional(),
-      rotation: z.tuple([z.number(), z.number(), z.number()]).optional(),
-      scale: z.tuple([z.number(), z.number(), z.number()]).optional(),
+      position: motionVector3Schema.optional(),
+      rotation: motionVector3Schema.optional(),
+      scale: motionVector3Schema.optional(),
     })
     .optional(),
 } as const;
@@ -104,7 +105,7 @@ export function buildBlenderPlacementOps(args: {
  * Returns null when staging is unavailable (no project id) or fails;
  * callers fall back to direct registration (ephemeral preview only).
  */
-async function stageModelIntoProject(
+export async function stageModelIntoProject(
   projectId: string,
   sourcePath: string,
 ): Promise<MotionAsset | null> {
@@ -120,6 +121,31 @@ async function stageModelIntoProject(
   } catch {
     return null;
   }
+}
+
+/**
+ * Tag a generated/imported model asset with its Model Builder package.
+ *
+ * The preview document is a viewer; `lib/builder/model-package.ts` reads this
+ * metadata to build the grouped import batch. Without the tag a generated node
+ * would be just another loose model in the scene.
+ */
+function withBuilderMetadata(
+  context: MotionToolContext,
+  metadata: Record<string, unknown>,
+  collection: string,
+): Record<string, unknown> {
+  if (!context.builderPackage) return metadata;
+  return {
+    ...metadata,
+    builderPackage: {
+      packageId: context.builderPackage.packageId,
+      name: context.builderPackage.name,
+      mode: context.builderPackage.mode,
+      collection,
+      createdAt: new Date().toISOString(),
+    },
+  };
 }
 
 /** Shared asset+node placement through the ops pipeline (never throws). */
@@ -390,15 +416,19 @@ export function createBlenderTools(context: MotionToolContext) {
           mimeType: staged?.mimeType,
           hash: staged?.hash,
           assetId: staged?.id,
-          metadata: {
-            brief,
-            style,
-            seed,
-            generatedBy: 'blender-5.2-authored',
-            previewPath: job.previewPath,
-            report: job.report,
-            sourceGlbPath: job.glbPath,
-          },
+          metadata: withBuilderMetadata(
+            context,
+            {
+              brief,
+              style,
+              seed,
+              generatedBy: 'blender-5.2-authored',
+              previewPath: job.previewPath,
+              report: job.report,
+              sourceGlbPath: job.glbPath,
+            },
+            nodeName,
+          ),
         });
         if ('error' in placed && placed.error) {
           return {
@@ -459,7 +489,9 @@ export function createBlenderTools(context: MotionToolContext) {
         mimeType: staged?.mimeType,
         hash: staged?.hash,
         assetId: staged?.id,
-        metadata: {
+        metadata: withBuilderMetadata(
+        context,
+        {
           brief,
           style,
           seed,
@@ -467,6 +499,8 @@ export function createBlenderTools(context: MotionToolContext) {
           previewPath: job.previewPath,
           sourceGlbPath: job.glbPath,
         },
+        nodeName,
+      ),
       });
       if (placed.error) {
         return {
@@ -511,9 +545,9 @@ export function createBlenderTools(context: MotionToolContext) {
       nodeId: z.string().min(1).describe('Node id for the placed model.gltf node.'),
       transform: z
         .object({
-          position: z.tuple([z.number(), z.number(), z.number()]).optional(),
-          rotation: z.tuple([z.number(), z.number(), z.number()]).optional(),
-          scale: z.tuple([z.number(), z.number(), z.number()]).optional(),
+          position: motionVector3Schema.optional(),
+          rotation: motionVector3Schema.optional(),
+          scale: motionVector3Schema.optional(),
         })
         .optional(),
     }),
@@ -549,10 +583,14 @@ export function createBlenderTools(context: MotionToolContext) {
           mimeType: staged?.mimeType ?? (isGltf ? 'model/gltf+json' : 'model/gltf-binary'),
           hash: staged?.hash,
           assetId: staged?.id,
-          metadata: {
-            importedBy: 'blender-asset-import',
-            sourcePath: glbPath,
-          },
+          metadata: withBuilderMetadata(
+            context,
+            {
+              importedBy: 'blender-asset-import',
+              sourcePath: glbPath,
+            },
+            nodeName,
+          ),
         });
         if (placed.error) {
           return {
@@ -760,11 +798,15 @@ print(f"SYNC_EXPORT_OK:{active_name}")
           mimeType: staged?.mimeType ?? 'model/gltf-binary',
           hash: staged?.hash,
           assetId: staged?.id,
-          metadata: {
-            importedBy: 'blender-session-sync',
-            sourcePath: syncFile,
-            objectName: objectName ?? undefined,
-          },
+          metadata: withBuilderMetadata(
+            context,
+            {
+              importedBy: 'blender-session-sync',
+              sourcePath: syncFile,
+              objectName: objectName ?? undefined,
+            },
+            nodeName,
+          ),
         });
 
         if (placed.error) {

@@ -6,20 +6,26 @@
  * The Model Builder `ToolLoopAgent` is exposed to a parent agent (Motion
  * Copilot, Desktop Agent) as a single `buildModel` tool. The parent delegates
  * context-heavy 3D construction to an isolated subagent; only a concise
- * summary returns to the parent context (see `toModelOutput` rationale in
- * node_modules/ai/docs/03-agents/06-subagents.mdx).
+ * summary returns to the parent context.
  *
- * Key rules from the SDK docs, honoured here:
- *  - Fresh subagent per delegation (doc snapshot at construction).
- *  - `abortSignal` propagates to the subagent for cancellation.
- *  - Subagents cannot use `toolApproval` — Model Builder tools are
- *    approval-free (destructive ops are handled via plan tokens upstream).
- *  - Instructions demand a final summary so the parent gets useful signal.
+ * Since Model Builder now produces a model package instead of editing the
+ * project scene directly, the subagent runs against an ephemeral preview
+ * document and imports the resulting package into the live project once, as
+ * ordinary undoable ops. That keeps the parent's scene untouched while the
+ * builder works and preserves the grouped-collection import contract.
  */
 import { readUIMessageStream, toUIMessageStream, tool } from 'ai';
 import { z } from 'zod';
 import { createModelBuilderAgent } from '../ai/model-builder-agent';
 import type { ModelTarget } from '../ai/fallback';
+import { createBlankMotionDocument } from '../../lib/motion/defaults';
+import { applyMotionOps } from '../../lib/motion/ops';
+import type { MotionApplyResult } from '../../lib/motion/plan';
+import { planMotionCommand } from '../../lib/motion/engine-contract';
+import {
+  buildBuilderPackageImportOps,
+  collectLatestBuilderPackage,
+} from '../../lib/builder/model-package';
 import type { MotionToolContext } from './motion';
 
 export interface ModelBuilderSubagentOptions {
@@ -37,6 +43,8 @@ export interface ModelBuilderSubagentSummary {
   nodesAdded: number;
   assetsAdded: number;
   revision: number;
+  packageId?: string;
+  collections?: number;
   text?: string;
 }
 
@@ -52,11 +60,25 @@ const buildModelInputSchema = z.object({
     .describe('Preferred material style if Blender generation is used.'),
 });
 
+function previewDocument(projectId: string | undefined, name: string) {
+  const doc = createBlankMotionDocument({
+    id: projectId ?? `model-builder-subagent-${Date.now()}`,
+    name: 'Model Builder',
+  });
+  // The preview is a viewer; the starter headline is not part of the package.
+  const nodes = doc.scene.nodes.filter((node) => node.type !== 'text.title');
+  doc.scene.nodes = nodes;
+  doc.scenes = doc.scenes.map((scene) =>
+    scene.id === doc.activeSceneId ? { ...scene, nodes } : scene,
+  );
+  return doc;
+}
+
 export function createModelBuilderSubagentTool(opts: ModelBuilderSubagentOptions) {
   return tool({
     description:
       'Delegate a complex 3D modeling task to the Model Builder subagent. ' +
-      'The subagent autonomously plans and builds geometry/materials/lighting and returns a summary. ' +
+      'The subagent autonomously plans and builds a model package (geometry, materials, optional collections) and imports it into the current scene as one grouped collection. ' +
       'Use for hero assets or multi-part models; for simple node tweaks use motion.scene.director directly.',
     inputSchema: buildModelInputSchema,
     // Streaming subagent per SDK docs 06-subagents.mdx: generator yields
@@ -67,12 +89,30 @@ export function createModelBuilderSubagentTool(opts: ModelBuilderSubagentOptions
       const beforeAssets = before.assets.length;
       const beforeRevision = before.revision;
 
-      // Construct per-call: instructions snapshot the live document.
+      // The builder works against its own preview; the user's project is only
+      // touched by the final package import after the agent has finished.
+      let preview = previewDocument(opts.projectId, task.slice(0, 80));
+      const packageId = `builder-package:${opts.projectId ?? before.meta.id}:subagent-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const applyPreview = (plan: ReturnType<typeof planMotionCommand>): MotionApplyResult => {
+        const next = applyMotionOps(preview, plan.ops);
+        preview = next;
+        return {
+          document: next,
+          revision: next.revision,
+          applied: plan.ops.length,
+          diff: plan.diff,
+          warnings: [],
+        };
+      };
+
       const subagent = await createModelBuilderAgent({
-        getDocument: opts.getDocument,
-        apply: opts.apply,
+        getDocument: () => preview,
+        apply: applyPreview,
         target: opts.target,
         projectId: opts.projectId,
+        mode: 'hard-surface',
+        builderPackageId: packageId,
+        forSubagent: true,
       });
 
       try {
@@ -88,19 +128,49 @@ export function createModelBuilderSubagentTool(opts: ModelBuilderSubagentOptions
         }
 
         const text = (await result.text)?.trim() ?? 'Model build complete.';
+        const builderPackage = collectLatestBuilderPackage(preview);
+        let importError: string | undefined;
+        let imported = false;
+        if (builderPackage) {
+          try {
+            const projectNow = opts.getDocument();
+            const importPlan = buildBuilderPackageImportOps(
+              projectNow,
+              builderPackage,
+            );
+            const applied = opts.apply(
+              planMotionCommand(projectNow, importPlan.ops, {
+                now: new Date().toISOString(),
+              }),
+            );
+            imported = applied.applied > 0;
+            const applyError = applied.warnings.find(
+              (warning) => warning.code === 'APPLY_ERROR',
+            );
+            if (applyError) importError = applyError.message;
+          } catch (error) {
+            importError = error instanceof Error ? error.message : String(error);
+          }
+        }
+
         const after = opts.getDocument();
         const afterNodes = after.scenes.reduce((s, sc) => s + sc.nodes.length, 0);
         const afterAssets = after.assets.length;
+        const success = Boolean(builderPackage) && imported && !importError;
 
         const summary: ModelBuilderSubagentSummary = {
-          success: true,
+          success,
           summary:
             `Built task: ${task.slice(0, 120)}.` +
-            ` Nodes ${beforeNodes}→${afterNodes}, assets ${beforeAssets}→${afterAssets}, revision ${beforeRevision}→${after.revision}.` +
+            ` Package ${builderPackage?.collections.length ?? 0} collection(s);` +
+            ` nodes ${beforeNodes}→${afterNodes}, assets ${beforeAssets}→${afterAssets}, revision ${beforeRevision}→${after.revision}.` +
+            (importError ? ` Import failed: ${importError}.` : '') +
             ` Subagent said: ${text.slice(0, 800)}`,
           nodesAdded: afterNodes - beforeNodes,
           assetsAdded: afterAssets - beforeAssets,
           revision: after.revision,
+          packageId: builderPackage?.packageId,
+          collections: builderPackage?.collections.length,
           text,
         };
         return summary;

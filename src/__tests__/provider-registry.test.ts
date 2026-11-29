@@ -2,6 +2,7 @@ import {
   PROVIDERS,
   envApiKey,
   getProvider,
+  peekEnvApiKey,
   pickDefaultProvider,
 } from '../main/ai/registry';
 
@@ -132,5 +133,58 @@ describe('pickDefaultProvider', () => {
     // must choose one from the live list.
     delete process.env.GROQ_API_KEY;
     expect(pickDefaultProvider()).toEqual({ provider: 'opencode', model: '' });
+  });
+});
+
+describe('environment key rotation', () => {
+  const names = [
+    'QEDA_TEST_ROTATION_KEY_A',
+    'QEDA_TEST_ROTATION_KEY_B',
+    'QEDA_TEST_ROTATION_KEY_C',
+  ];
+
+  beforeEach(() => {
+    for (const name of names) delete process.env[name];
+  });
+
+  afterAll(() => {
+    for (const name of names) delete process.env[name];
+  });
+
+  it('starts with the highest-priority key and wraps in order', () => {
+    process.env[names[0]] = 'first';
+    process.env[names[1]] = 'second';
+    process.env[names[2]] = 'third';
+
+    // A unique id keeps this independent of rotation state accumulated by
+    // other tests in this file.
+    const provider = {
+      id: 'qeda-test-rotation-order',
+      name: 'Rotation test',
+      apiKeyEnvs: names,
+    };
+
+    expect(envApiKey(provider)).toBe('first');
+    expect(envApiKey(provider)).toBe('second');
+    expect(envApiKey(provider)).toBe('third');
+    expect(envApiKey(provider)).toBe('first');
+  });
+
+  it('peekEnvApiKey does not advance the rotation cursor', () => {
+    process.env[names[0]] = 'first';
+    process.env[names[1]] = 'second';
+
+    const provider = {
+      id: 'qeda-test-rotation-peek',
+      name: 'Rotation peek test',
+      apiKeyEnvs: names,
+    };
+
+    expect(peekEnvApiKey(provider)).toBe('first');
+    expect(peekEnvApiKey(provider)).toBe('first');
+    // The probe left the cursor untouched, so the first real request still
+    // receives the primary key.
+    expect(envApiKey(provider)).toBe('first');
+    expect(envApiKey(provider)).toBe('second');
   });
 });

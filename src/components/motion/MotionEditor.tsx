@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -44,6 +45,7 @@ import { motionStore, useMotionSnapshot } from '@/hooks/use-motion-store';
 import { useMotionExport } from '@/hooks/use-motion-export';
 import { useMotionCopilot } from '@/hooks/use-motion-copilot';
 import { createMotionId } from '@/lib/motion/ids';
+import { buildBuilderPackageImportOps } from '@/lib/builder/model-package';
 import { listMotionNodeTypes } from '@/lib/motion/node-registry';
 import { buildMotionSceneCreation } from '@/lib/motion/scene-create';
 
@@ -560,33 +562,42 @@ export function MotionEditor({
         open={modelBuilderOpen}
         onOpenChange={setModelBuilderOpen}
         projectId={doc.meta.id}
-        onSave={(built) => {
-          // The Model Builder document is blank except for the generated model.
-          // Replacing the open project with it would silently delete every
-          // existing scene, track and asset reference, so make the replacement
-          // explicit and keep the project's own name.
-          const currentProject = motionStore.getDocument();
-          const confirmed = window.confirm(
-            `Save this model by replacing the current project "${currentProject.meta.name}"? ` +
-              'The existing scenes and animation will be removed. Save a copy first if you want to keep them.',
-          );
-          if (!confirmed) return false;
-          motionStore.loadDocument({
-            ...built,
-            // The Model Builder document starts near revision 0. Writing that
-            // over a mature project would move its revision backwards and can
-            // collide with existing backup filenames, so continue the project's
-            // revision sequence.
-            revision: currentProject.revision + 1,
-            meta: {
-              ...built.meta,
-              id: currentProject.meta.id,
-              name: currentProject.meta.name,
-              updatedAt: new Date().toISOString(),
-            },
-          });
-          void motionProject.saveNow();
-          return true;
+        onImport={(builderPackage) => {
+          try {
+            const currentProject = motionStore.getDocument();
+            const plan = buildBuilderPackageImportOps(
+              currentProject,
+              builderPackage,
+            );
+            if (plan.ops.length === 0) {
+              toast.error('The model package is empty.');
+              return false;
+            }
+            const result = motionStore.commit(
+              plan.created ? 'Import model package' : 'Update model package',
+              plan.ops,
+              // The user explicitly clicked Import, and a re-import replaces
+              // the package's own descendants. That approval is scoped to this
+              // package only; unrelated scene nodes are never touched.
+              { approved: true },
+            );
+            if (result.status === 'rejected') {
+              toast.error(result.error?.message ?? 'Could not import the model package.');
+              return false;
+            }
+            toast.success(
+              `${builderPackage.name} imported (${builderPackage.collections.length} collection${builderPackage.collections.length === 1 ? '' : 's'}).`,
+            );
+            void motionProject.saveNow();
+            return true;
+          } catch (error) {
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : 'Could not import the model package.',
+            );
+            return false;
+          }
         }}
       />
     </div>

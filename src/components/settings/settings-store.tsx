@@ -38,6 +38,12 @@ export interface SettingsSnapshot {
   activeProvider: string;
   activeModel: string;
   fallbackEnabled: boolean;
+  /**
+   * Optional vision provider/model override in `providerId/modelId` form
+   * (stored as `blender.visionModel`). Empty string means automatic vision
+   * model selection (OpenRouter free → Gemini → Ollama).
+   */
+  visionModel: string;
   /** RAG embedding endpoint + model; empty means "fall back to the environment". */
   embeddingProvider: string;
   embeddingModel: string;
@@ -75,6 +81,7 @@ const EMPTY: SettingsSnapshot = {
   activeProvider: '',
   activeModel: '',
   fallbackEnabled: true,
+  visionModel: '',
   embeddingProvider: '',
   embeddingModel: '',
   builderEngine: 'local',
@@ -117,13 +124,19 @@ export function SettingsStoreProvider({
 
     let cancelled = false;
     window.electron.ipc
-      .invoke<Partial<SettingsSnapshot>>('settings:get')
+      .invoke<
+        Partial<SettingsSnapshot> & {
+          blender?: { visionModel?: string };
+        }
+      >('settings:get')
       .then((s) => {
         if (cancelled) return undefined;
         setSnapshot({
           ...EMPTY,
           ...s,
           fallbackEnabled: s.fallbackEnabled !== false,
+          // `settings:get` returns `blender.visionModel`; flatten it for the UI.
+          visionModel: s.blender?.visionModel ?? s.visionModel ?? '',
         });
         return undefined;
       })
@@ -140,8 +153,27 @@ export function SettingsStoreProvider({
     setSaving(true);
     try {
       await window.electron.ipc.invoke('settings:save', patch);
+      // Sections save nested shapes (`blender.visionModel`), while the snapshot
+      // exposes the flattened `visionModel`. Mirror the nested value so a
+      // consumer added later does not read a stale override after save.
+      const nextSnapshot: Record<string, unknown> = { ...patch };
+      const blenderPatch = nextSnapshot.blender;
+      if (
+        blenderPatch &&
+        typeof blenderPatch === 'object' &&
+        !Array.isArray(blenderPatch)
+      ) {
+        const visionModel = (blenderPatch as { visionModel?: unknown })
+          .visionModel;
+        if (typeof visionModel === 'string') {
+          nextSnapshot.visionModel = visionModel;
+        }
+      }
+      delete nextSnapshot.blender;
       setSnapshot((prev) =>
-        prev ? { ...prev, ...(patch as Partial<SettingsSnapshot>) } : prev,
+        prev
+          ? { ...prev, ...(nextSnapshot as Partial<SettingsSnapshot>) }
+          : prev,
       );
     } finally {
       setSaving(false);

@@ -10,6 +10,7 @@
 
 import { ipcMain, type BrowserWindow } from 'electron';
 import { listProviderModels } from '../../ai/provider';
+import { listAvailableVisionModels } from '../../ai/vision-provider';
 import { PROVIDERS, peekEnvApiKey } from '../../ai/registry';
 import {
   getSettings,
@@ -94,6 +95,11 @@ export function registerSettingsHandlers({
       // Whether an encrypted GitHub PAT is stored for cloning private repos
       // into the E2B sandbox. The value itself never leaves the main process.
       githubPatSet: Boolean(s.githubPat),
+      // Blender + vision configuration. No secrets live under `blender`, so it
+      // is safe to hand to the renderer. `blender.visionModel` is the optional
+      // vision provider/model override in `providerId/modelId` form; empty
+      // means automatic vision model selection.
+      blender: s.blender ?? {},
       // Text-to-speech selection and per-provider defaults. Contains no keys —
       // keys live in `serviceKeys` and are only ever reported as booleans.
       tts: s.tts ?? null,
@@ -157,6 +163,15 @@ export function registerSettingsHandlers({
       ...current,
       ...incoming,
       providers: mergedProviders,
+      blender: Object.prototype.hasOwnProperty.call(incoming, 'blender')
+        ? {
+            ...current.blender,
+            ...incoming.blender,
+            // Settings views that predate the live bridge only send the
+            // headless fields; keep the live connection config intact.
+            live: incoming.blender?.live ?? current.blender?.live,
+          }
+        : current.blender,
       terminal: Object.prototype.hasOwnProperty.call(incoming, 'terminal')
         ? mergeTerminalSettings(current.terminal, incoming.terminal)
         : current.terminal,
@@ -356,6 +371,13 @@ export function registerSettingsHandlers({
     (_e, { providerId }: { providerId: string }) =>
       listProviderModels(providerId),
   );
+
+  /**
+   * Vision-capable models currently available (keyed providers + installed
+   * Ollama vision models), best first. Used by Settings → AI & Models →
+   * Vision model to show what automatic selection would pick.
+   */
+  ipcMain.handle('vision-models:list', async () => listAvailableVisionModels());
 
   // ── External services ─────────────────────────────────────────────────────
 

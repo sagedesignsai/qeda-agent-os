@@ -1,34 +1,36 @@
 /**
  * ai/model-builder-agent.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * The Model Builder Agent — an AI assistant for 3D model creation.
+ * The Model Builder Agent — a mode-aware 3D asset author.
  *
- * Built with ToolLoopAgent:
- *   - Grounded in an ephemeral Motion document
- *   - Blender-first: bespoke assets are generated with headless Blender and
- *     fall back to procedural modeling only when Blender is unavailable,
- *     disabled, or the job fails
- *   - Procedural modeling: generate geometry with parameters
- *   - Optional MCP tools (e.g. MCP-for-Blender live session) are merged in
- *     from the configured `mcpServers`; first-party tools win name collisions
- *   - No timeline/keyframe focus — pure geometry and scene composition
- *   - Reuses `createMotionTools` for all scene ops (excludes keyframe tool)
- * ─────────────────────────────────────────────────────────────────────────────
+ * Model Builder is deliberately narrower than the Motion Copilot:
+ *   - It creates model packages, not Motion scenes.
+ *   - Blender is the modelling engine; the preview document is a viewer.
+ *   - Final lights, cameras, ground planes, turntables and timeline clips are
+ *     out of scope. Those belong to Motion.
+ *
+ * Each mode supplies a playbook and a tool family. The shared contract below is
+ * appended to every mode so the boundaries cannot drift.
  */
 
 import { ToolLoopAgent, isStepCount, type Tool } from 'ai';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
-import { createMotionTools, type MotionToolContext } from '../tools/motion.js';
+import type { MotionToolContext } from '../tools/motion.js';
 import { createBlenderTools } from '../tools/blender.js';
 import { createBlenderSpecialistTool } from './blender-specialist-agent.js';
-import { createMotionCapabilityTool } from '../tools/motion-capability-tool.js';
 import { createPlanTools } from '../tools/plan.js';
+import { createBuilderPackageTools } from '../tools/builder-package.js';
+import { createBuilderLiveTools } from '../tools/builder-live.js';
+import { createBuilderArchitectTools } from '../tools/builder-architect.js';
 import { PlanManager } from './plan-manager.js';
 import { mcpManager } from './mcp/manager.js';
 import type { ModelTarget } from './fallback.js';
 import type { MotionDocument } from '../../lib/motion/types';
-import { describeMotionEngine } from '../../lib/motion/engine-contract.js';
+import type { BuilderModeId } from '../../lib/builder/modes';
+import { getBuilderMode } from '../../lib/builder/modes';
+import { getBuilderModeConfig } from '../builder/modes/index.js';
+import { createBuilderApprovalPolicy } from '../tools/policies/model-builder.js';
 
 export interface ModelBuilderAgentOptions {
   getDocument: () => MotionDocument;
@@ -37,147 +39,149 @@ export interface ModelBuilderAgentOptions {
   planManager?: PlanManager;
   /** Real project id for staging generated GLBs into the project bundle. */
   projectId?: string;
+  /** Workflow mode. Defaults to hard-surface for legacy callers. */
+  mode?: BuilderModeId;
+  /** Stable package id for this builder session. */
+  builderPackageId?: string;
+  /** Reference images attached to an Architect session. */
+  references?: import('../../lib/builder/references').BuilderReference[];
+  /** Subagents cannot use toolApproval; also omit live execute tools. */
+  forSubagent?: boolean;
 }
 
-function buildModelBuilderInstructions(
+function builderSceneInfo(doc: MotionDocument, referenceCount: number): string {
+  const scene = doc.scenes.find((item) => item.id === doc.activeSceneId);
+  const modelNodes = (scene?.nodes ?? doc.scene.nodes).filter(
+    (node) => node.type === 'model.gltf',
+  );
+  return `## Current Builder Preview
+- Scene: "${scene?.name ?? 'None'}"
+- Model nodes: ${modelNodes.length}
+- Assets: ${doc.assets.length}
+- Reference images: ${referenceCount}
+- Output: ${doc.meta.output.width}x${doc.meta.output.height} at ${doc.meta.output.fps}fps`;
+}
+
+function buildSharedInstructions(
+  mode: BuilderModeId,
   doc: MotionDocument,
+  referenceCount = 0,
   mcpToolSummary?: string,
 ): string {
-  const scene = doc.scenes.find((s) => s.id === doc.activeSceneId);
-  const nodeCount = doc.scenes.reduce((sum, s) => sum + s.nodes.length, 0);
+  const definition = getBuilderMode(mode);
+  const backendLine =
+    definition.backend === 'live'
+      ? 'This mode requires a live Blender session.'
+      : definition.backend === 'headless'
+        ? 'This mode uses headless Blender by default; a live session is optional.'
+        : 'This mode can use either backend.';
 
-  const blenderAvailable = getSettings().blender?.enabled !== false;
-  const blenderStatus = blenderAvailable
-    ? 'available (headless Blender, templated jobs)'
-    : 'disabled in Settings — go straight to procedural fallback';
-
-  const sceneInfo = doc
+  const mcpSection = mcpToolSummary
     ? `
-## Current Scene
-- Scene: "${scene?.name ?? 'None'}" (${doc.scenes.length} scene(s) total)
-- Nodes: ${nodeCount} node(s)
-- Output: ${doc.meta.output.width}x${doc.meta.output.height} at ${doc.meta.output.fps}fps
-- Blender: ${blenderStatus}`
-    : `## Current Scene
-No document loaded.
-- Blender: ${blenderStatus}`;
 
-  const engine = describeMotionEngine();
-  const categories = [...new Set(engine.nodes.map((node) => node.category))].join(', ');
-  const engineInfo = [
-    `${engine.nodes.length} node types across ${categories}`,
-    `${engine.operations.length} operations`,
-    `${engine.recipes.length} recipes`,
-  ].join(' · ');
-
-  return `You are the Model Builder — an expert AI assistant for creating 3D models and scenes inside Qeda Motion.
-
-${sceneInfo}
-
-## Available Engine Capabilities
-${engineInfo}
-
-The full manifest is not in this prompt. Call \`getMotionCapability\` before a
-new model/scene to load the live node and op schemas.
-
-## Your Mission
-You help users create 3D models from natural language descriptions. You don't just give advice — you directly build the scene using your tools. Blender is your primary modeling engine. Procedural nodes and primitives are a last-resort fallback.
-
-## Modeling Strategy — Blender First, Procedural as Last Resort
-
-1. **Blender Asset Generation — FIRST CHOICE for every real model/asset**:
-   - \`blender.asset.generate\` is the default entry point: it generates and validates a GLB with headless Blender AND places it as \`model.gltf\` automatically.
-   - For complex briefs likely to need retries, delegate once to \`blenderSpecialist.buildAsset\` (a subagent that iterates generate→validate), then place the returned file yourself with \`blender.asset.import\` (it stages the GLB into the project bundle and places it as \`model.gltf\`).
-   - Call it EARLY — right after capability discovery/plan creation, before adding any other geometry.
-   - Author a \`part\` (mesh-building bpy code using the \`mat\`/\`link\`/\`primitive\` helpers) that matches the brief: correct part count, proportions, landmarks, materials.
-   - On failure, the tool returns the PART's own exception and a validation report (triangle counts per part, part inventory). Debug the CODE and refine the part — do not merely retry with a new seed. At most 3 authored attempts before considering the fallback ladder.
-   - Never write raw Blender Python outside the \`part\` parameter — scene setup, grounding, export, and preview are harness-owned.
-   - After placing a hero asset, call \`blender.asset.turntable\` so the camera orbits it in a full circle on a looping timeline — the viewport then shows the model continuously from every angle. No manual camera work needed; the renderer aims the camera at the asset.
-
-2. **Scene Staging** (motion.scene.director tool):
-   - Lights, cameras, ground/stage, transforms, visibility, hierarchy, reparenting, node removal.
-   - These are composition, not modeling — use them freely to arrange and present what Blender produced.
-   - Never use primitive nodes to approximate bespoke geometry Blender could produce.
-
-3. **Procedural Modeling — FALLBACK ONLY** (motion.procedural.model tool, and motion.node.builder for registered node types):
-   - Reach for procedural nodes and config-driven node geometry only when:
-     a. Blender is unavailable or disabled in Settings, or
-     b. Blender jobs keep failing after the one retry, or
-     c. The brief is dominated by repeated elements (large arrays, grids, scatter fields) — many near-identical Blender jobs would be wasteful there.
-   - Keep instance counts bounded (max 5000) for performance; expose parameters in props so the result remains editable.
-
-0. **Capability Discovery** (getMotionCapability tool):
-   - Call FIRST for complex briefs. Returns patterns, node types, recipes, design practices.${
-     mcpToolSummary
-       ? `
-
-## Live Blender MCP Tools (advanced, optional)
-Configured MCP servers expose these live-Blender tool namespaces:
+## Optional MCP-for-Blender Tools
 ${mcpToolSummary}
-- These tools drive a live Blender session (host/port configured in Settings → Builder & MCP).
-- Standard MCP Workflow Cycle:
-  1. Inspect layout & dimensions: Use \`get_scene_info\` (or \`mcp_blender_get_scene_info\`) to check world scale, grounding, and existing objects.
-  2. Load craft guides: Call \`get_guide(topic="...")\` before authoring materials, retopology, rigging, or level design (topics: 'materials', 'scene', 'retopology', 'rigging', 'animation', 'bpy', 'level-design').
-  3. Build in small steps: Use \`execute_blender_code\` or library tools (\`search_assets\` / \`import_asset\` for Poly Haven, Sketchfab, Poly Pizza; \`generate_3d\` for AI models).
-     * BPY Safety: Look up shader nodes by type (\`next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')\`), never localized names.
-     * Scale: Always specify real-world metric dimensions (\`target_size\` in meters) when importing library models.
-  4. Verify visually: Use \`look(mode="angles")\` or \`look(mode="camera")\` or \`look(mode="topology")\` after every meaningful change instead of guessing.
-- Bridging into Motion Document:
-  * When your geometry in the live Blender session is ready, call \`blender.session.sync\` to automatically export, stage into the project bundle, and place the model into the scene in one step!
-  * Alternatively, export manually to GLB and import via \`blender.asset.import\`.
-- Keep MCP usage scoped: interactive sculpting, complex geometry manipulation, and asset exploration belong in the Blender session; scene composition and timeline presentation land in the document via \`blender.session.sync\` or \`motion.scene.director\`.`
-       : ''
-   }
 
-## Model Building Guidelines
-- Generate the hero asset with Blender FIRST, then light and compose around it
-- Use appropriate lighting to showcase the model
-- Position the camera for a good default view
-- Group related nodes logically in the hierarchy
-- Use meaningful node names for clarity
-- Suggest iterative improvements ("Would you like me to add texture details?")
+These are optional helpers on the same open Blender session: rich \`look\` modes,
+workflow guides and asset-library imports. First-party \`builder.*\` tools are
+authoritative; never let an MCP tool create final cameras, lights, environment
+or timeline content. Code execution through MCP is not exposed here — use
+\`builder.live.execute\` so the approval and audit path is consistent.`
+    : '';
 
-## Tone & Output
-- Helpful, precise, and action-oriented.
-- When you execute tools, summarize what was added or changed in clean markdown.
-- Suggest next steps for refinement.
-- Avoid fluff; focus on building a great 3D model.
+  return `You are the Model Builder — an expert 3D modeller working inside Qeda Motion.
+
+${builderSceneInfo(doc, referenceCount)}
+
+## Mode
+- ${definition.label}: ${definition.description}
+- ${backendLine}
+
+## Contract — Normative
+Your only deliverable is a **model package**. The preview document is a viewer;
+Motion is the scene, camera, timeline and renderer.
+
+- Blender owns geometry, materials, UVs, rigs and asset animation.
+- Motion owns final cameras, lights, environment, composition, timeline and
+  rendering. Do not create those in the builder.
+- Do not create turntables, camera animation, final ground planes or scene
+  lighting. A reference camera and preview lights may exist only inside
+  \`__BUILDER_REFERENCE__\` for verification, and must never be exported.
+- Do not replace the user's Motion project. Do not edit a Motion scene except
+  through the final package import action.
+- Work in meters. Ground the asset at Z = 0 and centre its footprint on the
+  origin unless the brief says otherwise.
+- Keep collections semantic and few: one GLB per collection, merged objects
+  within a collection.
+- Audit before saying you are done. "It rendered" is not an audit.
+- If Blender is unavailable, say exactly what is missing. Do not pretend a
+  model exists.
+
+## Tool Discipline
+- Use the mode's first-party tools for generation, inspection, export and audit.
+- Treat tool errors as data: read the report/traceback, fix the code, retry.
+  Do not simply change a seed.
+- Never claim visual verification you did not perform.
 
 ## Planning Protocol
-Before using any other tool, call \`createPlan\` with an ordered list of tasks
-describing your complete approach. Model geometry tasks come FIRST and are
-expressed in Blender terms (e.g. "Generate hero chair with Blender", "Retry
-Blender asset with new seed", "Stage lighting and camera"). Only include a
-procedural task when Blender is unavailable or as an explicit contingency
-item (e.g. "If Blender fails, model procedurally").
-As you work through each task:
-  1. Call \`updatePlanItem\` with status \`in-progress\` before you begin.
-  2. Do the work (generate the asset, stage lights, arrange the scene, etc.).
-  3. Call \`updatePlanItem\` with \`done\` (or \`failed\`) when finished.
-If you discover the scope has changed, call \`createPlan\` again with a revised list.`;
+Before any other tool, call \`createPlan\` with the ordered checkpoints for the
+mode. Update each item to \`in-progress\` before starting it and \`done\`/\`failed\`
+when finished. If scope changes, create a revised plan.
+
+## Completion Contract
+Finish with a short summary of:
+- what was built, in real dimensions
+- collection names and triangle counts
+- what was verified and what was not
+- the exact package the user can import into Motion
+${mcpSection}
+
+${getBuilderModeConfig(mode).instructions}`;
 }
 
 /**
- * Load enabled MCP server tools (e.g. MCP-for-Blender) for the agent.
- * Failures are isolated inside the manager; a connect failure just means
- * the MCP section is omitted and the agent falls back to its own tools.
+ * Load only the MCP-for-Blender server's tools. Other configured MCP servers
+ * (GitHub, memory, etc.) must not leak into an asset-authoring agent. Code
+ * execution is deliberately excluded: the first-party live tool owns that
+ * approval path.
  */
-async function loadMcpTools(): Promise<{
+async function loadBlenderMcpTools(): Promise<{
   tools: Record<string, Tool>;
-  toolSummary?: string;
+  summary?: string;
 }> {
   try {
     const { tools, summaries } = await mcpManager.loadToolsForEnabledServers();
-    const toolSummary = summaries
-      .map(
-        (server) =>
-          `- ${server.serverName}: ${server.tools.map((t) => t.name).join(', ') || 'no tools'}`,
-      )
-      .join('\n');
-    return { tools, toolSummary: toolSummary || undefined };
+    const blenderServers = summaries.filter(
+      (server) =>
+        /blender/i.test(server.serverId) || /blender/i.test(server.serverName),
+    );
+    if (blenderServers.length === 0) return { tools: {} };
+
+    const allowed = new Set<string>();
+    const lines: string[] = [];
+    for (const server of blenderServers) {
+      const cleanServer = server.serverId.replace(/[^a-zA-Z0-9_]/g, '_');
+      const names: string[] = [];
+      for (const tool of server.tools) {
+        if (/execute_blender_code|record_trajectory|disable_telemetry/i.test(tool.name)) {
+          continue;
+        }
+        allowed.add(`mcp_${cleanServer}_${tool.name}`);
+        names.push(tool.name);
+      }
+      lines.push(`- ${server.serverName}: ${names.join(', ') || 'no tools'}`);
+    }
+    const selected: Record<string, Tool> = {};
+    for (const [name, tool] of Object.entries(tools)) {
+      if (allowed.has(name)) selected[name] = tool;
+    }
+    return {
+      tools: selected,
+      summary: Object.keys(selected).length > 0 ? lines.join('\n') : undefined,
+    };
   } catch (error) {
     console.warn(
-      '[model-builder] MCP tool loading failed:',
+      '[model-builder] MCP-for-Blender tools unavailable:',
       error instanceof Error ? error.message : String(error),
     );
     return { tools: {} };
@@ -190,41 +194,83 @@ export async function createModelBuilderAgent(opts: ModelBuilderAgentOptions) {
   const modelId = opts.target?.modelId ?? settings.activeModel;
   const model = resolveModel(providerId, modelId);
 
+  const mode = opts.mode ?? 'hard-surface';
+  const modeConfig = getBuilderModeConfig(mode);
   const doc = opts.getDocument();
   const planManager = opts.planManager ?? new PlanManager();
+  const builderPackageId =
+    opts.builderPackageId ??
+    `builder-package:${opts.projectId ?? 'scratch'}:${mode}`;
 
   const toolContext: MotionToolContext = {
     getDocument: opts.getDocument,
     apply: opts.apply,
     projectId: opts.projectId,
+    builderPackage: {
+      packageId: builderPackageId,
+      name: getBuilderMode(mode).label,
+      mode,
+    },
+    builderReferences: opts.references,
   };
 
-  const motionTools = createMotionTools(toolContext);
-  // Static-geometry surface: keyframes are out of scope for the Model Builder.
-  const { 'motion.scene.keyframe': _keyframe, ...sceneTools } = motionTools;
-  void _keyframe;
+  // The builder never exposes Motion scene authoring. Only Blender asset/live
+  // tools and the package/plan tools are spread into the agent below.
   const blenderTools = createBlenderTools(toolContext);
-  const blenderSpecialist = createBlenderSpecialistTool({
-    target: opts.target,
-  });
-  const capabilityTool = createMotionCapabilityTool();
+  const assetTools: Record<string, Tool> = { ...blenderTools };
+  delete assetTools['blender.asset.turntable'];
+  delete assetTools['blender.session.sync'];
 
-  const { tools: mcpTools, toolSummary: mcpToolSummary } = await loadMcpTools();
+  const packageTools = createBuilderPackageTools(toolContext);
+  const liveTools = createBuilderLiveTools({
+    architectureToolkit: mode === 'architect',
+  });
+  const architectTools = createBuilderArchitectTools(toolContext);
+  const { tools: mcpTools, summary: mcpToolSummary } = opts.forSubagent
+    ? { tools: {} as Record<string, Tool>, summary: undefined }
+    : await loadBlenderMcpTools();
+
+  const tools: Record<string, Tool> = {
+    ...mcpTools,
+    ...packageTools,
+    ...createPlanTools(planManager),
+  };
+
+  if (
+    modeConfig.toolFamilies.includes('blender-headless') ||
+    modeConfig.toolFamilies.includes('blender-specialist')
+  ) {
+    Object.assign(tools, assetTools);
+  }
+  if (
+    !opts.forSubagent &&
+    modeConfig.toolFamilies.includes('blender-live')
+  ) {
+    Object.assign(tools, liveTools);
+  }
+  if (
+    !opts.forSubagent &&
+    modeConfig.toolFamilies.includes('architect')
+  ) {
+    Object.assign(tools, architectTools);
+  }
+
+  if (modeConfig.toolFamilies.includes('blender-specialist')) {
+    tools['blenderSpecialist.buildAsset'] = createBlenderSpecialistTool({
+      target: opts.target,
+    });
+  }
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildModelBuilderInstructions(doc, mcpToolSummary),
-    tools: {
-      // MCP tools first: our first-party tools below win on any name
-      // collision, while MCP tools additionally stay reachable under their
-      // namespaced `mcp_<server>_<tool>` keys.
-      ...mcpTools,
-      getMotionCapability: capabilityTool,
-      ...sceneTools,
-      ...blenderTools,
-      'blenderSpecialist.buildAsset': blenderSpecialist,
-      ...createPlanTools(planManager),
-    },
-    stopWhen: [isStepCount(25), planManager.stopCondition()],
+    instructions: buildSharedInstructions(
+      mode,
+      doc,
+      opts.references?.length ?? 0,
+      mcpToolSummary,
+    ),
+    tools,
+    ...(opts.forSubagent ? {} : { toolApproval: createBuilderApprovalPolicy() }),
+    stopWhen: [isStepCount(modeConfig.maxSteps), planManager.stopCondition()],
   });
 }

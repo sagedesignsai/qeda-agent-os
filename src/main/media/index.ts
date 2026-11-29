@@ -19,6 +19,7 @@ import { protocol } from 'electron';
 import { MUSIC_ART_HOST, MUSIC_MEDIA_HOST } from '../../lib/music/media.js';
 import { PROJECT_FILE_HOST } from '../../lib/project-files.js';
 import { BLENDER_PREVIEW_HOST } from '../../lib/blender-preview.js';
+import { BUILDER_LIVE_HOST } from '../../lib/builder/live.js';
 import { MOTION_LIBRARY_HOST } from '../../lib/motion/local-library.js';
 import {
   STUDIO_COMPOSITION_ASSET_HOST,
@@ -27,6 +28,7 @@ import {
   STUDIO_TAKE_HOST,
 } from '../../lib/studio/media.js';
 import { serveBlenderPreview } from './blender-preview.js';
+import { serveBuilderLiveFrame } from './builder-live.js';
 import { serveLocalModel } from './local-library.js';
 import { serveMotionMedia } from './motion.js';
 import { serveMusicArt, serveMusicMedia } from './music.js';
@@ -69,6 +71,7 @@ const HOSTS: Record<string, MediaHostHandler> = {
   'motion-staging': serveMotionMedia,
   [MOTION_LIBRARY_HOST]: serveLocalModel,
   [BLENDER_PREVIEW_HOST]: serveBlenderPreview,
+  [BUILDER_LIVE_HOST]: serveBuilderLiveFrame,
   [MUSIC_MEDIA_HOST]: serveMusicMedia,
   [MUSIC_ART_HOST]: serveMusicArt,
   [TTS_MEDIA_HOST]: serveTtsAsset,

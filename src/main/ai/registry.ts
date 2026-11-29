@@ -248,9 +248,12 @@ export function envApiKey(provider: ProviderConfig): string | undefined {
   if (available.length === 0) return undefined;
   if (available.length === 1) return available[0];
 
-  // Round-robin: advance the index each call and wrap around.
-  const prev = keyRotationIndex.get(provider.id) ?? 0;
-  const next = (prev + 1) % available.length;
+  // Round-robin: start at the highest-priority key, then wrap around. Seeding
+  // the cursor at 0 on the first call (rather than advancing from an implicit
+  // 0) keeps `apiKeyEnvs` order meaningful — otherwise the first request skips
+  // the primary key entirely.
+  const prev = keyRotationIndex.get(provider.id);
+  const next = prev === undefined ? 0 : (prev + 1) % available.length;
   keyRotationIndex.set(provider.id, next);
   return available[next];
 }
@@ -280,7 +283,9 @@ export function chooseProviderApiKey(
  * works rather than on a paid provider with no key.
  */
 export function pickDefaultProvider(): { provider: string; model: string } {
-  const keyed = PROVIDERS.filter((provider) => envApiKey(provider));
+  // A capability probe must not consume a rotation slot; use the non-advancing
+  // peek so the first real request still gets the highest-priority key.
+  const keyed = PROVIDERS.filter((provider) => peekEnvApiKey(provider));
 
   const ready = keyed.find((provider) => provider.freeModels?.length);
   if (ready) {

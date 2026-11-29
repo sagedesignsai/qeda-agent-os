@@ -13,7 +13,18 @@ import { z } from 'zod';
 
 import type { MotionAssetKind, MotionNodeTransform } from '../types';
 
-export const motionVector3Schema = z.tuple([z.number(), z.number(), z.number()]);
+/**
+ * A three-number vector used by node props and tool input schemas.
+ *
+ * Deliberately `z.array(...).length(3)` rather than `z.tuple(...)`: Zod's
+ * draft-07 tuple representation emits an array-valued `items`, which strict
+ * OpenAI-compatible backends (notably Alibaba Model Studio) reject with
+ * `invalid_parameter_error`. The length bounds preserve the exact arity; the
+ * cast keeps the tuple type at call sites.
+ */
+export const motionVector3Schema = z
+  .array(z.number())
+  .length(3) as unknown as z.ZodType<[number, number, number]>;
 
 export const MOTION_NODE_CATEGORIES = [
   'geometry',

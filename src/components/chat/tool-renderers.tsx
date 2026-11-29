@@ -1051,7 +1051,7 @@ export function BlenderLookCard({
   const shading = asString(output.shading) || asString(input.shading);
   const target = asArray<string>(output.target ?? input.target);
 
-  let imgSrc = asString(output.image) || asString(output.previewUrl) || asString(output.data);
+  let imgSrc = asString(output.image) || asString(output.previewUrl) || asString(output.url) || asString(output.data);
   if (!imgSrc) {
     const content = asArray<{ type?: string; data?: string; mimeType?: string }>(output.content);
     const imgItem = content.find((c) => c && c.type === 'image' && c.data);
@@ -1063,6 +1063,7 @@ export function BlenderLookCard({
     !imgSrc.startsWith('data:') &&
     !imgSrc.startsWith('http') &&
     !imgSrc.startsWith('blob:') &&
+    !imgSrc.startsWith('qeda-media:') &&
     !imgSrc.startsWith('/')
   ) {
     imgSrc = `data:image/png;base64,${imgSrc}`;
@@ -1163,7 +1164,7 @@ export function BlenderCodeCard({
   output: Output;
 }) {
   const code = asString(input.code);
-  const result = asString(output.result) || asString(output.stdout) || (typeof output === 'string' ? output : '');
+  const result = asString(output.result) || asString(output.stdout) || asString(output.output) || (typeof output === 'string' ? output : '');
   const stderr = asString(output.stderr) || asString(output.error);
   const [copied, setCopied] = useState(false);
   const [showCode, setShowCode] = useState(true);
@@ -1486,6 +1487,9 @@ export const SPECIALIZED_TOOLS = new Set([
   'blender.session.sync',
   'execute_blender_code',
   'mcp_blender_execute_blender_code',
+  'builder.live.execute',
+  'builder.live.viewport',
+  'builder.architect.preview',
   'look',
   'mcp_blender_look',
   'get_scene_info',
@@ -1545,7 +1549,11 @@ export function renderSpecializedTool(
       return <BlenderLookCard output={data} input={input} />;
     case 'execute_blender_code':
     case 'mcp_blender_execute_blender_code':
+    case 'builder.live.execute':
       return <BlenderCodeCard output={data} input={input} />;
+    case 'builder.live.viewport':
+    case 'builder.architect.preview':
+      return <BlenderLookCard output={data} input={input} />;
     case 'get_scene_info':
     case 'mcp_blender_get_scene_info':
       return <BlenderSceneInfoCard output={data} input={input} />;

@@ -149,6 +149,61 @@ function openAICompatible(
   });
 }
 
+/** Trim an env-provided URL and drop trailing slashes. */
+function envURL(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value.replace(/\/+$/, '') : undefined;
+}
+
+interface AlibabaEndpointConfig {
+  baseURL: string;
+  apiKey: string;
+}
+
+/**
+ * Complete environment pairs for Alibaba Model Cloud.
+ *
+ * The Token Plan and regular Model Studio endpoints are separate workspaces
+ * whose API keys are not interchangeable: a key from one is rejected by the
+ * other with HTTP 401 `invalid_api_key`. Resolving the key and base URL
+ * independently can therefore pair a valid key with the wrong workspace — and
+ * because providers rotate across `apiKeyEnvs`, it can do so intermittently.
+ * Only complete pairs are returned so the two are never mixed.
+ */
+function alibabaEnvPairs(): AlibabaEndpointConfig[] {
+  const candidates = [
+    {
+      baseURL: envURL('ALIBABA_TOKEN_PLAN_OPENAI_ENDPOINT'),
+      apiKey: process.env.ALIBABA_TOKEN_PLAN_API_KEY?.trim(),
+    },
+    {
+      baseURL: envURL('ALIBABA_OPENAI_ENDPOINT'),
+      apiKey: process.env.ALIBABA_API_KEY?.trim(),
+    },
+  ];
+
+  return candidates.filter(
+    (pair): pair is AlibabaEndpointConfig => Boolean(pair.baseURL && pair.apiKey),
+  );
+}
+
+/**
+ * The Alibaba key and endpoint that belong together.
+ *
+ * The endpoint is resolved first (Settings override, then Token Plan, then the
+ * regular workspace) and the matching pair supplies the key. A Settings-only
+ * endpoint has no pair to match, so the highest-priority pair is used; the
+ * saved key still wins when `apiKeySource` is `settings`.
+ */
+function alibabaEnvironment(
+  settings: AppSettings,
+): AlibabaEndpointConfig | undefined {
+  const pairs = alibabaEnvPairs();
+  if (pairs.length === 0) return undefined;
+  const baseURL = resolveBaseURL('alibaba-token-plan', settings);
+  return pairs.find((pair) => pair.baseURL === baseURL) ?? pairs[0];
+}
+
 /**
  * Resolve the API key for a provider.
  * Settings win over the environment so an explicit key in the UI is honoured.
@@ -167,7 +222,12 @@ export function resolveApiKey(
   if (custom) return custom.apiKey?.trim() || undefined;
   const provider = getProvider(providerId);
   const providerSettings = settings.providers?.[providerId];
-  const fromEnvironment = provider ? envApiKey(provider) : undefined;
+  const fromEnvironment =
+    providerId === 'alibaba-token-plan'
+      ? alibabaEnvironment(settings)?.apiKey
+      : provider
+        ? envApiKey(provider)
+        : undefined;
   return chooseProviderApiKey(
     providerSettings?.apiKeySource,
     providerSettings?.apiKey,
@@ -189,12 +249,17 @@ function resolveBaseURL(
     if (fromEnvironment) return fromEnvironment.replace(/\/+$/, '');
   }
   if (providerId === 'alibaba-token-plan') {
-    // Alibaba base URLs are workspace-specific per-account; prefer the Token
-    // Plan endpoint, then fall back to the regular Model Studio endpoint.
-    const fromTokenPlan = process.env.ALIBABA_TOKEN_PLAN_OPENAI_ENDPOINT?.trim();
-    if (fromTokenPlan) return fromTokenPlan.replace(/\/+$/, '');
-    const fromModelStudio = process.env.ALIBABA_OPENAI_ENDPOINT?.trim();
-    if (fromModelStudio) return fromModelStudio.replace(/\/+$/, '');
+    // Alibaba base URLs are workspace-specific per-account. Prefer a complete
+    // key/endpoint pair so the credential can authenticate, then rotate from
+    // Token Plan to the regular Model Studio endpoint. A bare endpoint is still
+    // returned as a last resort so the error names the missing key rather than
+    // claiming the provider has no base URL.
+    const pair = alibabaEnvPairs()[0];
+    if (pair) return pair.baseURL;
+    return (
+      envURL('ALIBABA_TOKEN_PLAN_OPENAI_ENDPOINT') ??
+      envURL('ALIBABA_OPENAI_ENDPOINT')
+    );
   }
   return findProvider(providerId, settings)?.baseURL;
 }

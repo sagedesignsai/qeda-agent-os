@@ -85,6 +85,8 @@ import { registerTraceExportHandlers } from './handlers/trace-export';
 import { registerSponsorCardHandlers } from './handlers/sponsor-card';
 import { registerLowerThirdHandlers } from './handlers/lower-third';
 import { registerModelBuilderHandlers } from './handlers/model-builder';
+import { registerBuilderLiveHandlers } from './handlers/builder-live';
+import { registerBuilderReferenceHandlers } from './handlers/builder-references';
 import { registerMusicHandlers } from './handlers/music';
 import { registerTtsHandlers } from './handlers/tts';
 import { registerMusicCopilotHandlers } from './handlers/music-copilot';
@@ -136,6 +138,8 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   registerSponsorCardHandlers();
   registerLowerThirdHandlers();
   registerModelBuilderHandlers({ mainWindow });
+  registerBuilderLiveHandlers();
+  registerBuilderReferenceHandlers();
   registerMusicHandlers({ mainWindow });
   registerTtsHandlers({ mainWindow });
   registerMusicCopilotHandlers({ mainWindow });

@@ -42,8 +42,13 @@ import {
   GiftIcon,
   PlusIcon,
   Trash2Icon,
+  ScanEyeIcon,
 } from 'lucide-react';
-import type { ProviderInfo, ServiceStatus } from '../../../main/ipc/channels';
+import type {
+  ProviderInfo,
+  ServiceStatus,
+  VisionModelSelection,
+} from '../../../main/ipc/channels';
 import { useSettingsStore } from '../settings-store';
 
 /** Editable draft of a user-defined OpenAI-compatible provider. */
@@ -53,6 +58,19 @@ interface CustomProviderDraft {
   baseURL: string;
   apiKey: string;
   hasKey: boolean;
+}
+
+/**
+ * Split a `providerId/modelId` vision spec. Split on the first slash: provider
+ * ids contain no slash, but model ids can (e.g. `openrouter/nvidia/x:free`).
+ * A bare model id (no slash) yields an empty provider.
+ */
+function splitVisionSpec(spec: string): { provider: string; model: string } {
+  const s = (spec ?? '').trim();
+  if (!s) return { provider: '', model: '' };
+  const i = s.indexOf('/');
+  if (i === -1) return { provider: '', model: s };
+  return { provider: s.slice(0, i), model: s.slice(i + 1) };
 }
 
 /** Display order + labels for the service categories. */
@@ -85,6 +103,17 @@ export function ModelsView() {
   const [modelsError, setModelsError] = useState<string | undefined>();
   const [loadingModels, setLoadingModels] = useState(false);
 
+  // ── Vision model (provider + model for visual verification) ────────────────
+  // `visionModel` is persisted as a single `providerId/modelId` string under
+  // `blender.visionModel`; empty means automatic selection.
+  const [visionProvider, setVisionProvider] = useState('');
+  const [visionModelId, setVisionModelId] = useState('');
+  const [visionModels, setVisionModels] = useState<string[]>([]);
+  const [loadingVisionModels, setLoadingVisionModels] = useState(false);
+  const [availableVisionModels, setAvailableVisionModels] = useState<
+    VisionModelSelection[]
+  >([]);
+
   // Seed the editable fields once, when the snapshot first arrives. Seeding is
   // deliberately one-shot: re-running it would discard a value the user is
   // currently editing.
@@ -95,6 +124,9 @@ export function ModelsView() {
     setActiveProvider(snapshot.activeProvider);
     setActiveModel(snapshot.activeModel);
     setFallbackEnabled(snapshot.fallbackEnabled);
+    const parsed = splitVisionSpec(snapshot.visionModel);
+    setVisionProvider(parsed.provider);
+    setVisionModelId(parsed.model);
   }, [snapshot]);
 
   const loadProviders = useCallback(async () => {
@@ -188,6 +220,48 @@ export function ModelsView() {
     if (seeded.current && activeProvider) void loadModels(activeProvider);
   }, [activeProvider, loadModels]);
 
+  const loadVisionModels = useCallback(async (providerId: string) => {
+    if (!providerId) {
+      setVisionModels([]);
+      return;
+    }
+    setLoadingVisionModels(true);
+    try {
+      const result = await window.electron.ipc.invoke<{
+        models: string[];
+        error?: string;
+      }>('providers:models', { providerId });
+      setVisionModels(result.models ?? []);
+    } catch {
+      setVisionModels([]);
+    } finally {
+      setLoadingVisionModels(false);
+    }
+  }, []);
+
+  // Vision model list for the chosen vision provider.
+  useEffect(() => {
+    if (seeded.current && visionProvider) void loadVisionModels(visionProvider);
+    else setVisionModels([]);
+  }, [visionProvider, loadVisionModels]);
+
+  // Auto-detected vision-capable models (for the automatic hint). Independent
+  // of the chosen provider; re-read after provider keys are saved.
+  const refreshAvailableVisionModels = useCallback(async () => {
+    try {
+      const list = await window.electron.ipc.invoke<VisionModelSelection[]>(
+        'vision-models:list',
+      );
+      setAvailableVisionModels(list ?? []);
+    } catch {
+      setAvailableVisionModels([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAvailableVisionModels();
+  }, [refreshAvailableVisionModels]);
+
   const handleProviderChange = (providerId: string) => {
     setActiveProvider(providerId);
     setModels([]);
@@ -272,12 +346,23 @@ export function ModelsView() {
           ...(provider.apiKey.trim() ? { apiKey: provider.apiKey.trim() } : {}),
         }));
 
+      // Vision provider + model, persisted as `blender.visionModel` in
+      // `providerId/modelId` form. Empty string clears the override → automatic.
+      const visionModel = visionProvider.trim()
+        ? `${visionProvider.trim()}/${visionModelId.trim()}`.replace(/\/$/, '')
+        : '';
+      // A provider chosen without a model id isn't a usable spec; treat it as
+      // automatic rather than saving a broken `provider/`.
+      const visionModelPayload =
+        visionProvider.trim() && !visionModelId.trim() ? '' : visionModel;
+
       await save({
         activeProvider,
         activeModel: activeModel.trim(),
         fallbackEnabled,
         providers: providerSettings,
         customProviders: customProviderPayload,
+        blender: { visionModel: visionModelPayload },
         // When the offline provider is selected, also persist the model id
         // so the renderer-side chat hook knows which Transformers.js model to use.
         ...(activeProvider === 'offline'
@@ -294,6 +379,8 @@ export function ModelsView() {
       setServiceKeys({});
       // Re-read so a newly added provider appears in the selector immediately.
       await loadProviders();
+      // Keys may have changed → re-detect vision-capable models.
+      void refreshAvailableVisionModels();
 
       toast.success(
         'Saved. The agent uses the new model on your next message.',
@@ -440,6 +527,155 @@ export function ModelsView() {
           checked={fallbackEnabled}
           onCheckedChange={setFallbackEnabled}
         />
+      </div>
+
+      <Separator />
+
+      {/* Vision model */}
+      <div className="space-y-3">
+        <div className="grid gap-1">
+          <div className="flex items-center gap-1.5">
+            <ScanEyeIcon className="size-4 text-muted-foreground" />
+            <Label>Vision model</Label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Provider and model used for visual verification — viewport
+            analysis, asset scoring, composition checks, and Blender T2 visual
+            verification. The model must support images. Leave on{' '}
+            <span className="font-medium text-foreground">Automatic</span> to
+            let the app pick the best available (OpenRouter free → Gemini →
+            Ollama).
+          </p>
+        </div>
+
+        {/* Vision provider */}
+        <div className="space-y-2">
+          <Label htmlFor="vision-provider-select" className="text-sm">
+            Vision provider
+          </Label>
+          <Select
+            value={visionProvider === '' ? 'automatic' : visionProvider}
+            onValueChange={(value) => {
+              const next = value === 'automatic' ? '' : value;
+              setVisionProvider(next);
+              // Don't keep a model id from a previous provider.
+              if (next !== visionProvider) setVisionModelId('');
+            }}
+          >
+            <SelectTrigger id="vision-provider-select">
+              <SelectValue placeholder="Automatic" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="automatic">
+                Automatic (best available vision model)
+              </SelectItem>
+              {providers.map((provider) => (
+                <SelectItem key={provider.id} value={provider.id}>
+                  <span className="flex items-center gap-2">
+                    {provider.name}
+                    {provider.apiKeySet && (
+                      <CheckCircleIcon className="size-3 text-green-500" />
+                    )}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Vision model */}
+        {visionProvider !== '' && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="vision-model-input" className="text-sm">
+                Vision model
+              </Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 gap-1 px-1.5 text-xs text-muted-foreground"
+                disabled={!visionProvider || loadingVisionModels}
+                onClick={() => void loadVisionModels(visionProvider)}
+              >
+                {loadingVisionModels ? (
+                  <LoaderIcon className="size-3 animate-spin" />
+                ) : (
+                  <RefreshCwIcon className="size-3" />
+                )}
+                <span>Reload</span>
+              </Button>
+            </div>
+            <Select
+              value={visionModelId}
+              onValueChange={setVisionModelId}
+              disabled={visionModels.length === 0}
+            >
+              <SelectTrigger id="vision-model-select">
+                <SelectValue placeholder="Choose a vision model…" />
+              </SelectTrigger>
+              <SelectContent>
+                {visionModels.map((model) => (
+                  <SelectItem key={model} value={model}>
+                    {model}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              id="vision-model-input"
+              value={visionModelId}
+              onChange={(e) => setVisionModelId(e.target.value)}
+              placeholder="Or type a custom vision model ID…"
+              className="text-sm"
+            />
+            <p className="text-xs text-muted-foreground">
+              Stored as{' '}
+              <code className="font-mono">
+                {visionProvider || 'providerId'}/
+                {visionModelId.trim() || 'modelId'}
+              </code>
+              . Only vision-capable models will actually work.
+            </p>
+          </div>
+        )}
+
+        {/* What automatic selection currently finds */}
+        <div className="space-y-1.5">
+          <Label className="text-xs text-muted-foreground">
+            {visionProvider === ''
+              ? 'Currently available vision models'
+              : 'Detected vision models'}
+          </Label>
+          {availableVisionModels.length === 0 ? (
+            <p className="text-xs text-amber-600 dark:text-amber-500">
+              No vision models detected. Add an OpenRouter or Gemini key below
+              (or point Ollama at a vision model such as{' '}
+              <code className="font-mono">llava:7b</code>).
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {availableVisionModels.map((model) => (
+                <li
+                  key={`${model.providerId}/${model.modelId}`}
+                  className="flex items-center gap-2 text-xs text-muted-foreground"
+                >
+                  <Badge variant="secondary" className="text-[10px]">
+                    {model.providerId}
+                  </Badge>
+                  <span className="font-mono">
+                    {model.providerId}/{model.modelId}
+                  </span>
+                  {model.offline && (
+                    <Badge variant="outline" className="text-[10px]">
+                      local
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <Separator />

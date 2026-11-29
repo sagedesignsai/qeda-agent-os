@@ -99,11 +99,25 @@ export interface AppSettings {
      */
     authoredGeneration?: 'auto' | 'off';
     /**
-     * Provider/model used for the visual (T2) verification pass —
-     * optional; when unset the pipeline stays T1-only (programmatic).
-     * Reserved for P2; may be null.
+     * Provider/model used for visual verification (T2) and vision tasks —
+     * optional. Format: `"providerId/modelId"` (e.g.
+     * `"openrouter/nvidia/nemotron-3.5-super-vl:free"`, `"gemini/gemini-3.8-flash"`,
+     * `"ollama/llava:7b"`). When unset, the vision provider picks automatically
+     * (OpenRouter free → Gemini → Ollama) and, for T2, the pipeline stays
+     * T1-only (programmatic). Configured in Settings → AI & Models → Vision model.
      */
     visionModel?: string;
+    /**
+     * Live Blender session used by Model Builder's Architect mode.
+     * The defaults match the MCP-for-Blender addon's local socket.
+     */
+    live?: {
+      host?: string;
+      port?: number;
+      autoConnect?: boolean;
+      /** Viewport captures per second while the panel is visible. */
+      viewportFps?: number;
+    };
   };
   /**
    * External-service API keys (Tavily, Firecrawl, Context7, Unsplash, speech…),
@@ -215,6 +229,12 @@ function defaultSettings(): AppSettings {
       timeoutMs: 90_000,
       maxTriangles: 50_000,
       authoredGeneration: 'auto',
+      live: {
+        host: '127.0.0.1',
+        port: 9876,
+        autoConnect: true,
+        viewportFps: 2,
+      },
     },
     providers: {},
     customProviders: [],
@@ -410,6 +430,14 @@ export function getSettings(): AppSettings {
  */
 export function saveSettings(settings: AppSettings): void {
   const toWrite: AppSettings = JSON.parse(JSON.stringify(settings));
+
+  // Normalize the vision model override: trim whitespace; an empty value means
+  // "automatic selection", so drop the key rather than persisting "".
+  if (toWrite.blender) {
+    const visionModel = toWrite.blender.visionModel?.trim();
+    if (visionModel) toWrite.blender.visionModel = visionModel;
+    else delete toWrite.blender.visionModel;
+  }
 
   const encryptionAvailable = safeStorage.isEncryptionAvailable();
   const hasSensitiveValues =

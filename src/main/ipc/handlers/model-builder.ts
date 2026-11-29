@@ -33,6 +33,8 @@ import {
 import { diffMotionDocuments } from '../../../lib/motion/diff.js';
 import type { AgentPlanEvent } from '../../../lib/agent-plan.js';
 import type { MotionDocument } from '../../../lib/motion/types.js';
+import type { BuilderModeId } from '../../../lib/builder/modes';
+import { DEFAULT_BUILDER_MODE, isBuilderModeId } from '../../../lib/builder/modes';
 
 export function registerModelBuilderHandlers({
   mainWindow,
@@ -52,6 +54,11 @@ export function registerModelBuilderHandlers({
           document: MotionDocument;
           /** Real project the dialog was opened from, for GLB asset staging. */
           projectId?: string;
+          /** Builder workflow mode. Legacy callers default to hard-surface. */
+          mode?: BuilderModeId;
+          /** Stable package id for this builder session. */
+          builderPackageId?: string;
+          references?: import('../../../lib/builder/references').BuilderReference[];
         };
       },
     ) => {
@@ -100,6 +107,9 @@ export function registerModelBuilderHandlers({
 
       try {
         const modelMessages = await prepareModelMessages(messages);
+        const mode: BuilderModeId = isBuilderModeId(context.mode)
+          ? context.mode
+          : DEFAULT_BUILDER_MODE;
 
         const chain = await resolveModelChain();
         if (chain.length === 0) {
@@ -128,6 +138,9 @@ export function registerModelBuilderHandlers({
               target,
               planManager,
               projectId: context.projectId,
+              mode,
+              builderPackageId: context.builderPackageId,
+              references: context.references,
             });
 
             const result = await agent.stream({ messages: modelMessages });

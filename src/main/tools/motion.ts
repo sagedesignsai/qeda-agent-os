@@ -10,8 +10,9 @@ import { createMotionId } from '../../lib/motion/ids.js';
 import { planMotionTrackImport } from '../../lib/motion/motion-track.js';
 import type { MotionDocument, MotionNodeTransform } from '../../lib/motion/types.js';
 import type { MotionOpRequest } from '../../lib/motion/ops.js';
+import { motionVector3Schema } from '../../lib/motion/nodes/definition.js';
 
-const vectorSchema = z.tuple([z.number(), z.number(), z.number()]);
+const vectorSchema = motionVector3Schema;
 const transformSchema: z.ZodType<Partial<MotionNodeTransform>> = z
   .object({
     position: vectorSchema.optional(),
@@ -75,6 +76,18 @@ export interface MotionToolContext {
    * for ephemeral documents.
    */
   projectId?: string;
+  /**
+   * Model Builder provenance. When present, generated model assets are tagged
+   * with this package so the preview document can be imported into Motion as a
+   * grouped collection instead of a loose node.
+   */
+  builderPackage?: {
+    packageId: string;
+    name: string;
+    mode: 'architect' | 'hard-surface';
+  };
+  /** Architect reference images supplied by the renderer for this turn. */
+  builderReferences?: import('../../lib/builder/references').BuilderReference[];
 }
 
 function resultEnvelope(
