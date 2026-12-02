@@ -32,11 +32,13 @@ import {
   type ConfirmationProps,
 } from '@/components/ai-elements/confirmation';
 import { ToolCard } from './ToolCard';
+import { CostBadge } from './CostBadge';
 import { PromptCapsule } from '@/components/agent-ui/PromptCapsule';
 import { Spinner } from '@/components/ui/spinner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { getMessageUsage } from '@/hooks/use-message-usage';
 
 /** Normalised view of a `tool-*` UI part. */
 interface ToolPartView {
@@ -149,10 +151,11 @@ export function MessageList({
         }
 
         // ── Assistant turn: Unboxed, document-style layout ─────────────────────
+        const usage = getMessageUsage(message);
         return (
           <div
             key={message.id}
-            className="flex w-full flex-col gap-2.5 text-sm"
+            className="group/assistant relative flex w-full flex-col gap-2.5 text-sm"
           >
             {message.parts.map((part, i) => {
               // ── Text part ──────────────────────────────────────────────────
@@ -303,6 +306,12 @@ export function MessageList({
 
               return null;
             })}
+            {/* Cost badge: positioned absolutely bottom-right */}
+            {usage && (
+              <div className="mt-1 flex justify-end opacity-0 transition-opacity group-hover/assistant:opacity-100">
+                <CostBadge usage={usage} compact={false} />
+              </div>
+            )}
           </div>
         );
       })}

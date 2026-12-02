@@ -23,6 +23,9 @@ import {
   type AgentPlanEvent,
 } from '../channels';
 import { getAgent, detectMode } from '../agent-runtime';
+import { captureUsage } from '../../ai/usage-capture';
+import { checkContextWindow, estimateContextTokens } from '../../ai/context-checker';
+import { db } from '../../db/client';
 
 /** Track active stream AbortControllers per session to support cancellation. */
 const activeStreamControllers = new Map<string, AbortController>();
@@ -114,6 +117,44 @@ export function registerAgentChatHandlers({
               });
             }
 
+            // Check context window fill before streaming
+            const estimatedTokens = estimateContextTokens(
+              modelMessages.map((m) => ({
+                role: m.role,
+                content: m.content,
+              })),
+            );
+            const contextCheck = checkContextWindow(
+              db,
+              target.providerId,
+              target.modelId,
+              estimatedTokens,
+            );
+
+            if (contextCheck.status === 'critical') {
+              // Block the request and emit a warning event
+              if (!mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('agent:context-critical', {
+                  sessionId,
+                  ...contextCheck,
+                });
+              }
+              throw new Error(
+                `Context window critical (${contextCheck.fillPercentage.toFixed(1)}% full). ` +
+                  'Reset context, prune messages, or switch models.',
+              );
+            }
+
+            if (contextCheck.status === 'warning') {
+              // Emit warning but allow to proceed
+              if (!mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('agent:context-warning', {
+                  sessionId,
+                  ...contextCheck,
+                });
+              }
+            }
+
             const result = await (agent as any).stream({
               messages: modelMessages,
             });
@@ -140,11 +181,46 @@ export function registerAgentChatHandlers({
 
             if (streamError) throw streamError;
 
+            // Capture usage data from the stream result
+            const turnNumber = messages.length;
+            const usage = (result as any).usage;
+            let usageData = undefined;
+            if (usage) {
+              usageData = captureUsage(db, {
+                sessionId,
+                turnNumber,
+                provider: target.providerId,
+                model: target.modelId,
+                usage,
+                agentName: 'chat',
+              });
+            }
+
             // Persistence is handled by the renderer via
             // `sessions:save-messages` once it has folded the stream into
             // UIMessages – the raw model messages are not in UIMessage shape.
             activeStreamControllers.delete(sessionId);
-            mainWindow.webContents.send('agent:stream-done', { sessionId });
+            mainWindow.webContents.send('agent:stream-done', {
+              sessionId,
+              usage: usageData
+                ? {
+                    recordedAt: usageData.createdAt,
+                    inputTokens: usageData.inputTokens,
+                    outputTokens: usageData.outputTokens,
+                    cacheReadTokens: usageData.cacheReadTokens,
+                    cacheCreatedTokens: usageData.cacheCreatedTokens,
+                    totalTokens:
+                      usageData.inputTokens +
+                      usageData.outputTokens +
+                      usageData.cacheReadTokens +
+                      usageData.cacheCreatedTokens,
+                    estimatedCost: usageData.estimatedCost,
+                    provider: usageData.provider,
+                    model: usageData.model,
+                    agentName: usageData.agentName,
+                  }
+                : undefined,
+            });
             return;
           } catch (err) {
             // Aborting rejects the in-flight stream; never treat that as a

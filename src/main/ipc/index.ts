@@ -97,6 +97,7 @@ import { registerThemeHandlers } from './handlers/theme';
 import { registerAssetReferenceHandlers } from './handlers/asset-references';
 import { registerOllamaHandlers } from './handlers/ollama';
 import { registerAutonomousOperatorHandlers } from './handlers/autonomous-operator';
+import { registerUsageDashboardHandlers } from './handlers/usage-dashboard';
 
 /**
  * Register every request/response handler.
@@ -150,4 +151,5 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   registerAssetReferenceHandlers({ mainWindow });
   registerOllamaHandlers();
   registerAutonomousOperatorHandlers({ mainWindow });
+  registerUsageDashboardHandlers();
 }

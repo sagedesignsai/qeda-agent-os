@@ -39,6 +39,7 @@ import { useProjectScope } from '@/hooks/use-project-scope';
 import { AssetSearchDialog } from '@/components/resources/AssetSearchDialog';
 import { ProjectLaunchCard } from '@/components/projects/ProjectLaunchCard';
 import { useAppStore } from '@/stores/app-store';
+import { useSessionUsageSummary, formatTokens } from '@/hooks/use-message-usage';
 import type {
   ChatContext,
   AgentIntent,
@@ -373,6 +374,9 @@ export default function Chat() {
     sessionId,
   );
 
+  // Compute session usage summary for the header badge
+  const usageSummary = useSessionUsageSummary(messages);
+
   // The last turn created tasks: the reply's final beat is a Start button
   // rather than a summary, so the user can begin without leaving chat.
   const lastAssistant = [...messages]
@@ -511,6 +515,16 @@ export default function Chat() {
                 className="h-5 px-1.5 font-mono text-[10px] text-muted-foreground"
               >
                 {messages.length} {messages.length === 1 ? 'msg' : 'msgs'}
+              </Badge>
+            )}
+            {usageSummary.totalTokens > 0 && (
+              <Badge
+                variant="outline"
+                className="h-5 px-1.5 font-mono text-[10px] text-muted-foreground"
+                title={`Session total: ${usageSummary.totalTokens} tokens, $${usageSummary.totalCost.toFixed(4)}`}
+              >
+                {formatTokens(usageSummary.totalTokens)} tk · $
+                {usageSummary.totalCost.toFixed(4)}
               </Badge>
             )}
           </>

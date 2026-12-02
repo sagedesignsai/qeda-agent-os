@@ -359,9 +359,28 @@ export function useAgentChat({
 
   useIpcEvent(
     transport.doneChannel,
-    () => {
+    (payload: unknown) => {
       streamingRef.current = false;
       setStatus('ready');
+
+      // Attach usage metadata to the last assistant message if provided
+      const usageData = (payload as { usage?: unknown })?.usage;
+      if (usageData) {
+        commitMessages((prev) => {
+          const copy = prev.slice();
+          const lastAssistant = [...copy].reverse().find((m) => m.role === 'assistant');
+          if (lastAssistant) {
+            const idx = copy.indexOf(lastAssistant);
+            if (idx >= 0) {
+              copy[idx] = {
+                ...lastAssistant,
+                __usage__: usageData,
+              } as unknown as UIMessage;
+            }
+          }
+          return copy;
+        });
+      }
 
       if (!persist) return;
       // Persist the reconstructed conversation so it survives a restart and

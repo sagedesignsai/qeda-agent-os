@@ -963,6 +963,55 @@ export interface IpcChannels {
   'offline-models:list': { req: void; res: string[] };
 
   /**
+   * Fetch aggregated usage and cost data for the AI & Usage Settings dashboard.
+   * Returns spend by time range (session/today/week/month), by provider/model,
+   * and free-tier quota tracking.
+   */
+  'usage:dashboard-data': {
+    req: { sessionId: string };
+    res: {
+      currentSession: {
+        totalTokens: number;
+        totalCost: number;
+        turnCount: number;
+        agentDistribution: Record<string, number>;
+      };
+      today: {
+        totalTokens: number;
+        totalCost: number;
+        turnCount: number;
+      };
+      week: {
+        totalTokens: number;
+        totalCost: number;
+        turnCount: number;
+      };
+      month: {
+        totalTokens: number;
+        totalCost: number;
+        turnCount: number;
+      };
+      byProvider: Array<{
+        provider: string;
+        model: string;
+        tokens: number;
+        cost: number;
+        percentage: number;
+      }>;
+      pricingReference: Array<{
+        provider: string;
+        model: string;
+        inputPrice: number;
+        outputPrice: number;
+      }>;
+      quotaTracking: {
+        groq: { used: number; limit: number; type: 'requests'; period: 'day' };
+        openrouter: { used: number; limit: number; type: 'requests'; period: 'day' };
+      };
+    };
+  };
+
+  /**
    * Start a ChatGPT OAuth sign-in flow: opens the browser, waits for the
    * local callback, exchanges the code for tokens, and persists them.
    */
@@ -1216,6 +1265,48 @@ export interface IpcChannels {
   'agent:abort': { req: { sessionId?: string } | void; res: void };
   /** Pushed when the agent creates or updates its plan. */
   'agent:plan-event': { data: AgentPlanEvent };
+
+  /**
+   * Context window is at warning level (80–95% full).
+   * Proceeding, but suggest pruning or model switch.
+   */
+  'agent:context-warning': {
+    sessionId: string;
+    estimatedTokens: number;
+    contextWindow: number | null;
+    fillPercentage: number;
+    recommendation?: string;
+  };
+
+  /**
+   * Context window exceeds safe limit (>95% full).
+   * Request has been blocked.
+   */
+  'agent:context-critical': {
+    sessionId: string;
+    estimatedTokens: number;
+    contextWindow: number | null;
+    fillPercentage: number;
+    recommendation?: string;
+  };
+
+  /**
+   * Prune old messages from a conversation to bring context window below threshold.
+   * Returns the pruned message count and token savings.
+   */
+  'agent:prune-context': {
+    req: {
+      sessionId: string;
+      targetFillPercentage: number; // Target fill % (e.g., 60%)
+      strategy?: 'trim' | 'summarize'; // Defaults to 'trim' (zero-cost FIFO)
+    };
+    res: {
+      messagesBefore: number;
+      messagesAfter: number;
+      tokensSaved: number;
+      strategy: 'trim' | 'summarize' | 'none';
+    };
+  };
 
   // ── Agentic terminal ────────────────────────────────────────────────────────
   'terminal:sessions-list': {

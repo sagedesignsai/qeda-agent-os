@@ -39,6 +39,8 @@ import TraceBrowser from './pages/TraceBrowser';
 import Workspace from './pages/Workspace';
 import Builder from './pages/Builder';
 import OfflineAI from './pages/OfflineAI';
+import AIUsageDashboard from './pages/AIUsageDashboard';
+import ContextDiagnostics from './pages/ContextDiagnostics';
 import { OnboardingDialog } from '@/components/onboarding/OnboardingDialog';
 import { useAppLoading } from '@/hooks/use-app-loading';
 import type { Project } from '@/main/ipc/channels';
@@ -162,6 +164,17 @@ export const routes: RouteObject[] = [
 
       // Offline AI — local, private inference with Transformers.js models.
       { path: 'offline-ai', element: <OfflineAI /> },
+
+      // Tools: diagnostics, usage dashboards, etc.
+      {
+        path: 'tools',
+        children: [
+          { path: 'ai-usage', element: <AIUsageDashboard /> },
+          { path: 'ai-usage/:sessionId', element: <AIUsageDashboard /> },
+          { path: 'diagnostics', element: <ContextDiagnostics /> },
+          { path: 'diagnostics/:sessionId', element: <ContextDiagnostics /> },
+        ],
+      },
 
       { path: '*', element: <Navigate to="/tasks" replace /> },
     ],

@@ -42,6 +42,8 @@ export interface ProviderConfig {
    * of an opaque HTTP error.
    */
   supportsEmbeddings?: boolean;
+  /** Context window sizes for curated models, keyed by model id. */
+  modelContextWindows?: Record<string, number>;
 }
 
 /**
@@ -56,6 +58,10 @@ export const PROVIDERS: ProviderConfig[] = [
     apiKeyEnvs: ['GROQ_API_KEY'],
     freeModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
     note: 'Free tier is rate-limited (requests + tokens per minute/day). Very fast.',
+    modelContextWindows: {
+      'openai/gpt-oss-120b': 128000,
+      'openai/gpt-oss-20b': 128000,
+    },
   },
   {
     id: 'openrouter',
@@ -73,6 +79,12 @@ export const PROVIDERS: ProviderConfig[] = [
       'cohere/north-mini-code:free',
     ],
     note: 'Models ending in :free cost nothing, capped at ~20 req/min and 200 req/day.',
+    modelContextWindows: {
+      'qwen/qwen3.8-27b:free': 200000,
+      'z-ai/glm-5.2:free': 128000,
+      'nvidia/nemotron-3-super-120b-a12b:free': 128000,
+      'cohere/north-mini-code:free': 200000,
+    },
   },
   {
     id: 'gemini',
@@ -86,6 +98,11 @@ export const PROVIDERS: ProviderConfig[] = [
       'gemini-2.5-flash',
     ],
     note: 'Flash models are the free-tier workhorses; Pro tiers are billed.',
+    modelContextWindows: {
+      'gemini-3.8-flash': 1000000,
+      'gemini-3.1-flash-lite': 1000000,
+      'gemini-2.5-flash': 1000000,
+    },
   },
   {
     id: 'nvidia',
@@ -95,6 +112,11 @@ export const PROVIDERS: ProviderConfig[] = [
     supportsEmbeddings: true,
     freeModels: ['moonshotai/kimi-k2.6', 'z-ai/glm-5.2', 'openai/gpt-oss-120b'],
     note: 'Hosted open-weight models with free credits and a low default rate limit.',
+    modelContextWindows: {
+      'moonshotai/kimi-k2.6': 128000,
+      'z-ai/glm-5.2': 128000,
+      'openai/gpt-oss-120b': 128000,
+    },
   },
   {
     id: 'cohere',
@@ -130,6 +152,10 @@ export const PROVIDERS: ProviderConfig[] = [
     supportsEmbeddings: true,
     freeModels: ['openai/gpt-4o-mini', 'anthropic/claude-haiku-4.5'],
     note: 'One key for many providers. Billed per token.',
+    modelContextWindows: {
+      'openai/gpt-4o-mini': 128000,
+      'anthropic/claude-haiku-4.5': 200000,
+    },
   },
   {
     id: 'openai',
@@ -139,6 +165,11 @@ export const PROVIDERS: ProviderConfig[] = [
     supportsEmbeddings: true,
     freeModels: ['gpt-4o-mini'],
     note: 'Paid.',
+    modelContextWindows: {
+      'gpt-4o-mini': 128000,
+      'gpt-4o': 128000,
+      'gpt-3.5-turbo': 16000,
+    },
   },
   {
     id: 'anthropic',
@@ -147,6 +178,11 @@ export const PROVIDERS: ProviderConfig[] = [
     apiKeyEnvs: ['ANTHROPIC_API_KEY'],
     freeModels: ['claude-haiku-4-5'],
     note: 'Paid. Uses the Anthropic Messages API.',
+    modelContextWindows: {
+      'claude-haiku-4-5': 200000,
+      'claude-sonnet-4-6': 200000,
+      'claude-opus-4-1': 200000,
+    },
   },
   {
     id: 'ollama',
@@ -155,6 +191,12 @@ export const PROVIDERS: ProviderConfig[] = [
     supportsEmbeddings: true,
     freeModels: ['qwen3.5:0.8b', 'mistral', 'neural-chat', 'dolphin-mixtral'],
     note: 'Fully local and free. Start with "ollama serve", then list available models in Settings. Pull models with "ollama pull <model-name>".',
+    modelContextWindows: {
+      'qwen3.5:0.8b': 32768,
+      'mistral': 32768,
+      'neural-chat': 4096,
+      'dolphin-mixtral': 32768,
+    },
   },
   {
     id: 'alibaba-token-plan',
@@ -176,6 +218,12 @@ export const PROVIDERS: ProviderConfig[] = [
       'auto',
     ],
     note: 'Token plan limits apply per-account. Base URL is workspace-specific; set ALIBABA_TOKEN_PLAN_OPENAI_ENDPOINT or ALIBABA_OPENAI_ENDPOINT.',
+    modelContextWindows: {
+      'qwen4-max': 128000,
+      'qwen3.8-max': 128000,
+      'qwen3.8-flash': 128000,
+      'deepseek-v4-pro': 64000,
+    },
   },
   {
     id: 'offline',
@@ -189,12 +237,28 @@ export const PROVIDERS: ProviderConfig[] = [
     baseURL: 'https://chatgpt.com/backend-api/codex',
     freeModels: ['gpt-5'],
     note: 'Uses your ChatGPT Plus/Pro/Business plan via browser OAuth. No API key required.',
+    modelContextWindows: {
+      'gpt-5': 128000,
+    },
   },
 ];
 
 /** Look up a registry entry by id. */
 export function getProvider(id: string): ProviderConfig | undefined {
   return PROVIDERS.find((provider) => provider.id === id);
+}
+
+/**
+ * Get the context window size for a model from the registry.
+ * Returns the size in tokens, or undefined if not found.
+ */
+export function getRegistryContextWindow(
+  providerId: string,
+  modelId: string,
+): number | undefined {
+  const provider = getProvider(providerId);
+  if (!provider?.modelContextWindows) return undefined;
+  return provider.modelContextWindows[modelId];
 }
 
 /**
