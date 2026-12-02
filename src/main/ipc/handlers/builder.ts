@@ -59,6 +59,8 @@ import {
   readWorkspaceFiles,
   readWorkspaceChanges,
   readWorkspaceFileContent,
+  writeWorkspaceFileContent,
+  resolveWorkspaceFilePath,
   removeBuilderWorktree,
   applyWorktreeChanges,
   discardWorktreeChanges,
@@ -1732,6 +1734,36 @@ export function registerBuilderHandlers({
       }
       const root = mgr.workspace.worktreePath ?? mgr.workspace.directory;
       return readWorkspaceFileContent(root, filePath);
+    },
+  );
+
+  ipcMain.handle(
+    'builder:workspace-file-write',
+    async (
+      _event,
+      { filePath, content }: { filePath: string; content: string },
+    ) => {
+      assertNotSandboxWorkspace();
+      const mgr = getFocusedManager();
+      if (!mgr?.workspace) {
+        throw new Error('No active workspace. Choose a project folder first.');
+      }
+      const root = mgr.workspace.worktreePath ?? mgr.workspace.directory;
+      return writeWorkspaceFileContent(root, filePath, content);
+    },
+  );
+
+  ipcMain.handle(
+    'builder:workspace-file-reveal',
+    async (_event, { filePath }: { filePath: string }) => {
+      assertNotSandboxWorkspace();
+      const mgr = getFocusedManager();
+      if (!mgr?.workspace) {
+        throw new Error('No active workspace. Choose a project folder first.');
+      }
+      const root = mgr.workspace.worktreePath ?? mgr.workspace.directory;
+      const target = await resolveWorkspaceFilePath(root, filePath);
+      shell.showItemInFolder(target);
     },
   );
 

@@ -25,6 +25,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability';
+import { visionToolPolicies } from './vision';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -35,6 +36,11 @@ const t = (
   approval ? { capability, approval, reason } : { capability };
 
 export const chatToolPolicies: ToolPolicyMap = {
+  // ── Vision (tools/vision.ts) ──────────────────────────────────────────────
+  // Read-only inspection; composed from the shared vision map so the chat
+  // policy is exhaustive over `allTools` and cannot drift from it.
+  ...visionToolPolicies,
+
   // ── Clipboard ──────────────────────────────────────────────────────────────
   readClipboard: t('read'),
   writeClipboard: t(
@@ -229,6 +235,13 @@ export const chatToolPolicies: ToolPolicyMap = {
   reorderClipEffects: t('write-local'),
   addEffectKeyframe: t('write-local'),
   removeEffectKeyframe: t('write-local'),
+  // Colour LUTs and clip masks rewrite one project's own look; same reasoning
+  // as the rest of the multi-track verbs, and deliberately identical to
+  // policies/studio.ts so the same edit meets the same friction on both
+  // surfaces.
+  listColorLutPresets: t('read'),
+  applyColorLut: t('write-local'),
+  setClipMask: t('write-local'),
   addCaption: t('write-local'),
   removeCaption: t('write-local'),
   addOverlay: t('write-local'),

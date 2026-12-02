@@ -22,6 +22,8 @@ import { resolveModelChain } from '../../ai/provider.js';
 import { createTraceCopilotAgent } from '../../ai/trace-copilot-agent.js';
 import { PlanManager } from '../../ai/plan-manager.js';
 import type { AgentPlanEvent } from '../../../lib/agent-plan.js';
+import { captureUsage } from '../../ai/usage-capture.js';
+import { getDb } from '../../db/client.js';
 
 export function registerTraceCopilotHandlers({
   mainWindow,
@@ -112,8 +114,41 @@ export function registerTraceCopilotHandlers({
             if (streamError) throw streamError;
 
             if (mainWindow.isDestroyed()) return;
+
+            // Capture token usage for the trace copilot turn
+            const usage = (result as any).usage;
+            let usageData = undefined;
+            if (usage) {
+              usageData = captureUsage(getDb(), {
+                sessionId: `trace-copilot-${runId}`,
+                turnNumber: messages.length,
+                provider: target.providerId,
+                model: target.modelId,
+                usage,
+                agentName: 'trace-copilot',
+              });
+            }
+
             mainWindow.webContents.send('trace-copilot:stream-done', {
               runId,
+              usage: usageData
+                ? {
+                    recordedAt: usageData.createdAt,
+                    inputTokens: usageData.inputTokens,
+                    outputTokens: usageData.outputTokens,
+                    cacheReadTokens: usageData.cacheReadTokens,
+                    cacheCreatedTokens: usageData.cacheCreatedTokens,
+                    totalTokens:
+                      usageData.inputTokens +
+                      usageData.outputTokens +
+                      usageData.cacheReadTokens +
+                      usageData.cacheCreatedTokens,
+                    estimatedCost: usageData.estimatedCost,
+                    provider: usageData.provider,
+                    model: usageData.model,
+                    agentName: usageData.agentName,
+                  }
+                : undefined,
             });
             broadcastChanged();
             return;

@@ -39,6 +39,11 @@ import {
 } from './os-integration';
 import { createSplashWindow, closeSplashWindow } from './splash';
 import { disposeStudioProjectPreview } from './tools/studio-project-preview';
+import { getSettings } from './ai/settings';
+import {
+  normalizeApprovalMode,
+  setApprovalMode,
+} from './tools/approval-mode';
 
 let mainWindow: BrowserWindow | null = null;
 /** A deep link that arrived before the window existed; flushed after first paint. */
@@ -194,6 +199,10 @@ const createWindow = async () => {
     }
     return { action: 'deny' };
   });
+
+  // Seed the approval mode before any agent can be constructed. The policy also
+  // reads it lazily, so `settings:save` can change it without a restart.
+  setApprovalMode(normalizeApprovalMode(getSettings().approvalMode));
 
   // Register all IPC handlers BEFORE loading URL so they are ready when renderer mounts.
   registerIpcHandlers(mainWindow);

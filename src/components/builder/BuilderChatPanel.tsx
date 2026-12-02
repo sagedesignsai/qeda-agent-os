@@ -38,6 +38,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import { useEffect, useRef } from 'react';
 import {
   ArrowUpIcon,
   CircleAlertIcon,
@@ -119,6 +120,11 @@ interface BuilderChatPanelProps {
   running?: boolean;
   sessionError?: string | null;
   pendingResponse?: string | null;
+  /**
+   * Incremented by surfaces that want the composer focused (the Code tab's
+   * "Conversation" action). A number, not a boolean, so repeated clicks work.
+   */
+  focusPromptSignal?: number;
   models?: BuilderModelOption[];
   selectedModel?: BuilderModelOption | null;
   modelsLoading?: boolean;
@@ -163,6 +169,7 @@ export function BuilderChatPanel({
   running = false,
   sessionError = null,
   pendingResponse = null,
+  focusPromptSignal = 0,
   models = [],
   selectedModel = null,
   modelsLoading = false,
@@ -179,6 +186,14 @@ export function BuilderChatPanel({
   runInSandbox = false,
   onToggleSandbox,
 }: BuilderChatPanelProps) {
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+
+  // The Code surface can ask for the composer; do not steal focus on mount
+  // (signal 0 is the initial value), only on an explicit request.
+  useEffect(() => {
+    if (focusPromptSignal > 0) promptRef.current?.focus();
+  }, [focusPromptSignal]);
+
   const runtimeConnected = status?.state === 'connected';
   const canSend =
     runtimeConnected &&
@@ -418,6 +433,7 @@ export function BuilderChatPanel({
           >
             <PromptInputBody>
               <PromptInputTextarea
+                ref={promptRef}
                 value={prompt}
                 onChange={(event) => onPromptChange(event.target.value)}
                 placeholder={

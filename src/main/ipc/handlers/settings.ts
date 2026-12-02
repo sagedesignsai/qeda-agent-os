@@ -28,6 +28,10 @@ import {
 } from '../../../lib/terminal-settings';
 import { type ProviderInfo } from '../channels';
 import { resetAgents } from '../agent-runtime';
+import {
+  normalizeApprovalMode,
+  setApprovalMode,
+} from '../../tools/approval-mode';
 
 export function registerSettingsHandlers({
   mainWindow,
@@ -70,6 +74,9 @@ export function registerSettingsHandlers({
       activeProvider: s.activeProvider,
       activeModel: s.activeModel,
       fallbackEnabled: s.fallbackEnabled !== false,
+      // How much the agents may do unattended. Never persisted as anything but
+      // a known mode — see tools/approval-mode.ts.
+      approvalMode: normalizeApprovalMode(s.approvalMode),
       onboardingCompleted: s.onboardingCompleted === true,
       spotlightTourCompleted: s.spotlightTourCompleted === true,
       // RAG embeddings are configured separately from the chat model. These are
@@ -275,6 +282,10 @@ export function registerSettingsHandlers({
       merged.tts = current.tts;
     }
     saveSettings(merged);
+    // The policy reads the mode lazily on every tool call, so this must happen
+    // in the same tick as the write; resetAgents() is still needed because the
+    // provider/model may have changed.
+    setApprovalMode(merged.approvalMode);
     resetAgents();
 
     // The provider/model readout in the sidebar footer and the composer

@@ -14,7 +14,7 @@
  */
 
 import { ipcMain } from 'electron';
-import { db } from '../../db/client';
+import { getDb } from '../../db/client';
 import {
   getSessionSpend,
   getSpendByTimeRange,
@@ -75,6 +75,7 @@ export function registerUsageDashboardHandlers(): void {
       },
     ) => {
       try {
+        const db = getDb();
         const currentSession = getSessionSpend(db, sessionId);
         const today = getSpendByTimeRange(db, sessionId, 'today');
         const week = getSpendByTimeRange(db, sessionId, 'week');

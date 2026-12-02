@@ -20,6 +20,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import { getApprovalMode, type ApprovalMode } from './approval-mode.js';
+
 /**
  * What a tool call can DO, independent of how it is usually used.
  *
@@ -111,6 +113,36 @@ export interface ApprovalPolicyOptions {
    * classification degrades to "refused" rather than "silently allowed".
    */
   onUnclassified?: 'deny' | 'allow';
+  /**
+   * The friction level to apply. Defaults to the process-wide mode set from
+   * settings; pass a value or getter to pin one (tests, or a surface that
+   * should not follow the global toggle).
+   */
+  mode?: ApprovalMode | (() => ApprovalMode);
+}
+
+/**
+ * Apply the user's approval mode to a status the capability table derived.
+ *
+ * Only `user-approval` is ever softened. `approved`/`denied` are decisions the
+ * policy already made, and an unclassified tool is returned as a denial object
+ * by `createApprovalPolicy` before this runs — so a bypass can never turn
+ * "refused" into "allowed".
+ *
+ * `agent` keeps the stop for `destructive` work and for dynamic calls (which
+ * have no capability class and therefore no blast-radius estimate at all).
+ */
+export function applyApprovalMode(
+  status: ApprovalStatus,
+  policy: ToolPolicy | undefined,
+  mode: ApprovalMode,
+): ApprovalStatus {
+  if (status !== 'user-approval') return status;
+  if (mode === 'autopilot') return 'not-applicable';
+  if (mode === 'agent' && policy && policy.capability !== 'destructive') {
+    return 'not-applicable';
+  }
+  return status;
 }
 
 /**
@@ -125,19 +157,22 @@ export interface ApprovalPolicyOptions {
  */
 export function createApprovalPolicy(
   policies: ToolPolicyMap,
-  { onUnclassified = 'deny' }: ApprovalPolicyOptions = {},
+  { onUnclassified = 'deny', mode = getApprovalMode }: ApprovalPolicyOptions = {},
 ) {
   return ({
     toolCall,
   }: ApprovalOptions): ApprovalStatus | { type: 'denied'; reason: string } => {
+    const resolvedMode = typeof mode === 'function' ? mode() : mode;
+
     // (1) Dynamic calls bypass name lookup entirely.
     if (toolCall.dynamic) {
-      return 'user-approval';
+      return applyApprovalMode('user-approval', undefined, resolvedMode);
     }
 
     const policy = policies[toolCall.toolName];
 
-    // (3) Unclassified: fail closed, and say why.
+    // (3) Unclassified: fail closed, and say why. This returns before the mode
+    // is applied, so no mode can turn an unknown tool into an allowed one.
     if (!policy) {
       if (onUnclassified === 'allow') return 'not-applicable';
       return {
@@ -149,8 +184,9 @@ export function createApprovalPolicy(
       };
     }
 
-    // (2) Override wins, else derive.
-    return deriveApproval(policy);
+    // (2) Override wins, else derive — then the mode decides how much friction
+    // the derived status actually carries.
+    return applyApprovalMode(deriveApproval(policy), policy, resolvedMode);
   };
 }
 

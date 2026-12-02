@@ -27,6 +27,8 @@ import type {
   StudioSignInDecision,
   StudioSignInRequest,
 } from '../../../lib/studio/types.js';
+import { captureUsage } from '../../ai/usage-capture.js';
+import { getDb } from '../../db/client.js';
 
 export function registerStudioCopilotHandlers({
   mainWindow,
@@ -211,8 +213,41 @@ export function registerStudioCopilotHandlers({
             if (streamError) throw streamError;
 
             if (mainWindow.isDestroyed()) return;
+
+            // Capture token usage for the studio copilot turn
+            const studioUsage = (result as any).usage;
+            let studioUsageData = undefined;
+            if (studioUsage) {
+              studioUsageData = captureUsage(getDb(), {
+                sessionId: `studio-copilot-${runId}`,
+                turnNumber: messages.length,
+                provider: target.providerId,
+                model: target.modelId,
+                usage: studioUsage,
+                agentName: 'studio-copilot',
+              });
+            }
+
             mainWindow.webContents.send('studio-copilot:stream-done', {
               runId,
+              usage: studioUsageData
+                ? {
+                    recordedAt: studioUsageData.createdAt,
+                    inputTokens: studioUsageData.inputTokens,
+                    outputTokens: studioUsageData.outputTokens,
+                    cacheReadTokens: studioUsageData.cacheReadTokens,
+                    cacheCreatedTokens: studioUsageData.cacheCreatedTokens,
+                    totalTokens:
+                      studioUsageData.inputTokens +
+                      studioUsageData.outputTokens +
+                      studioUsageData.cacheReadTokens +
+                      studioUsageData.cacheCreatedTokens,
+                    estimatedCost: studioUsageData.estimatedCost,
+                    provider: studioUsageData.provider,
+                    model: studioUsageData.model,
+                    agentName: studioUsageData.agentName,
+                  }
+                : undefined,
             });
             broadcastChanged();
             return;

@@ -24,6 +24,10 @@ import {
   normalizeTerminalSettings,
   type TerminalSettings,
 } from '../../lib/terminal-settings';
+import {
+  DEFAULT_APPROVAL_MODE,
+  type ApprovalMode,
+} from '../tools/approval-mode';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -153,6 +157,15 @@ export interface AppSettings {
    */
   onboardingCompleted?: boolean;
   /**
+   * How much the agents may do without stopping for approval.
+   *
+   * `supervised` is the historical behaviour (destructive/cost ask), `agent`
+   * keeps only the irreversible stop, and `autopilot` never asks. Read lazily
+   * by the capability policy, so a change applies to the next tool call
+   * without rebuilding any cached agent.
+   */
+  approvalMode?: ApprovalMode;
+  /**
    * Set once the first-launch spotlight tour has been completed or skipped,
    * so the structural overview is shown exactly once. Absent on a fresh install.
    */
@@ -219,6 +232,7 @@ function defaultSettings(): AppSettings {
     activeProvider: provider,
     activeModel: model,
     fallbackEnabled: true,
+    approvalMode: DEFAULT_APPROVAL_MODE,
     builderEngine: 'local',
     builderMaxSteps: DEFAULT_BUILDER_MAX_STEPS,
     e2bSandboxTemplate: DEFAULT_E2B_SANDBOX_TEMPLATE,

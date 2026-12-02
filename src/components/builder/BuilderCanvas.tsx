@@ -19,6 +19,11 @@
  *
  *   row 1 (always)   identity → surface switch → workspace actions
  *   row 2 (preview)  viewport → address → preview actions
+ *   row 2 (code)     agent status → way back to the conversation
+ *
+ * The Code surface's second row exists so the editor cannot look like a
+ * standalone IDE: while it is open, the bar keeps saying what the agent is
+ * doing and offers the one click back to the conversation that drives it.
  *
  * Viewport presets and the process Stop control used to sit in row 1, where they
  * competed with the folder picker for the same 36px. They belong to the preview
@@ -94,6 +99,7 @@ import {
   GitCompareArrowsIcon,
   Globe2Icon,
   Loader2Icon,
+  MessageSquareIcon,
   MonitorIcon,
   PlayIcon,
   RefreshCwIcon,
@@ -132,6 +138,7 @@ import type {
   BuilderWorkspace,
 } from '@/lib/builder/workspace';
 import type { BuilderConnectionStatus } from '@/lib/builder/types';
+import type { BuilderAgentActivity } from '@/lib/builder/activity';
 
 interface BuilderCanvasProps {
   surface: BuilderSurface;
@@ -160,12 +167,18 @@ interface BuilderCanvasProps {
   onOpenExternal?: (url: string) => void;
   files?: BuilderFileNode[];
   filesLoading?: boolean;
+  /** What the agent is doing now, so the Code surface never hides the loop. */
+  agentActivity?: BuilderAgentActivity | null;
+  /** Bring the conversation (and its composer) back into focus. */
+  onFocusConversation?: () => void;
   changes?: BuilderFileChange[];
   changesLoading?: boolean;
   keeping?: boolean;
   discarding?: boolean;
   selectedFilePath?: string;
   onSelectFile?: (path: string) => void;
+  /** A document was saved; refresh the tree and diff review surfaces. */
+  onFileSaved?: () => void;
   onKeepAll?: () => void;
   onDiscardAll?: () => void;
   // ── Workspace / runtime identity (merged from the old BuilderWorkspaceHeader) ──
@@ -181,6 +194,13 @@ interface BuilderCanvasProps {
   runtimeStatus?: BuilderConnectionStatus | null;
   runtimeLoading?: boolean;
 }
+
+const AGENT_DOT: Record<BuilderAgentActivity['tone'], string> = {
+  active: 'bg-emerald-400',
+  attention: 'bg-amber-400',
+  error: 'bg-rose-400',
+  idle: 'bg-muted-foreground/40',
+};
 
 const VIEWPORTS: Array<{
   id: BuilderViewport;
@@ -393,12 +413,15 @@ export function BuilderCanvas({
   onOpenExternal,
   files = [],
   filesLoading = false,
+  agentActivity = null,
+  onFocusConversation,
   changes = [],
   changesLoading = false,
   keeping = false,
   discarding = false,
   selectedFilePath,
   onSelectFile,
+  onFileSaved,
   onKeepAll,
   onDiscardAll,
   workspace = null,
@@ -682,12 +705,52 @@ export function BuilderCanvas({
           </WebPreview>
         </div>
       ) : surface === 'code' ? (
-        <BuilderCodeWorkspace
-          files={files}
-          loading={filesLoading}
-          selectedPath={selectedFilePath}
-          onSelectFile={onSelectFile}
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* The agent loop stays visible over the editor: a working agent
+              looks working, a pending approval says so, and the way back to
+              the conversation is one click. */}
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-primary/[0.035] px-3">
+            <div className="flex min-w-0 items-center gap-2 text-xs">
+              <span className="relative flex size-2 shrink-0">
+                {agentActivity?.running && (
+                  <span
+                    className={`absolute inline-flex size-full animate-ping rounded-full ${AGENT_DOT[agentActivity.tone]} opacity-60`}
+                  />
+                )}
+                <span
+                  className={`relative inline-flex size-2 rounded-full ${AGENT_DOT[agentActivity?.tone ?? 'idle']}`}
+                />
+              </span>
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Agent
+              </span>
+              <span
+                className={`truncate ${agentActivity?.tone === 'attention' ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-foreground/80'}`}
+                title={agentActivity?.label}
+              >
+                {agentActivity?.label ?? 'Ready for your next instruction'}
+              </span>
+            </div>
+            {onFocusConversation && (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="h-6 shrink-0 gap-1 px-1.5 text-xs"
+                onClick={onFocusConversation}
+              >
+                <MessageSquareIcon className="size-3" />
+                Conversation
+              </Button>
+            )}
+          </div>
+          <BuilderCodeWorkspace
+            files={files}
+            loading={filesLoading}
+            selectedPath={selectedFilePath}
+            onSelectFile={onSelectFile}
+            onFileSaved={onFileSaved}
+          />
+        </div>
       ) : (
         <BuilderChangesWorkspace
           changes={changes}

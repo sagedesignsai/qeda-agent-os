@@ -23,6 +23,8 @@ import {
 import { resolveModelChain } from '../../ai/provider';
 import { breakdownTask, expandBrainDump, planDay } from '../../ai/task-copilot';
 import { createTaskCopilotAgent } from '../../ai/task-copilot-agent';
+import { captureUsage } from '../../ai/usage-capture';
+import { getDb } from '../../db/client';
 import { PlanManager } from '../../ai/plan-manager';
 import { startOfDay } from '../../db/focus-sessions';
 import { createBlock, listBlocks } from '../../db/task-blocks';
@@ -217,7 +219,42 @@ export function registerCopilotHandlers({
             if (streamError) throw streamError;
 
             if (mainWindow.isDestroyed()) return;
-            mainWindow.webContents.send('copilot:stream-done', { runId });
+
+            // Capture token usage for the copilot turn
+            const usage = (result as any).usage;
+            let usageData = undefined;
+            if (usage) {
+              usageData = captureUsage(getDb(), {
+                sessionId: `copilot-${runId}`,
+                turnNumber: messages.length,
+                provider: target.providerId,
+                model: target.modelId,
+                usage,
+                agentName: 'task-copilot',
+              });
+            }
+
+            mainWindow.webContents.send('copilot:stream-done', {
+              runId,
+              usage: usageData
+                ? {
+                    recordedAt: usageData.createdAt,
+                    inputTokens: usageData.inputTokens,
+                    outputTokens: usageData.outputTokens,
+                    cacheReadTokens: usageData.cacheReadTokens,
+                    cacheCreatedTokens: usageData.cacheCreatedTokens,
+                    totalTokens:
+                      usageData.inputTokens +
+                      usageData.outputTokens +
+                      usageData.cacheReadTokens +
+                      usageData.cacheCreatedTokens,
+                    estimatedCost: usageData.estimatedCost,
+                    provider: usageData.provider,
+                    model: usageData.model,
+                    agentName: usageData.agentName,
+                  }
+                : undefined,
+            });
             // Tools may have added/changed tasks, blocks, or terminal sessions.
             mainWindow.webContents.send('copilot:changed');
             return;

@@ -45,6 +45,7 @@ import { BuilderMcpView } from './views/BuilderMcpView';
 import { EmbeddingsView } from './views/EmbeddingsView';
 import { AppearanceView } from './views/AppearanceView';
 import { ComputerUseView } from './views/ComputerUseView';
+import { ApprovalsView } from './views/ApprovalsView';
 import { OfflineModelsView } from './views/OfflineModelsView';
 import { OllamaView } from './views/OllamaView';
 import { TerminalView } from './views/TerminalView';
@@ -58,6 +59,7 @@ import {
   MousePointerIcon,
   CircleIcon,
   TerminalIcon,
+  ShieldCheckIcon,
 } from 'lucide-react';
 
 const SECTIONS = [
@@ -65,6 +67,7 @@ const SECTIONS = [
   { id: 'ollama', label: 'Ollama Local', icon: CircleIcon },
   { id: 'offline', label: 'Offline Models', icon: HardDriveIcon },
   { id: 'builder', label: 'Builder & MCP', icon: CpuIcon },
+  { id: 'approvals', label: 'Approvals', icon: ShieldCheckIcon },
   { id: 'terminal', label: 'Terminal', icon: TerminalIcon },
   { id: 'embeddings', label: 'Embeddings', icon: BoxesIcon },
   { id: 'computeruse', label: 'Computer Use', icon: MousePointerIcon },
@@ -148,6 +151,12 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 </div>
                 <div id="settings-panel-builder" hidden={section !== 'builder'}>
                   <BuilderMcpView />
+                </div>
+                <div
+                  id="settings-panel-approvals"
+                  hidden={section !== 'approvals'}
+                >
+                  <ApprovalsView />
                 </div>
                 <div
                   id="settings-panel-terminal"

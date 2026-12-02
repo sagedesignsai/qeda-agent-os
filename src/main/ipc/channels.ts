@@ -804,6 +804,20 @@ export interface IpcChannels {
     res: { content: string; language?: string; truncated: boolean };
   };
   /**
+   * Write an edited document back to the active workspace. Existing regular
+   * files only; the write is atomic and refuses paths outside the workspace,
+   * symlinks, binary content, and files too large to have been read in full.
+   */
+  'builder:workspace-file-write': {
+    req: { filePath: string; content: string };
+    res: { bytes: number };
+  };
+  /** Show a workspace file in the OS file manager (Finder/Explorer/portal). */
+  'builder:workspace-file-reveal': {
+    req: { filePath: string };
+    res: void;
+  };
+  /**
    * Apply all agent changes from the worktree to the source repository's
    * working tree. The user still commits manually. Returns the list of
    * affected paths.

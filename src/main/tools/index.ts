@@ -32,6 +32,7 @@ export { workspaceResourceTools } from './workspace-resources.js';
 
 export {
   createApprovalPolicy,
+  applyApprovalMode,
   deriveApproval,
   defaultApprovalFor,
   policyDrift,
@@ -40,6 +41,15 @@ export {
   type ToolPolicyMap,
   type ApprovalStatus,
 } from './capability.js';
+export {
+  APPROVAL_MODES,
+  DEFAULT_APPROVAL_MODE,
+  getApprovalMode,
+  normalizeApprovalMode,
+  setApprovalMode,
+  type ApprovalMode,
+  type ApprovalModeDefinition,
+} from './approval-mode.js';
 
 export { chatToolPolicies } from './policies/chat.js';
 export { copilotToolPolicies } from './policies/copilot.js';
@@ -76,7 +86,7 @@ import { createApprovalPolicy } from './capability.js';
 import { chatToolPolicies } from './policies/chat.js';
 import { correspondenceToolPolicies } from './policies/correspondence.js';
 import { studioToolPolicies } from './policies/studio.js';
-import { visionToolPolicies } from './policies/vision.js';
+
 import { createFocusPlanSubagentTool } from './focus-plan-subagent.js';
 import { createStudioEditSubagentTool } from './studio-edit-subagent.js';
 import { createCorrespondenceDraftSubagentTool } from './correspondence-draft-subagent.js';
@@ -130,10 +140,7 @@ export const allTools = {
  * Pass directly as `ToolLoopAgent`'s `toolApproval`. Also used by the Tools
  * page (ipc/handlers/tools.ts) so manual execution cannot bypass it.
  */
-export const chatApprovalPolicy = createApprovalPolicy({
-  ...chatToolPolicies,
-  ...visionToolPolicies,
-});
+export const chatApprovalPolicy = createApprovalPolicy(chatToolPolicies);
 
 /**
  * The correspondence copilot's approval gate, derived from

@@ -42,15 +42,17 @@ describe('Usage Capture Integration', () => {
         created_at INTEGER NOT NULL DEFAULT (unixepoch())
       );
 
-      CREATE TABLE IF NOT EXISTS model_pricing (
+      CREATE TABLE IF NOT EXISTS model_context_windows (
+        id TEXT PRIMARY KEY,
         provider TEXT NOT NULL,
         model TEXT NOT NULL,
-        inputPrice REAL NOT NULL DEFAULT 0,
-        outputPrice REAL NOT NULL DEFAULT 0,
-        cacheReadPrice REAL,
-        cacheCreatePrice REAL,
-        lastUpdated INTEGER NOT NULL,
-        PRIMARY KEY (provider, model)
+        context_window_size INTEGER NOT NULL DEFAULT 0,
+        input_price REAL NOT NULL DEFAULT 0,
+        output_price REAL NOT NULL DEFAULT 0,
+        cache_read_price REAL,
+        cache_create_price REAL,
+        last_updated INTEGER NOT NULL DEFAULT (unixepoch()),
+        UNIQUE (provider, model)
       );
 
       CREATE TABLE IF NOT EXISTS session_budget_history (
@@ -72,16 +74,16 @@ describe('Usage Capture Integration', () => {
 
     // Insert pricing
     db.prepare(`
-      INSERT INTO model_pricing 
-      (provider, model, inputPrice, outputPrice, cacheReadPrice, cacheCreatePrice, lastUpdated)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run('openai', 'gpt-4o-mini', 0.15, 0.6, undefined, undefined, Date.now());
+      INSERT INTO model_context_windows
+      (id, provider, model, input_price, output_price, cache_read_price, cache_create_price, last_updated)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('openai-mini', 'openai', 'gpt-4o-mini', 0.15, 0.6, null, null, Date.now());
 
     db.prepare(`
-      INSERT INTO model_pricing 
-      (provider, model, inputPrice, outputPrice, cacheReadPrice, cacheCreatePrice, lastUpdated)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run('anthropic', 'claude-sonnet-4-6', 3, 15, 0.3, 0.75, Date.now());
+      INSERT INTO model_context_windows
+      (id, provider, model, input_price, output_price, cache_read_price, cache_create_price, last_updated)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('anthropic-sonnet', 'anthropic', 'claude-sonnet-4-6', 3, 15, 0.3, 0.75, Date.now());
   });
 
   afterEach(() => {
@@ -208,8 +210,8 @@ describe('Usage Capture Integration', () => {
       const spend = getSessionSpend(db, 'test-session-123');
 
       expect(spend).toBeDefined();
-      expect(spend?.totalTokens).toBe(3000); // (500+1000+1500) + (100+200+300)
-      expect(spend?.totalCost).toBeGreaterThan(0);
+      expect(spend.cumulativeTokens).toBe(3600); // (500+1000+1500) + (100+200+300)
+      expect(spend.cumulativeCost).toBeGreaterThan(0);
       expect(spend?.turnCount).toBe(3);
     });
 
@@ -220,13 +222,13 @@ describe('Usage Capture Integration', () => {
       // Turn 2: 1200 tokens
       // Turn 3: 1800 tokens
       // Total: 3600 tokens
-      expect(spend?.totalTokens).toBe(3600);
+      expect(spend.cumulativeTokens).toBe(3600);
 
       // Cost: (500+1000+1500)/1M * 0.15 + (100+200+300)/1M * 0.6
       // = (3000/1M * 0.15) + (600/1M * 0.6)
       // = 0.00045 + 0.00036
       // = 0.00081
-      expect(spend?.totalCost).toBeCloseTo(0.00081, 6);
+      expect(spend.cumulativeCost).toBeCloseTo(0.00081, 6);
     });
   });
 

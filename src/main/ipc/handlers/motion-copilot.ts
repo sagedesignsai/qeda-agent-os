@@ -31,6 +31,8 @@ import type { AgentPlanEvent } from '../../../lib/agent-plan.js';
 import type { MotionDocument } from '../../../lib/motion/types.js';
 import { getMotionProjectStore } from '../../motion/service.js';
 import { MotionProjectError } from '../../motion/project-store.js';
+import { captureUsage } from '../../ai/usage-capture.js';
+import { getDb } from '../../db/client.js';
 
 export function registerMotionCopilotHandlers({
   mainWindow,
@@ -208,8 +210,40 @@ export function registerMotionCopilotHandlers({
               });
             }
 
+            // Capture token usage for the motion copilot turn
+            const motionUsage = (result as any).usage;
+            let motionUsageData = undefined;
+            if (motionUsage) {
+              motionUsageData = captureUsage(getDb(), {
+                sessionId: `motion-copilot-${runId}`,
+                turnNumber: messages.length,
+                provider: target.providerId,
+                model: target.modelId,
+                usage: motionUsage,
+                agentName: 'motion-copilot',
+              });
+            }
+
             mainWindow.webContents.send('motion-copilot:stream-done', {
               runId,
+              usage: motionUsageData
+                ? {
+                    recordedAt: motionUsageData.createdAt,
+                    inputTokens: motionUsageData.inputTokens,
+                    outputTokens: motionUsageData.outputTokens,
+                    cacheReadTokens: motionUsageData.cacheReadTokens,
+                    cacheCreatedTokens: motionUsageData.cacheCreatedTokens,
+                    totalTokens:
+                      motionUsageData.inputTokens +
+                      motionUsageData.outputTokens +
+                      motionUsageData.cacheReadTokens +
+                      motionUsageData.cacheCreatedTokens,
+                    estimatedCost: motionUsageData.estimatedCost,
+                    provider: motionUsageData.provider,
+                    model: motionUsageData.model,
+                    agentName: motionUsageData.agentName,
+                  }
+                : undefined,
             });
             broadcastChanged();
             return;

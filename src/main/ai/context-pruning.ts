@@ -17,6 +17,16 @@
 import { type UIMessage } from 'ai';
 import { estimateContextTokens } from './context-checker';
 
+function getMessageText(message: UIMessage): string {
+  return message.parts
+    .map((part) =>
+      typeof part === 'object' && 'text' in part && typeof part.text === 'string'
+        ? part.text
+        : '',
+    )
+    .join('');
+}
+
 export interface PruningResult {
   prunedMessages: UIMessage[];
   messagesBefore: number;
@@ -44,17 +54,7 @@ export function pruneContextWindow(
   // Estimate current size
   const messageTexts = messages.map((m) => ({
     role: m.role,
-    content:
-      typeof m.content === 'string'
-        ? m.content
-        : m.parts
-          ? m.parts
-              .map((p) => {
-                if (typeof p === 'object' && 'text' in p) return (p as { text: string }).text;
-                return '';
-              })
-              .join('')
-          : '',
+    content: getMessageText(m),
   }));
 
   const tokensBefore = estimateContextTokens(messageTexts);
@@ -101,18 +101,7 @@ export function pruneContextWindow(
       tokensAfter: estimateContextTokens(
         result.map((m) => ({
           role: m.role,
-          content:
-            typeof m.content === 'string'
-              ? m.content
-              : m.parts
-                ? m.parts
-                    .map((p) => {
-                      if (typeof p === 'object' && 'text' in p)
-                        return (p as { text: string }).text;
-                      return '';
-                    })
-                    .join('')
-                : '',
+          content: getMessageText(m),
         })),
       ),
       strategy: 'trim',
@@ -145,8 +134,12 @@ export function createSummaryMessage(
   return {
     id: `summary-${Date.now()}`,
     role: 'user',
-    content: `[Context summary: Earlier conversation pruned to conserve context window. ${prunedMessages.length} messages condensed.]`,
-    createdAt: new Date(),
+    parts: [
+      {
+        type: 'text',
+        text: `[Context summary: Earlier conversation pruned to conserve context window. ${prunedMessages.length} messages condensed.]`,
+      },
+    ],
   };
 }
 
@@ -163,8 +156,6 @@ export function estimatePruningGain(messages: UIMessage[], removeCount: number):
     // Rough estimate based on message role
     if (msg.role === 'assistant') {
       tokenSavings += 500; // Assistants tend to be verbose
-    } else if (msg.role === 'tool') {
-      tokenSavings += 300;
     } else {
       tokenSavings += 200;
     }

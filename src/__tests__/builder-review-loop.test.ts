@@ -21,6 +21,7 @@ import {
   readWorkspaceChanges,
   readWorkspaceFileContent,
   removeBuilderWorktree,
+  writeWorkspaceFileContent,
 } from '@/main/builder/workspace';
 
 let repo: string;
@@ -169,5 +170,85 @@ describe('readWorkspaceFileContent', () => {
     await expect(
       readWorkspaceFileContent(repo, 'escape-dir/secret.txt'),
     ).rejects.toThrow(/outside the workspace/);
+  });
+});
+
+describe('writeWorkspaceFileContent', () => {
+  it('writes text atomically and reports the byte count', async () => {
+    const result = await writeWorkspaceFileContent(
+      repo,
+      'modified.txt',
+      'one\nedited\n',
+    );
+
+    expect(result.bytes).toBe(Buffer.byteLength('one\nedited\n'));
+    expect(fs.readFileSync(path.join(repo, 'modified.txt'), 'utf8')).toBe(
+      'one\nedited\n',
+    );
+  });
+
+  it('refuses a traversal path that resolves outside the workspace', async () => {
+    const escape = path.relative(repo, path.join(outside, 'secret.txt'));
+    await expect(
+      writeWorkspaceFileContent(repo, escape, 'owned\n'),
+    ).rejects.toThrow(/outside the workspace/);
+    expect(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8')).toBe(
+      'outside\n',
+    );
+  });
+
+  it('refuses a symlink that points outside the workspace', async () => {
+    fs.symlinkSync(
+      path.join(outside, 'secret.txt'),
+      path.join(repo, 'escape-write.txt'),
+    );
+
+    await expect(
+      writeWorkspaceFileContent(repo, 'escape-write.txt', 'owned\n'),
+    ).rejects.toThrow(/outside the workspace/);
+    expect(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8')).toBe(
+      'outside\n',
+    );
+  });
+
+  it('refuses to write through a symlink even when it points inside', async () => {
+    fs.writeFileSync(path.join(repo, 'inside-target.txt'), 'keep\n', 'utf8');
+    fs.symlinkSync(
+      path.join(repo, 'inside-target.txt'),
+      path.join(repo, 'inside-link.txt'),
+    );
+
+    await expect(
+      writeWorkspaceFileContent(repo, 'inside-link.txt', 'owned\n'),
+    ).rejects.toThrow(/symbolic link/);
+    expect(fs.readFileSync(path.join(repo, 'inside-target.txt'), 'utf8')).toBe(
+      'keep\n',
+    );
+  });
+
+  it('refuses to create a file that does not already exist', async () => {
+    await expect(
+      writeWorkspaceFileContent(repo, 'brand-new.txt', 'nope\n'),
+    ).rejects.toThrow(/File not found/);
+    expect(fs.existsSync(path.join(repo, 'brand-new.txt'))).toBe(false);
+  });
+
+  it('refuses to overwrite a file the reader would have truncated', async () => {
+    fs.writeFileSync(
+      path.join(repo, 'big.txt'),
+      'x'.repeat(600 * 1024),
+      'utf8',
+    );
+
+    await expect(
+      writeWorkspaceFileContent(repo, 'big.txt', 'short\n'),
+    ).rejects.toThrow(/read limit/);
+    expect(fs.statSync(path.join(repo, 'big.txt')).size).toBe(600 * 1024);
+  });
+
+  it('refuses binary content', async () => {
+    await expect(
+      writeWorkspaceFileContent(repo, 'modified.txt', 'a\0b'),
+    ).rejects.toThrow(/binary/);
   });
 });

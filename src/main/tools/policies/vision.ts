@@ -1,36 +1,24 @@
 /**
  * tools/policies/vision.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * Approval policy for vision tools.
+ * Capability classification for the vision tools (tools/vision.ts).
  *
- * All vision tools are read-only inspection operations:
- * - They never modify state
- * - They never trigger side effects
- * - They only analyze and return data
+ * All four are read-only inspection operations: they analyze a viewport or a
+ * rendered image and return data. They never mutate state and never trigger a
+ * side effect, so they derive to `not-applicable` in every approval mode.
  *
- * Therefore: NO approval needed for any vision tool.
+ * This is a ToolPolicyMap, not a built approval function. `tools/index.ts`
+ * composes it into `chatApprovalPolicy` with the chat map; handing over an
+ * already-built function there silently contributes no keys, which left these
+ * four tools unclassified and therefore denied at runtime.
+ * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { createApprovalPolicy, type ToolPolicy } from '../capability.js';
+import type { ToolPolicyMap } from '../capability.js';
 
-export const visionToolPolicies = createApprovalPolicy({
-  analyzeViewport: {
-    capability: 'read',
-    description: 'Read-only: inspect editor viewport',
-  } as ToolPolicy,
-
-  scorePreview: {
-    capability: 'read',
-    description: 'Read-only: analyze preview render',
-  } as ToolPolicy,
-
-  validateComposition: {
-    capability: 'read',
-    description: 'Read-only: validate layout',
-  } as ToolPolicy,
-
-  checkConsistency: {
-    capability: 'read',
-    description: 'Read-only: compare visual states',
-  } as ToolPolicy,
-});
+export const visionToolPolicies: ToolPolicyMap = {
+  analyzeViewport: { capability: 'read' },
+  scorePreview: { capability: 'read' },
+  validateComposition: { capability: 'read' },
+  checkConsistency: { capability: 'read' },
+};

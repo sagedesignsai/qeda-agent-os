@@ -14,7 +14,6 @@
 
 import Database from 'better-sqlite3';
 import { recordTokenUsage, getModelContextWindow } from '../db/token-usage';
-import { generateId } from '../../lib/utils';
 
 /**
  * Raw usage data from the AI SDK result object.

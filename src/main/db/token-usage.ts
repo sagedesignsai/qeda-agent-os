@@ -498,7 +498,7 @@ export function getSpendByProvider(
 /**
  * Get pricing for a model, checking DB first, then hardcoded fallback.
  */
-function getPricing(
+export function getPricing(
   db: Database.Database,
   provider: string,
   model: string,

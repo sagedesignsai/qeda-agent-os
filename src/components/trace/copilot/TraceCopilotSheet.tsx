@@ -51,6 +51,7 @@ import { ActiveProjectNotice } from '@/components/projects/ActiveProjectNotice';
 import { useTraceCopilot } from '@/hooks/use-trace-copilot';
 import { useIpcEvent } from '@/hooks/use-ipc';
 import { useTraceStore } from '@/stores/trace-store';
+import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
 
 const SUGGESTIONS = [
   {
@@ -292,6 +293,7 @@ export function TraceCopilotSheet({
                 >
                   Clear
                 </Button>
+                <CopilotTokenBadge messages={messages} />
               </PromptInputTools>
               <PromptInputSubmit
                 status={status}

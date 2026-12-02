@@ -41,6 +41,7 @@ import { PlanPanel } from '@/components/plan/PlanPanel';
 import { useCopilotChat } from '@/hooks/use-copilot-chat';
 import { useIpcPlan } from '@/hooks/use-agent-plan';
 import { useIpcEvent } from '@/hooks/use-ipc';
+import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
 
 const SUGGESTIONS = [
   'What should I focus on first today, and why?',
@@ -228,6 +229,7 @@ export function CopilotPanel({
                 >
                   Clear
                 </Button>
+                <CopilotTokenBadge messages={messages} />
               </PromptInputTools>
               <PromptInputSubmit
                 status={status}

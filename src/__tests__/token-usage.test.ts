@@ -28,27 +28,29 @@ describe('Token Usage Tracking', () => {
     
     // Initialize schema
     db.exec(`
-      CREATE TABLE IF NOT EXISTS model_pricing (
+      CREATE TABLE IF NOT EXISTS model_context_windows (
+        id TEXT PRIMARY KEY,
         provider TEXT NOT NULL,
         model TEXT NOT NULL,
-        inputPrice REAL NOT NULL DEFAULT 0,
-        outputPrice REAL NOT NULL DEFAULT 0,
-        cacheReadPrice REAL,
-        cacheCreatePrice REAL,
-        lastUpdated INTEGER NOT NULL,
-        PRIMARY KEY (provider, model)
+        context_window_size INTEGER NOT NULL DEFAULT 0,
+        input_price REAL NOT NULL DEFAULT 0,
+        output_price REAL NOT NULL DEFAULT 0,
+        cache_read_price REAL,
+        cache_create_price REAL,
+        last_updated INTEGER NOT NULL DEFAULT (unixepoch()),
+        UNIQUE (provider, model)
       );
     `);
 
     // Insert test pricing
     const stmt = db.prepare(`
-      INSERT INTO model_pricing 
-      (provider, model, inputPrice, outputPrice, cacheReadPrice, cacheCreatePrice, lastUpdated)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO model_context_windows
+      (id, provider, model, input_price, output_price, cache_read_price, cache_create_price, last_updated)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     
-    stmt.run('openai', 'gpt-4o-mini', 0.15, 0.6, undefined, undefined, Date.now());
-    stmt.run('anthropic', 'claude-sonnet-4-6', 3, 15, 0.3, 0.75, Date.now());
+    stmt.run('openai-mini', 'openai', 'gpt-4o-mini', 0.15, 0.6, null, null, Date.now());
+    stmt.run('anthropic-sonnet', 'anthropic', 'claude-sonnet-4-6', 3, 15, 0.3, 0.75, Date.now());
   });
 
   afterEach(() => {
@@ -69,6 +71,7 @@ describe('Token Usage Tracking', () => {
         model: 'gpt-4o-mini',
         inputPrice: 0.15,
         outputPrice: 0.6,
+        lastUpdated: Date.now(),
       });
 
       // (1000 / 1M) * 0.15 + (500 / 1M) * 0.6 = 0.00015 + 0.0003 = 0.00045
@@ -90,14 +93,15 @@ describe('Token Usage Tracking', () => {
         outputPrice: 15,
         cacheReadPrice: 0.3,
         cacheCreatePrice: 0.75,
+        lastUpdated: Date.now(),
       });
 
       // Input: (600 / 1M) * 3 = 0.0018
       // Output: (100 / 1M) * 15 = 0.0015
       // Cache read: (100 / 1M) * 0.3 = 0.00003
       // Cache create: (500 / 1M) * 0.75 = 0.000375
-      // Total: 0.0018 + 0.0015 + 0.00003 + 0.000375 = 0.003855
-      expect(cost).toBeCloseTo(0.003855, 6);
+      // Total: 0.0018 + 0.0015 + 0.00003 + 0.000375 = 0.003705
+      expect(cost).toBeCloseTo(0.003705, 6);
     });
 
     it('should use default cache prices when not specified', () => {
@@ -113,15 +117,16 @@ describe('Token Usage Tracking', () => {
         model: 'gpt-4o-mini',
         inputPrice: 2.5,
         outputPrice: 10,
+        lastUpdated: Date.now(),
         // No cacheReadPrice or cacheCreatePrice — should use defaults
       });
 
       // Input: (400 / 1M) * 2.5 = 0.001
       // Output: (100 / 1M) * 10 = 0.001
-      // Cache read: (100 / 1M) * (2.5 * 0.1) = 0.00025
+      // Cache read: (100 / 1M) * (2.5 * 0.1) = 0.000025
       // Cache create: (500 / 1M) * (2.5 * 0.25) = 0.0003125
-      // Total: 0.001 + 0.001 + 0.00025 + 0.0003125 = 0.0025625
-      expect(cost).toBeCloseTo(0.0025625, 6);
+      // Total: 0.001 + 0.001 + 0.000025 + 0.0003125 = 0.0023375
+      expect(cost).toBeCloseTo(0.0023375, 6);
     });
   });
 

@@ -92,7 +92,7 @@ export function checkContextWindow(
   // Try DB first (from previous queries), then registry (hardcoded), then assume safe
   let contextWindow = getModelContextWindow(db, providerId, modelId);
   if (!contextWindow) {
-    contextWindow = getRegistryContextWindow(providerId, modelId);
+    contextWindow = getRegistryContextWindow(providerId, modelId) ?? null;
   }
 
   if (!contextWindow) {

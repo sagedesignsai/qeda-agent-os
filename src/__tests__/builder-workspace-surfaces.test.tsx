@@ -96,7 +96,7 @@ describe('BuilderCodeWorkspace', () => {
     ).toBeInTheDocument();
   });
 
-  it('opens a selected file from the AI Elements file tree', async () => {
+  it('opens a selected file from the AI Elements file tree in the editor', async () => {
     render(<BuilderCodeWorkspace files={files} />);
     const fileItems = screen.getAllByRole('treeitem', { name: /App\.tsx/ });
     fireEvent.click(fileItems[fileItems.length - 1]);
@@ -105,8 +105,8 @@ describe('BuilderCodeWorkspace', () => {
     // The document body arrives over IPC, not from the tree node's `content`.
     await waitFor(() => {
       expect(
-        screen.getByText('export default function App() {'),
-      ).toBeInTheDocument();
+        screen.getByRole('textbox', { name: 'Code editor for src/App.tsx' }),
+      ).toHaveValue(APP_TSX);
     });
     expect(invoke).toHaveBeenCalledWith('builder:workspace-file-read', {
       filePath: 'src/App.tsx',
@@ -114,7 +114,55 @@ describe('BuilderCodeWorkspace', () => {
     // The requested language comes off the read response and replaces the
     // placeholder badge.
     expect(screen.getByText('tsx')).toBeInTheDocument();
-    expect(screen.queryByText('read only')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: 'Code editor for src/App.tsx' }),
+    ).not.toHaveAttribute('readonly');
+  });
+
+  it('saves an edited document over IPC and marks the tab dirty until then', async () => {
+    const onFileSaved = jest.fn();
+    render(<BuilderCodeWorkspace files={files} onFileSaved={onFileSaved} />);
+    const fileItems = screen.getAllByRole('treeitem', { name: /App\.tsx/ });
+    fireEvent.click(fileItems[fileItems.length - 1]);
+
+    const editor = await screen.findByRole('textbox', {
+      name: 'Code editor for src/App.tsx',
+    });
+    fireEvent.change(editor, {
+      target: { value: 'export default function App() { return 1; }' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('builder:workspace-file-write', {
+        filePath: 'src/App.tsx',
+        content: 'export default function App() { return 1; }',
+      });
+    });
+    expect(onFileSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a truncated document read-only', async () => {
+    invoke.mockImplementation((channel: string) => {
+      if (channel === 'builder:workspace-file-read') {
+        return Promise.resolve({
+          content: 'partial',
+          language: 'tsx',
+          truncated: true,
+        });
+      }
+      return Promise.resolve(null);
+    });
+    render(<BuilderCodeWorkspace files={files} />);
+    const fileItems = screen.getAllByRole('treeitem', { name: /App\.tsx/ });
+    fireEvent.click(fileItems[fileItems.length - 1]);
+
+    const editor = await screen.findByRole('textbox', {
+      name: 'Code editor for src/App.tsx',
+    });
+    expect(editor).toHaveAttribute('readonly');
+    expect(screen.getByText('truncated · read-only')).toBeInTheDocument();
   });
 
   it('filters the file tree by path or filename', () => {

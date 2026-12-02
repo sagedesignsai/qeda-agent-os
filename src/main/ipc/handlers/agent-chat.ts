@@ -25,7 +25,7 @@ import {
 import { getAgent, detectMode } from '../agent-runtime';
 import { captureUsage } from '../../ai/usage-capture';
 import { checkContextWindow, estimateContextTokens } from '../../ai/context-checker';
-import { db } from '../../db/client';
+import { getDb } from '../../db/client';
 
 /** Track active stream AbortControllers per session to support cancellation. */
 const activeStreamControllers = new Map<string, AbortController>();
@@ -125,7 +125,7 @@ export function registerAgentChatHandlers({
               })),
             );
             const contextCheck = checkContextWindow(
-              db,
+              getDb(),
               target.providerId,
               target.modelId,
               estimatedTokens,
@@ -186,7 +186,7 @@ export function registerAgentChatHandlers({
             const usage = (result as any).usage;
             let usageData = undefined;
             if (usage) {
-              usageData = captureUsage(db, {
+              usageData = captureUsage(getDb(), {
                 sessionId,
                 turnNumber,
                 provider: target.providerId,

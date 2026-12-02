@@ -27,8 +27,15 @@ module.exports = {
     '^electron$': '<rootDir>/.erb/mocks/electronMock.js',
     '^@opencode/client(/.*)?$': '<rootDir>/.erb/mocks/opencodeClientMock.js',
     '^@nut-tree-fork/nut-js$': '<rootDir>/.erb/mocks/nutJsMock.js',
-    '^mediabunny$': '<rootDir>/.erb/mocks/mediabunnyMock.js',    '^@ai-sdk/(.*)$': '<rootDir>/.erb/mocks/aiMock.js',
+    '^mediabunny$': '<rootDir>/.erb/mocks/mediabunnyMock.js',
+    '^@ai-sdk/(.*)$': '<rootDir>/.erb/mocks/aiMock.js',
     '^ai$': '<rootDir>/.erb/mocks/aiMock.js',
+    // Monaco needs layout/workers; the Builder editor is tested through a
+    // textarea stand-in that keeps the value/onChange/save-command contract.
+    '^monaco-editor/(editor|language)/.*\\?worker$':
+      '<rootDir>/.erb/mocks/workerMock.js',
+    '^monaco-editor$': '<rootDir>/.erb/mocks/monacoEditorMock.js',
+    '^@monaco-editor/react$': '<rootDir>/.erb/mocks/monacoReactMock.js',
   },
   setupFiles: ['./.erb/scripts/check-build-exists.ts'],
   testEnvironment: 'jsdom',

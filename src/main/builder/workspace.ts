@@ -24,6 +24,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import writeFileAtomic from 'write-file-atomic';
 import type { BuilderWorkspace } from '../../lib/builder/workspace';
 
 const execFileAsync = promisify(execFile);
@@ -663,6 +664,95 @@ export async function readWorkspaceFileContent(
   return { content, language: languageFromPath(filePath), truncated };
 }
 
+/**
+ * Resolve a workspace-relative path to its canonical on-disk target, refusing
+ * anything that is not an existing regular file inside the workspace.
+ *
+ * Shared by the write and reveal paths so they inherit the same traversal and
+ * symlink guarantees as the reader. The lexical target is checked in addition
+ * to the canonical one: a symlink that resolves inside the workspace is still a
+ * surprising thing to write through, so writes reject it outright.
+ */
+export async function resolveWorkspaceFilePath(
+  directory: string,
+  filePath: string,
+): Promise<string> {
+  let canonicalRoot: string;
+  let canonicalTarget: string;
+  try {
+    canonicalRoot = await fs.realpath(directory);
+    canonicalTarget = await fs.realpath(path.resolve(directory, filePath));
+  } catch (error) {
+    const e = error as NodeJS.ErrnoException;
+    throw new Error(
+      e.code === 'ENOENT'
+        ? `File not found: ${filePath}`
+        : `Could not open ${filePath}: ${e.message}`,
+      { cause: error },
+    );
+  }
+  if (
+    canonicalTarget !== canonicalRoot &&
+    !canonicalTarget.startsWith(canonicalRoot + path.sep)
+  ) {
+    throw new Error(`Access denied: "${filePath}" is outside the workspace.`);
+  }
+
+  const lexicalTarget = path.resolve(directory, filePath);
+  const linkStat = await fs.lstat(lexicalTarget);
+  if (linkStat.isSymbolicLink()) {
+    throw new Error(`Access denied: "${filePath}" is a symbolic link.`);
+  }
+  if (!linkStat.isFile()) {
+    throw new Error(`Not a file: ${filePath}`);
+  }
+  return canonicalTarget;
+}
+
+const MAX_FILE_WRITE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Write an edited Builder document back to the active workspace.
+ *
+ * Only existing regular files can be written: this surface edits what the file
+ * tree shows, it does not create files (the agent does that through its tools).
+ * The write is atomic via `write-file-atomic`, so an interrupted save leaves
+ * the previous contents intact rather than a half-written file.
+ *
+ * The size gate is deliberately tied to the reader's limit. A file the reader
+ * truncated must not be writable from the editor, because saving the buffer
+ * would silently delete the part that was never loaded.
+ */
+export async function writeWorkspaceFileContent(
+  directory: string,
+  filePath: string,
+  content: string,
+): Promise<{ bytes: number }> {
+  if (typeof content !== 'string') {
+    throw new Error('File content must be text.');
+  }
+  if (content.includes('\0')) {
+    throw new Error(`Cannot save binary content to ${filePath}.`);
+  }
+  const bytes = Buffer.byteLength(content, 'utf8');
+  if (bytes > MAX_FILE_WRITE_BYTES) {
+    throw new Error(
+      `Refusing to save ${filePath}: the document is larger than ${MAX_FILE_WRITE_BYTES / 1024 / 1024} MB.`,
+    );
+  }
+
+  const target = await resolveWorkspaceFilePath(directory, filePath);
+  const stat = await fs.stat(target);
+  if (stat.size > MAX_FILE_READ_BYTES) {
+    throw new Error(
+      `Refusing to overwrite ${filePath}: it is larger than the editor's ${MAX_FILE_READ_BYTES / 1024} KB read limit, so the open buffer is incomplete.`,
+    );
+  }
+
+  await writeFileAtomic(target, content, { encoding: 'utf8' });
+  return { bytes };
+}
+
 // ─── Keep / Discard ──────────────────────────────────────────────────────────
 
 /**
@@ -866,7 +956,8 @@ export async function listBuilderWorktrees(
   parentDirectory: string,
   registeredWorktrees: Set<string>,
 ): Promise<import('../../lib/builder/session.js').BuilderWorktreeEntry[]> {
-  const entries: import('../../lib/builder/session').BuilderWorktreeEntry[] = [];
+  const entries: import('../../lib/builder/session').BuilderWorktreeEntry[] =
+    [];
   try {
     const dirs = await fs.readdir(parentDirectory, { withFileTypes: true });
     for (const dir of dirs) {
@@ -898,7 +989,9 @@ export async function listBuilderWorktrees(
  * Remove a worktree directory entirely. Idempotent: a missing directory is
  * treated as success.
  */
-export async function removeBuilderWorktreeDir(dirPath: string): Promise<boolean> {
+export async function removeBuilderWorktreeDir(
+  dirPath: string,
+): Promise<boolean> {
   try {
     await fs.rm(dirPath, { recursive: true, force: true });
     return true;

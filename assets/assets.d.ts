@@ -40,3 +40,9 @@ declare module '*.css' {
   const content: Styles;
   export default content;
 }
+
+// Vite worker imports (`?worker`) used by the Monaco bootstrap.
+declare module '*?worker' {
+  const WorkerFactory: new () => Worker;
+  export default WorkerFactory;
+}

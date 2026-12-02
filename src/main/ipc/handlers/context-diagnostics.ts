@@ -13,7 +13,7 @@
  */
 
 import { ipcMain } from 'electron';
-import { db } from '../../db/client';
+import { getDb } from '../../db/client';
 import { getSessionSpend } from '../../db/token-usage';
 
 export interface ContextDiagnosticsData {
@@ -52,7 +52,7 @@ export function registerContextDiagnosticsHandlers(): void {
       },
     ) => {
       try {
-        const sessionSpend = getSessionSpend(db, sessionId);
+        const sessionSpend = getSessionSpend(getDb(), sessionId);
 
         const data: ContextDiagnosticsData = {
           currentSession: {

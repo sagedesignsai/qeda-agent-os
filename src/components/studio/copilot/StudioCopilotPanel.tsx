@@ -58,6 +58,7 @@ import type {
   StudioSignInDecision,
   StudioSignInRequest,
 } from '@/lib/studio/types';
+import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
 
 const SHOWCASE_SUGGESTIONS = [
   {
@@ -486,6 +487,7 @@ export function StudioCopilotPanel({
                 >
                   Clear
                 </Button>
+                <CopilotTokenBadge messages={messages} />
               </PromptInputTools>
               <PromptInputSubmit
                 status={status}

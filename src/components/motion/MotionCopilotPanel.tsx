@@ -37,6 +37,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { MessageList } from '@/components/chat/MessageList';
 import { PlanPanel } from '@/components/plan/PlanPanel';
+import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
 import type { UIMessage } from 'ai';
 import type { AgentPlan } from '@/lib/agent-plan';
 import type { AgentDriftNotice } from '@/hooks/use-agent-chat';
@@ -264,6 +265,7 @@ export function MotionCopilotPanel({
               >
                 Clear
               </Button>
+              <CopilotTokenBadge messages={messages} />
             </PromptInputTools>
             <PromptInputSubmit
               status={status}

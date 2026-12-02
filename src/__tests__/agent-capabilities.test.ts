@@ -26,6 +26,10 @@ import {
   type ToolPolicyMap,
 } from '../main/tools/capability';
 import {
+  normalizeApprovalMode,
+  setApprovalMode,
+} from '../main/tools/approval-mode';
+import {
   chatToolPolicies,
   copilotToolPolicies,
   allTools,
@@ -37,7 +41,7 @@ import { copilotTools } from '../main/ai/task-copilot-agent';
 /**
  * Ceilings from spec §8.
  *
- * Chat is under 155 today and copilot 34. `allTools` spreads EVERY registered group —
+ * Chat is at 157 today and copilot 34. `allTools` spreads EVERY registered group —
  * filesystem, shell, clipboard, rag, web, workspace, services, repo, resources,
  * tasks (17), documents-drafter (10), computer-use (14), browser-use (7), studio
  * (35: 10 take-array verbs + 25 multi-track project verbs), planning (2), and
@@ -48,7 +52,11 @@ import { copilotTools } from '../main/ai/task-copilot-agent';
  * Do not lower it to "make room"; raise it in docs/agent-tooling-spec.md §8
  * in the same review that adds the tool.
  */
-const CEILING = { chat: 155, copilot: 50 } as const;
+const CEILING = { chat: 157, copilot: 50 } as const;
+
+// The policy reads the process-wide mode lazily. These tests pin it to the
+// default so a mode test can never leak into the classification assertions.
+beforeEach(() => setApprovalMode('supervised'));
 
 describe('capability derivation', () => {
   it('gates destructive and cost, and nothing else, by default', () => {
@@ -68,6 +76,86 @@ describe('capability derivation', () => {
     expect(
       deriveApproval({ capability: 'cost', approval: 'not-applicable' }),
     ).toBe('not-applicable');
+  });
+});
+
+describe('approval modes', () => {
+  const policies: ToolPolicyMap = {
+    readThing: { capability: 'read' },
+    writeThing: { capability: 'write-local' },
+    guardedWrite: {
+      capability: 'write-local',
+      approval: 'user-approval',
+      reason: 'test double for writeFile/writeClipboard',
+    },
+    nukeThing: { capability: 'destructive' },
+    paidThing: { capability: 'cost' },
+  };
+
+  const decide = (mode: 'supervised' | 'agent' | 'autopilot', toolName: string) =>
+    createApprovalPolicy(policies, { mode })({ toolCall: { toolName } });
+
+  it('supervised matches the capability table exactly', () => {
+    expect(decide('supervised', 'writeThing')).toBe('not-applicable');
+    expect(decide('supervised', 'guardedWrite')).toBe('user-approval');
+    expect(decide('supervised', 'nukeThing')).toBe('user-approval');
+    expect(decide('supervised', 'paidThing')).toBe('user-approval');
+  });
+
+  it('agent bypasses reversible and metered work, but keeps the destructive stop', () => {
+    expect(decide('agent', 'guardedWrite')).toBe('not-applicable');
+    expect(decide('agent', 'paidThing')).toBe('not-applicable');
+    expect(decide('agent', 'nukeThing')).toBe('user-approval');
+  });
+
+  it('agent still asks for a dynamic call, which has no capability class', () => {
+    const policy = createApprovalPolicy(policies, { mode: 'agent' });
+    expect(policy({ toolCall: { toolName: 'anything', dynamic: true } })).toBe(
+      'user-approval',
+    );
+  });
+
+  it('autopilot bypasses every gated status, including dynamic calls', () => {
+    expect(decide('autopilot', 'guardedWrite')).toBe('not-applicable');
+    expect(decide('autopilot', 'nukeThing')).toBe('not-applicable');
+    expect(decide('autopilot', 'paidThing')).toBe('not-applicable');
+
+    const policy = createApprovalPolicy(policies, { mode: 'autopilot' });
+    expect(policy({ toolCall: { toolName: 'anything', dynamic: true } })).toBe(
+      'not-applicable',
+    );
+  });
+
+  it('never lets a mode allow an unclassified tool', () => {
+    for (const mode of ['supervised', 'agent', 'autopilot'] as const) {
+      const decision = createApprovalPolicy(policies, { mode })({
+        toolCall: { toolName: 'mysteryTool' },
+      });
+      expect(typeof decision).toBe('object');
+      if (typeof decision === 'object') {
+        expect(decision.type).toBe('denied');
+        expect(decision.reason).toContain('mysteryTool');
+      }
+    }
+  });
+
+  it('normalizes an unknown persisted value to supervised', () => {
+    expect(normalizeApprovalMode('autopilot')).toBe('autopilot');
+    expect(normalizeApprovalMode('agent')).toBe('agent');
+    expect(normalizeApprovalMode('yolo')).toBe('supervised');
+    expect(normalizeApprovalMode(undefined)).toBe('supervised');
+  });
+
+  it('reads the process-wide mode when no explicit mode is passed', () => {
+    const policy = createApprovalPolicy(policies);
+    expect(policy({ toolCall: { toolName: 'nukeThing' } })).toBe('user-approval');
+
+    setApprovalMode('autopilot');
+    expect(policy({ toolCall: { toolName: 'nukeThing' } })).toBe(
+      'not-applicable',
+    );
+
+    setApprovalMode('supervised');
   });
 });
 

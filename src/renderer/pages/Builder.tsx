@@ -45,6 +45,7 @@ import { BuilderSessionSwitcher } from '@/components/builder/BuilderSessionSwitc
 import { BuilderWelcome } from '@/components/builder/BuilderWelcome';
 
 import { useProjectScope } from '@/hooks/use-project-scope';
+import { describeBuilderActivity } from '@/lib/builder/activity';
 import { useBuilderPreview } from '@/hooks/use-builder-preview';
 import {
   latestLocalUrl,
@@ -129,6 +130,11 @@ export default function Builder() {
     provision: provisionCodeProjectAction,
     index: indexCodeProject,
   } = useBuilderCodeProjects(activeProjectId);
+
+  const agentActivity = useMemo(
+    () => describeBuilderActivity(builderSession.events, builderSession.running),
+    [builderSession.events, builderSession.running],
+  );
 
   const preview = useBuilderPreview();
 
@@ -346,9 +352,17 @@ export default function Builder() {
     [indexCodeProject],
   );
   const [isCompact, setIsCompact] = useState(false);
+  // The conversation is the primary surface; the canvas is where its results
+  // are inspected. Compact widths therefore open on Chat, not Canvas.
   const [compactSurface, setCompactSurface] = useState<'chat' | 'canvas'>(
-    'canvas',
+    'chat',
   );
+  const [promptFocusSignal, setPromptFocusSignal] = useState(0);
+
+  const focusConversation = useCallback(() => {
+    if (isCompact) setCompactSurface('chat');
+    setPromptFocusSignal((current) => current + 1);
+  }, [isCompact]);
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 767px)');
@@ -419,6 +433,7 @@ export default function Builder() {
       workspace={builderSession.workspace}
       session={builderSession.session}
       events={builderSession.events}
+      focusPromptSignal={promptFocusSignal}
       creatingSession={builderSession.creating}
       running={builderSession.running}
       sessionError={builderSession.error}
@@ -468,8 +483,14 @@ export default function Builder() {
       onOpenExternal={preview.openExternal}
       selectedFilePath={workspace.selectedFilePath}
       onSelectFile={workspace.setSelectedFilePath}
+      // A save changes the worktree without an agent tool event, so refresh
+      // the tree and the Changes list through the same revision path Keep and
+      // Discard use.
+      onFileSaved={builderChanges.refresh}
       files={builderFiles.files}
       filesLoading={builderFiles.loading}
+      agentActivity={agentActivity}
+      onFocusConversation={focusConversation}
       changes={builderChanges.changes}
       changesLoading={builderChanges.loading}
       keeping={builderChanges.keeping}
@@ -547,14 +568,14 @@ export default function Builder() {
             className="min-h-0 flex-1"
           >
             <TabsList variant="line" className="mx-3 h-9 shrink-0">
-              <TabsTrigger value="canvas">Canvas</TabsTrigger>
               <TabsTrigger value="chat">Chat</TabsTrigger>
+              <TabsTrigger value="canvas">Canvas</TabsTrigger>
             </TabsList>
-            <TabsContent value="canvas" className="min-h-0 overflow-hidden">
-              {canvasPanel}
-            </TabsContent>
             <TabsContent value="chat" className="min-h-0 overflow-hidden">
               {chatPanel}
+            </TabsContent>
+            <TabsContent value="canvas" className="min-h-0 overflow-hidden">
+              {canvasPanel}
             </TabsContent>
           </Tabs>
         </div>
@@ -564,11 +585,15 @@ export default function Builder() {
           className="min-h-0 flex-1 overflow-hidden"
           {...layout}
         >
+          {/* The conversation leads and the canvas is secondary: the agent
+              loop is what does the work, and the Code/Preview/Changes tabs are
+              where its output is reviewed. The split is still resizable, so a
+              long editing pass can widen the canvas. */}
           <ResizablePanel
             id="builder-chat"
-            defaultSize="36%"
-            minSize="28%"
-            maxSize="52%"
+            defaultSize="46%"
+            minSize="32%"
+            maxSize="62%"
             className="min-h-0 min-w-0 overflow-hidden"
           >
             {chatPanel}
@@ -576,8 +601,8 @@ export default function Builder() {
           <ResizableHandle withHandle />
           <ResizablePanel
             id="builder-canvas"
-            defaultSize="64%"
-            minSize="48%"
+            defaultSize="54%"
+            minSize="38%"
             className="min-h-0 min-w-0 overflow-hidden"
           >
             {canvasPanel}
