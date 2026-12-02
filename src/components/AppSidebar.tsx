@@ -1,32 +1,31 @@
 /**
  * components/AppSidebar.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * The application rail, built on the shadcn `Sidebar` primitives.
+ * VS Code-inspired split application rail, built on the shadcn `Sidebar`
+ * primitives:
  *
- * It is a two-level menu so there is never a second sidebar on screen:
+ *   Activity Bar (always visible, 3rem / 48px):
+ *     • Top: Qeda Brand / Autonomous HUD toggle + Search (⌘K)
+ *     • Middle: Grouped section icons with active left-edge bar and tooltips.
+ *       Clicking an inactive icon navigates and opens its contextual panel (if
+ *       it has one) or collapses the panel for full-canvas tools; clicking the
+ *       active icon toggles the panel open/closed.
+ *     • Bottom: Collapsed focus/music/project triggers (when panel is closed),
+ *       ThemeToggle, and Settings.
  *
- *   Header (always visible): brand / Autonomous HUD toggle + pinned Search (⌘K)
- *   Level 1 — Main menu: grouped navigation (Workspace, Knowledge,
- *             Build & Outreach, collapsible Studio & Media) + Recent chats.
- *             "New chat" lives as an inline action on Chat & Research and in
- *             the Chat section submenu.
- *   Level 2 — Section submenu, auto-selected from the route:
- *             /chat*      → conversation list  (ChatMenu)
- *             /workspace* → notebook/page tree (WorkspaceMenu)
- *             /projects*  → project list       (ProjectsMenu)
- *             /documents* → document list      (DocumentsMenu)
- *             /terminal*  → session list       (TerminalMenu)
- *   Footer (always visible): now-playing / focus players when active,
- *             project switcher, clickable model readout, and a single
- *             Settings + Theme utility row.
- *
- * Each submenu has a shared "Main menu" row that returns to Level 1 for the
- * current location. While the rail is collapsed to icons it always shows
- * Level 1 with subtle group dividers so every route stays one click away.
+ *   Contextual Side Panel (14rem, toggled via Activity Bar or ⌘B):
+ *     • /chat*      → ChatMenu
+ *     • /workspace* → WorkspaceMenu
+ *     • /projects*  → ProjectsMenu
+ *     • /documents* → DocumentsMenu
+ *     • /terminal*  → TerminalMenu
+ *     • Other       → Explorer panel (grouped navigation + recent chats)
+ *     • Footer      → Focus & Music cards, Project switcher, clickable model
+ *                     readout.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import {
   Sidebar,
   SidebarContent,
@@ -34,13 +33,11 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  SidebarSeparator,
   useSidebar,
 } from '@/components/ui/sidebar';
 import {
@@ -48,11 +45,18 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { ThemeToggle } from '@/components/chat/ThemeToggle';
 import { ChatMenu } from '@/components/sidebar/ChatMenu';
 import { ProjectsMenu } from '@/components/sidebar/ProjectsMenu';
 import { DocumentsMenu } from '@/components/sidebar/DocumentsMenu';
 import { WorkspaceMenu } from '@/components/sidebar/WorkspaceMenu';
+import { TerminalMenu } from '@/components/sidebar/TerminalMenu';
+import { SubmenuHeader } from '@/components/sidebar/SubmenuHeader';
 import { QedaLogomark } from '@/components/QedaLogo';
 import {
   DropdownMenu,
@@ -90,7 +94,6 @@ import { useProjectScope } from '@/hooks/use-project-scope';
 import { useIpcEvent } from '@/hooks/use-ipc';
 import { projectIcon } from '@/components/projects/ProjectCard';
 import type { Project } from '@/main/ipc/channels';
-import { TerminalMenu } from '@/components/sidebar/TerminalMenu';
 import { SidebarMusicPlayer } from '@/components/music/SidebarMusicPlayer';
 import { SidebarFocusPlayer } from '@/components/focus/SidebarFocusPlayer';
 import { useAutonomousStore } from '@/stores/autonomous-store';
@@ -222,9 +225,201 @@ function sectionOf(
   if (pathname === '/documents' || pathname.startsWith('/documents/')) {
     return 'documents';
   }
-  if (pathname === '/terminal' || pathname.startsWith('/terminal/'))
+  if (pathname === '/terminal' || pathname.startsWith('/terminal/')) {
     return 'terminal';
+  }
   return null;
+}
+
+interface ProjectSwitcherProps {
+  compact: boolean;
+  activeProject: Project | null;
+  hasNoProjectAtAll: boolean;
+  resolvedProjectName: string | null;
+  projects: Project[];
+  onSelectProject: (project: Project | null) => void;
+  onManageProjects: () => void;
+}
+
+function ProjectSwitcher({
+  compact,
+  activeProject,
+  hasNoProjectAtAll,
+  resolvedProjectName,
+  projects,
+  onSelectProject,
+  onManageProjects,
+}: ProjectSwitcherProps) {
+  const title = activeProject
+    ? `Project: ${activeProject.name}`
+    : hasNoProjectAtAll
+      ? 'No project selected. The copilot cannot read your code or files until you pick one.'
+      : resolvedProjectName
+        ? `Scoped to all projects. Agents use "${resolvedProjectName}" (your last project).`
+        : 'Project: All Projects';
+
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        {compact ? (
+          <button
+            type="button"
+            title={title}
+            aria-label={title}
+            className={cn(
+              'flex size-8 items-center justify-center rounded-md border transition-colors cursor-pointer',
+              activeProject
+                ? 'border-primary/30 bg-primary/10 text-foreground hover:bg-primary/15'
+                : 'border-border/40 bg-sidebar-accent/30 text-sidebar-foreground/80 hover:bg-sidebar-accent/70',
+            )}
+          >
+            {activeProject ? (
+              <span
+                className={cn(
+                  'size-2.5 rounded-full',
+                  STATUS_DOT[activeProject.status] ?? 'bg-primary',
+                )}
+                style={
+                  activeProject.color
+                    ? { backgroundColor: activeProject.color }
+                    : undefined
+                }
+              />
+            ) : (
+              <FolderKanbanIcon
+                className={cn(
+                  'size-4',
+                  hasNoProjectAtAll
+                    ? 'text-amber-500'
+                    : 'text-muted-foreground',
+                )}
+              />
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            title={title}
+            className={cn(
+              'flex w-full min-w-0 items-center justify-between gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors cursor-pointer',
+              activeProject
+                ? 'border border-primary/25 bg-primary/10 text-foreground hover:bg-primary/15'
+                : 'border border-border/40 bg-sidebar-accent/30 text-sidebar-foreground/80 hover:bg-sidebar-accent/70',
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              {activeProject ? (
+                <span
+                  className={cn(
+                    'size-2 shrink-0 rounded-full',
+                    STATUS_DOT[activeProject.status] ?? 'bg-primary',
+                  )}
+                  style={
+                    activeProject.color
+                      ? { backgroundColor: activeProject.color }
+                      : undefined
+                  }
+                />
+              ) : (
+                <FolderKanbanIcon
+                  className={cn(
+                    'size-3.5 shrink-0',
+                    hasNoProjectAtAll
+                      ? 'text-amber-500'
+                      : 'text-muted-foreground',
+                  )}
+                />
+              )}
+              <span className="shrink-0 font-medium text-[11px] text-muted-foreground">
+                Project:
+              </span>
+              <span
+                className={cn(
+                  'truncate text-[11px]',
+                  hasNoProjectAtAll
+                    ? 'font-semibold text-amber-600 dark:text-amber-500'
+                    : 'font-semibold',
+                )}
+              >
+                {activeProject
+                  ? activeProject.name
+                  : hasNoProjectAtAll
+                    ? 'No project'
+                    : 'All Projects'}
+              </span>
+            </span>
+            <ChevronsUpDownIcon className="size-3 shrink-0 text-muted-foreground/70" />
+          </button>
+        )}
+      </DropdownMenuTrigger>
+
+      <DropdownMenuContent
+        align={compact ? 'end' : 'start'}
+        side={compact ? 'right' : 'top'}
+        className="w-56"
+        onCloseAutoFocus={(e) => e.preventDefault()}
+      >
+        <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Active Project
+        </DropdownMenuLabel>
+        <DropdownMenuItem
+          onClick={() => onSelectProject(null)}
+          className="flex items-center justify-between text-xs cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            <FolderKanbanIcon className="size-3.5 text-muted-foreground" />
+            <span>All Projects (Global)</span>
+          </div>
+          {!activeProject && <CheckIcon className="size-3.5 text-primary" />}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {projects.filter((p) => p.status !== 'archived').length === 0 ? (
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            No projects created yet
+          </div>
+        ) : (
+          projects
+            .filter((p) => p.status !== 'archived')
+            .map((p) => {
+              const Icon = projectIcon(p.icon);
+              const isSelected = activeProject?.id === p.id;
+              return (
+                <DropdownMenuItem
+                  key={p.id}
+                  onClick={() => onSelectProject(p)}
+                  className="flex items-center justify-between text-xs cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={cn(
+                        'size-2 shrink-0 rounded-full',
+                        STATUS_DOT[p.status] ?? 'bg-primary',
+                      )}
+                      style={
+                        p.color ? { backgroundColor: p.color } : undefined
+                      }
+                    />
+                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate font-medium">{p.name}</span>
+                  </div>
+                  {isSelected && (
+                    <CheckIcon className="size-3.5 text-primary shrink-0 ml-1" />
+                  )}
+                </DropdownMenuItem>
+              );
+            })
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={onManageProjects}
+          className="text-xs text-muted-foreground cursor-pointer"
+        >
+          <PlusIcon className="size-3.5 mr-1" />
+          <span>Manage / New project…</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function AppSidebar({
@@ -233,13 +428,11 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { state } = useSidebar();
+  const { state, setOpen, toggleSidebar, isMobile, setOpenMobile } =
+    useSidebar();
   const collapsed = state === 'collapsed';
+  const showPanel = !collapsed || isMobile;
 
-  // The pathname at which the user last asked for the main menu. Comparing it
-  // to the current pathname means navigating away naturally re-opens the
-  // section submenu, without needing an effect.
-  const [showMainAt, setShowMainAt] = useState<string | null>(null);
   const [groupOpen, setGroupOpen] = useState<Record<NavGroupId, boolean>>(
     loadGroupOpenState,
   );
@@ -280,22 +473,11 @@ export function AppSidebar({
     ? (projects.find((p) => p.id === activeProjectId) ?? null)
     : null;
 
-  /**
-   * True only when there is genuinely nothing: no scope AND no remembered
-   * project. This is the state where the copilot cannot resolve a repository,
-   * and the only one that earns attention colour in the rail. A remembered
-   * default keeps the neutral treatment because it is the normal case.
-   */
   const hasNoProjectAtAll = !activeProject && !resolvedProjectId;
 
   const withCurrentProjectScope = (path: string) => withScope(path);
 
   const handleSelectProject = (projectToSelect: Project | null) => {
-    // Selecting a project also makes it the persisted default, so a fresh launch
-    // returns to where the user was working. This is deliberately separate from
-    // the `?project=` scope below: that is a temporary per-surface lens, this is
-    // "what I was last doing". Clearing the scope does NOT clear the default —
-    // pick "All Projects" for that.
     void window.electron.ipc.invoke('settings:set-active-project', {
       projectId: projectToSelect?.id ?? null,
       explicitlyAllProjects: projectToSelect === null,
@@ -303,14 +485,12 @@ export function AppSidebar({
 
     if (!projectToSelect) {
       clearScope();
+    } else if (location.pathname.startsWith('/projects')) {
+      navigate(`/projects/${projectToSelect.id}`);
     } else {
-      if (location.pathname.startsWith('/projects')) {
-        navigate(`/projects/${projectToSelect.id}`);
-      } else {
-        const params = new URLSearchParams(location.search);
-        params.set('project', projectToSelect.id);
-        navigate(`${location.pathname}?${params.toString()}`);
-      }
+      const params = new URLSearchParams(location.search);
+      params.set('project', projectToSelect.id);
+      navigate(`${location.pathname}?${params.toString()}`);
     }
   };
 
@@ -330,9 +510,6 @@ export function AppSidebar({
     };
   }, [location.pathname]);
 
-  // The footer readout must track the active model. Fetching once on mount was
-  // not enough: the Settings dialog mounts after this component and saves
-  // without touching this state, so the label went stale until a remount.
   const loadModel = useCallback(async () => {
     try {
       const s = await window.electron.ipc.invoke<{
@@ -360,415 +537,356 @@ export function AppSidebar({
   );
 
   const section = sectionOf(location.pathname);
-  const view =
-    collapsed || !section || showMainAt === location.pathname
-      ? 'main'
-      : section;
-
   const { overlayOpen, toggleOverlay, status } = useAutonomousStore();
   const isAutonomousActive = status.running && !status.paused;
 
-  // Starting a chat only navigates: the session is created by the first
-  // message, so bailing out here leaves no empty conversation behind.
   const handleNewChat = () => {
-    setShowMainAt(null);
     navigate(withCurrentProjectScope('/chat'));
+    if (!isMobile) setOpen(true);
+  };
+
+  const handleActivityClick = (to: string) => {
+    const isActive = isRouteActive(location.pathname, to);
+    const hasSubmenu = sectionOf(to) !== null;
+
+    if (isActive) {
+      toggleSidebar();
+      return;
+    }
+
+    const targetUrl = to !== '/projects' ? withCurrentProjectScope(to) : to;
+    navigate(targetUrl);
+
+    if (isMobile) {
+      if (!hasSubmenu) setOpenMobile(false);
+      return;
+    }
+
+    setOpen(hasSubmenu);
+  };
+
+  const navigateFromExplorer = (to: string) => {
+    const targetUrl = to !== '/projects' ? withCurrentProjectScope(to) : to;
+    navigate(targetUrl);
+    if (isMobile && sectionOf(to) === null) {
+      setOpenMobile(false);
+    }
   };
 
   return (
     <Sidebar variant="floating" collapsible="icon" data-tour="sidebar-rail">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              onClick={(e) => {
-                e.preventDefault();
-                toggleOverlay();
-              }}
-              className="group/brand cursor-pointer"
-              title={isAutonomousActive ? 'Autonomous Operator Active (Click to toggle HUD)' : 'Toggle Autonomous Operator HUD'}
-            >
-              <div
-                className={cn(
-                  'relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-card border border-border/70 text-foreground shadow-sm group-hover/brand:border-primary/50 group-hover/brand:bg-accent/40 transition-all',
-                  isAutonomousActive && 'border-emerald-500/60 ring-2 ring-emerald-500/20 shadow-emerald-500/10',
-                  overlayOpen && 'border-primary ring-2 ring-primary/20',
-                )}
-              >
-                <QedaLogomark
-                  size={16}
-                  ringClassName={isAutonomousActive ? 'text-emerald-400' : 'text-foreground'}
-                  boltClassName={isAutonomousActive ? 'text-emerald-300' : 'text-sky-400 group-hover/brand:text-amber-400'}
-                  animated
-                />
-                {isAutonomousActive && (
-                  <span className="absolute -top-1 -right-1 flex size-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full size-2.5 bg-emerald-500" />
-                  </span>
-                )}
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-bold tracking-tight text-foreground flex items-center gap-1.5">
-                  Qeda
-                  {isAutonomousActive && (
-                    <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+      <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+        {/* ── Column 1: Persistent Activity Bar (3rem / 48px) ──────────────── */}
+        <aside
+          aria-label="Activity bar"
+          className="flex w-12 shrink-0 flex-col items-center py-2"
+        >
+          {/* Brand / Autonomous HUD & Global Search */}
+          <div className="flex w-full shrink-0 flex-col items-center gap-1.5 pb-2 border-b border-sidebar-border/60">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toggleOverlay();
+                  }}
+                  aria-label="Toggle Autonomous Operator HUD"
+                  className={cn(
+                    'group/brand relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-card border border-border/70 text-foreground shadow-sm hover:border-primary/50 hover:bg-accent/40 transition-all cursor-pointer',
+                    isAutonomousActive &&
+                      'border-emerald-500/60 ring-2 ring-emerald-500/20 shadow-emerald-500/10',
+                    overlayOpen && 'border-primary ring-2 ring-primary/20',
                   )}
-                </span>
-                <span className="truncate text-xs text-sidebar-foreground/70">
-                  {isAutonomousActive ? 'Self-Driving' : 'Agent OS'}
-                </span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              variant="outline"
-              tooltip="Search (⌘K)"
-              data-tour="search-button"
-              onClick={onOpenCommandPalette}
-              className="bg-sidebar-accent/30 text-sidebar-foreground/80 hover:text-sidebar-foreground"
-            >
-              <SearchIcon />
-              <span>Search…</span>
-              <kbd className="ml-auto rounded border border-sidebar-border bg-sidebar-accent/50 px-1 font-mono text-[10px] text-sidebar-foreground/70">
-                ⌘K
-              </kbd>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
+                >
+                  <QedaLogomark
+                    size={16}
+                    ringClassName={
+                      isAutonomousActive ? 'text-emerald-400' : 'text-foreground'
+                    }
+                    boltClassName={
+                      isAutonomousActive
+                        ? 'text-emerald-300'
+                        : 'text-sky-400 group-hover/brand:text-amber-400'
+                    }
+                    animated
+                  />
+                  {isAutonomousActive && (
+                    <span className="absolute -top-1 -right-1 flex size-2.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full size-2.5 bg-emerald-500" />
+                    </span>
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {isAutonomousActive
+                  ? 'Qeda Self-Driving (Toggle HUD)'
+                  : 'Qeda Agent OS (Toggle HUD)'}
+              </TooltipContent>
+            </Tooltip>
 
-      {view === 'main' && (
-        <SidebarContent>
-          {NAV_GROUPS.map((group, index) => {
-            const hasActiveItem = group.items.some((item) =>
-              isRouteActive(location.pathname, item.to),
-            );
-            const isOpen =
-              collapsed ||
-              !group.collapsible ||
-              hasActiveItem ||
-              groupOpen[group.id];
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-tour="search-button"
+                  aria-label="Search"
+                  onClick={onOpenCommandPalette}
+                  className="flex size-8 items-center justify-center rounded-md text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground cursor-pointer"
+                >
+                  <SearchIcon className="size-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">Search… (⌘K)</TooltipContent>
+            </Tooltip>
+          </div>
 
-            const renderItems = () => (
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {group.items.map(({ to, label, icon: Icon, quickActionLabel }) => {
-                    const isActive = isRouteActive(location.pathname, to);
-                    return (
-                      <SidebarMenuItem key={to}>
-                        <SidebarMenuButton
-                          asChild
-                          size="sm"
-                          isActive={isActive}
-                          tooltip={label}
+          {/* Grouped section icons */}
+          <nav
+            aria-label="Primary sections"
+            className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto py-2"
+          >
+            {NAV_GROUPS.map((group, groupIndex) => (
+              <Fragment key={group.id}>
+                {groupIndex > 0 && (
+                  <div className="my-1 h-px w-5 shrink-0 bg-sidebar-border/70" />
+                )}
+                {group.items.map(({ to, label, icon: Icon }) => {
+                  const isActive = isRouteActive(location.pathname, to);
+                  return (
+                    <Tooltip key={to}>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={label}
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => handleActivityClick(to)}
+                          className={cn(
+                            'relative flex size-8 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer',
+                            isActive
+                              ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                              : 'text-sidebar-foreground/65 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+                          )}
                         >
-                          <Link
-                            to={
-                              to !== '/projects'
-                                ? withCurrentProjectScope(to)
-                                : to
-                            }
-                            onClick={() => setShowMainAt(null)}
+                          {isActive && (
+                            <span
+                              aria-hidden
+                              className="absolute -left-2 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r-full bg-primary"
+                            />
+                          )}
+                          <Icon className="size-4" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{label}</TooltipContent>
+                    </Tooltip>
+                  );
+                })}
+              </Fragment>
+            ))}
+          </nav>
+
+          {/* Bottom utilities */}
+          <div className="mt-auto flex w-full shrink-0 flex-col items-center gap-1.5 border-t border-sidebar-border/60 pt-2">
+            {!showPanel && (
+              <>
+                <SidebarFocusPlayer />
+                <SidebarMusicPlayer />
+                <ProjectSwitcher
+                  compact
+                  activeProject={activeProject}
+                  hasNoProjectAtAll={hasNoProjectAtAll}
+                  resolvedProjectName={resolvedProjectName}
+                  projects={projects}
+                  onSelectProject={handleSelectProject}
+                  onManageProjects={() => navigate('/projects')}
+                />
+              </>
+            )}
+
+            <ThemeToggle className="h-8 w-8 text-sidebar-foreground/70 hover:text-sidebar-foreground" />
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Settings"
+                  onClick={onOpenSettings}
+                  className="flex size-8 items-center justify-center rounded-md text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground cursor-pointer"
+                >
+                  <SettingsIcon className="size-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">Settings (⌘,)</TooltipContent>
+            </Tooltip>
+          </div>
+        </aside>
+
+        {/* ── Column 2: Contextual Side Panel (14rem) ──────────────────────── */}
+        {showPanel && (
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-l border-sidebar-border/60">
+            {section === 'chat' && <ChatMenu />}
+            {section === 'terminal' && <TerminalMenu />}
+            {section === 'projects' && <ProjectsMenu />}
+            {section === 'workspace' && <WorkspaceMenu />}
+            {section === 'documents' && <DocumentsMenu />}
+
+            {section === null && (
+              <>
+                <SubmenuHeader title="Explorer" />
+                <SidebarContent>
+                  {NAV_GROUPS.map((group) => {
+                    const hasActiveItem = group.items.some((item) =>
+                      isRouteActive(location.pathname, item.to),
+                    );
+                    const isOpen =
+                      !group.collapsible ||
+                      hasActiveItem ||
+                      groupOpen[group.id];
+
+                    const renderItems = () => (
+                      <SidebarGroupContent>
+                        <SidebarMenu>
+                          {group.items.map(
+                            ({ to, label, icon: Icon, quickActionLabel }) => {
+                              const isActive = isRouteActive(
+                                location.pathname,
+                                to,
+                              );
+                              return (
+                                <SidebarMenuItem key={to}>
+                                  <SidebarMenuButton
+                                    size="sm"
+                                    isActive={isActive}
+                                    onClick={() => navigateFromExplorer(to)}
+                                  >
+                                    <Icon />
+                                    <span>{label}</span>
+                                  </SidebarMenuButton>
+                                  {quickActionLabel && (
+                                    <SidebarMenuAction
+                                      title={quickActionLabel}
+                                      aria-label={quickActionLabel}
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleNewChat();
+                                      }}
+                                      className="text-muted-foreground hover:text-foreground"
+                                    >
+                                      <PlusIcon />
+                                    </SidebarMenuAction>
+                                  )}
+                                </SidebarMenuItem>
+                              );
+                            },
+                          )}
+                        </SidebarMenu>
+                      </SidebarGroupContent>
+                    );
+
+                    return group.collapsible ? (
+                      <Collapsible
+                        key={group.id}
+                        open={isOpen}
+                        onOpenChange={(open) =>
+                          handleToggleGroup(group.id, open)
+                        }
+                      >
+                        <SidebarGroup className="py-1">
+                          <SidebarGroupLabel
+                            asChild
+                            className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55 hover:text-sidebar-foreground/85 transition-colors"
                           >
-                            <Icon />
-                            <span>{label}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                        {quickActionLabel && (
-                          <SidebarMenuAction
-                            title={quickActionLabel}
-                            aria-label={quickActionLabel}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              handleNewChat();
-                            }}
-                            className="text-muted-foreground hover:text-foreground"
-                          >
-                            <PlusIcon />
-                          </SidebarMenuAction>
-                        )}
-                      </SidebarMenuItem>
+                            <CollapsibleTrigger className="flex w-full items-center justify-between cursor-pointer">
+                              <span>{group.label}</span>
+                              <ChevronRightIcon
+                                className={cn(
+                                  'size-3 text-sidebar-foreground/50 transition-transform duration-150',
+                                  isOpen && 'rotate-90',
+                                )}
+                              />
+                            </CollapsibleTrigger>
+                          </SidebarGroupLabel>
+                          <CollapsibleContent>
+                            {renderItems()}
+                          </CollapsibleContent>
+                        </SidebarGroup>
+                      </Collapsible>
+                    ) : (
+                      <SidebarGroup key={group.id} className="py-1">
+                        <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55">
+                          {group.label}
+                        </SidebarGroupLabel>
+                        {renderItems()}
+                      </SidebarGroup>
                     );
                   })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            );
 
-            return (
-              <Fragment key={group.id}>
-                {index > 0 && (
-                  <SidebarSeparator className="my-1 hidden group-data-[collapsible=icon]:block" />
-                )}
-                {group.collapsible && !collapsed ? (
-                  <Collapsible
-                    open={isOpen}
-                    onOpenChange={(open) => handleToggleGroup(group.id, open)}
-                  >
+                  {recents.length > 0 && (
                     <SidebarGroup className="py-1">
-                      <SidebarGroupLabel
-                        asChild
-                        className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55 hover:text-sidebar-foreground/85 transition-colors"
-                      >
-                        <CollapsibleTrigger className="flex w-full items-center justify-between cursor-pointer">
-                          <span>{group.label}</span>
-                          <ChevronRightIcon
-                            className={cn(
-                              'size-3 text-sidebar-foreground/50 transition-transform duration-150',
-                              isOpen && 'rotate-90',
-                            )}
-                          />
-                        </CollapsibleTrigger>
+                      <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55">
+                        Recent
                       </SidebarGroupLabel>
-                      <CollapsibleContent>{renderItems()}</CollapsibleContent>
+                      <SidebarGroupContent>
+                        <SidebarMenu>
+                          {recents.map((session) => (
+                            <SidebarMenuItem key={session.id}>
+                              <SidebarMenuButton
+                                size="sm"
+                                onClick={() =>
+                                  navigate(
+                                    withCurrentProjectScope(
+                                      `/chat/${session.id}`,
+                                    ),
+                                  )
+                                }
+                              >
+                                <MessageSquareIcon />
+                                <span>{session.title || 'Untitled'}</span>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                          ))}
+                        </SidebarMenu>
+                      </SidebarGroupContent>
                     </SidebarGroup>
-                  </Collapsible>
-                ) : (
-                  <SidebarGroup className="py-1">
-                    <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55">
-                      {group.label}
-                    </SidebarGroupLabel>
-                    {renderItems()}
-                  </SidebarGroup>
-                )}
-              </Fragment>
-            );
-          })}
-
-          {recents.length > 0 && (
-            <SidebarGroup className="py-1 group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55">
-                Recent
-              </SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {recents.map((session) => (
-                    <SidebarMenuItem key={session.id}>
-                      <SidebarMenuButton
-                        size="sm"
-                        tooltip={session.title || 'Untitled'}
-                        onClick={() => {
-                          setShowMainAt(null);
-                          navigate(
-                            withCurrentProjectScope(`/chat/${session.id}`),
-                          );
-                        }}
-                      >
-                        <MessageSquareIcon />
-                        <span>{session.title || 'Untitled'}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          )}
-        </SidebarContent>
-      )}
-
-      {view === 'chat' && (
-        <ChatMenu onBack={() => setShowMainAt(location.pathname)} />
-      )}
-
-      {view === 'terminal' && (
-        <TerminalMenu onBack={() => setShowMainAt(location.pathname)} />
-      )}
-
-      {view === 'projects' && (
-        <ProjectsMenu onBack={() => setShowMainAt(location.pathname)} />
-      )}
-
-      {view === 'workspace' && (
-        <WorkspaceMenu onBack={() => setShowMainAt(location.pathname)} />
-      )}
-
-      {view === 'documents' && (
-        <DocumentsMenu onBack={() => setShowMainAt(location.pathname)} />
-      )}
-
-      <SidebarFooter>
-        <SidebarFocusPlayer />
-        <SidebarMusicPlayer />
-
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <SidebarMenuButton
-                  size="sm"
-                  title={
-                    activeProject
-                      ? `Project: ${activeProject.name}`
-                      : hasNoProjectAtAll
-                        ? 'No project selected. The copilot cannot read your code or files until you pick one.'
-                        : resolvedProjectName
-                          ? `Scoped to all projects. Agents use "${resolvedProjectName}" (your last project).`
-                          : 'Project: All Projects'
-                  }
-                  className={cn(
-                    'w-full justify-between gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors',
-                    activeProject
-                      ? 'border border-primary/25 bg-primary/10 text-foreground hover:bg-primary/15'
-                      : 'border border-border/40 bg-sidebar-accent/30 text-sidebar-foreground/80 hover:bg-sidebar-accent/70',
                   )}
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    {activeProject ? (
-                      <span
-                        className={cn(
-                          'size-2 shrink-0 rounded-full',
-                          STATUS_DOT[activeProject.status] ?? 'bg-primary',
-                        )}
-                        style={
-                          activeProject.color
-                            ? { backgroundColor: activeProject.color }
-                            : undefined
-                        }
-                      />
-                    ) : (
-                      <FolderKanbanIcon
-                        className={cn(
-                          'size-3.5 shrink-0',
-                          hasNoProjectAtAll
-                            ? 'text-amber-500'
-                            : 'text-muted-foreground',
-                        )}
-                      />
-                    )}
-                    <span className="shrink-0 font-medium text-[11px] text-muted-foreground group-data-[collapsible=icon]:hidden">
-                      Project:
-                    </span>
-                    <span
-                      className={cn(
-                        'truncate text-[11px] group-data-[collapsible=icon]:hidden',
-                        hasNoProjectAtAll
-                          ? 'font-semibold text-amber-600 dark:text-amber-500'
-                          : 'font-semibold',
-                      )}
-                    >
-                      {activeProject
-                        ? activeProject.name
-                        : hasNoProjectAtAll
-                          ? 'No project'
-                          : 'All Projects'}
-                    </span>
-                  </div>
-                  <ChevronsUpDownIcon className="size-3 shrink-0 text-muted-foreground/70 group-data-[collapsible=icon]:hidden" />
-                </SidebarMenuButton>
-              </DropdownMenuTrigger>
+                </SidebarContent>
+              </>
+            )}
 
-              <DropdownMenuContent
-                align="start"
-                side={collapsed ? 'right' : 'top'}
-                className="w-56"
-                onCloseAutoFocus={(e) => e.preventDefault()}
-              >
-                <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Active Project
-                </DropdownMenuLabel>
-                <DropdownMenuItem
-                  onClick={() => handleSelectProject(null)}
-                  className="flex items-center justify-between text-xs cursor-pointer"
-                >
-                  <div className="flex items-center gap-2">
-                    <FolderKanbanIcon className="size-3.5 text-muted-foreground" />
-                    <span>All Projects (Global)</span>
-                  </div>
-                  {!activeProject && (
-                    <CheckIcon className="size-3.5 text-primary" />
-                  )}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {projects.filter((p) => p.status !== 'archived').length ===
-                0 ? (
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                    No projects created yet
-                  </div>
-                ) : (
-                  projects
-                    .filter((p) => p.status !== 'archived')
-                    .map((p) => {
-                      const Icon = projectIcon(p.icon);
-                      const isSelected = activeProject?.id === p.id;
-                      return (
-                        <DropdownMenuItem
-                          key={p.id}
-                          onClick={() => handleSelectProject(p)}
-                          className="flex items-center justify-between text-xs cursor-pointer"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span
-                              className={cn(
-                                'size-2 shrink-0 rounded-full',
-                                STATUS_DOT[p.status] ?? 'bg-primary',
-                              )}
-                              style={
-                                p.color
-                                  ? { backgroundColor: p.color }
-                                  : undefined
-                              }
-                            />
-                            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                            <span className="truncate font-medium">
-                              {p.name}
-                            </span>
-                          </div>
-                          {isSelected && (
-                            <CheckIcon className="size-3.5 text-primary shrink-0 ml-1" />
-                          )}
-                        </DropdownMenuItem>
-                      );
-                    })
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => {
-                    setShowMainAt(null);
-                    navigate('/projects');
-                  }}
-                  className="text-xs text-muted-foreground cursor-pointer"
-                >
-                  <PlusIcon className="size-3.5 mr-1" />
-                  <span>Manage / New project…</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
-        </SidebarMenu>
+            <SidebarFooter className="border-t border-sidebar-border/60">
+              <SidebarFocusPlayer />
+              <SidebarMusicPlayer />
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          title="Active AI model — click to change in Settings"
-          className="flex w-full min-w-0 items-center gap-1.5 rounded-md bg-sidebar-accent/50 px-2 py-1 text-left text-[11px] text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground cursor-pointer group-data-[collapsible=icon]:hidden"
-        >
-          <SparklesIcon className="size-3 shrink-0 text-amber-500" />
-          <span className="shrink-0 capitalize">{provider || 'AI'}:</span>
-          <span className="truncate font-mono">{model || 'No model set'}</span>
-        </button>
+              <ProjectSwitcher
+                compact={false}
+                activeProject={activeProject}
+                hasNoProjectAtAll={hasNoProjectAtAll}
+                resolvedProjectName={resolvedProjectName}
+                projects={projects}
+                onSelectProject={handleSelectProject}
+                onManageProjects={() => navigate('/projects')}
+              />
 
-        <div className="flex items-center gap-1">
-          <SidebarMenu className="min-w-0 flex-1">
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="sm"
-                tooltip="Settings"
+              <button
+                type="button"
                 onClick={onOpenSettings}
+                title="Active AI model — click to change in Settings"
+                className="flex w-full min-w-0 items-center gap-1.5 rounded-md bg-sidebar-accent/50 px-2 py-1 text-left text-[11px] text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground cursor-pointer"
               >
-                <SettingsIcon />
-                <span>Settings</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-          <div className="shrink-0 group-data-[collapsible=icon]:hidden">
-            <ThemeToggle className="h-7 w-7" />
+                <SparklesIcon className="size-3 shrink-0 text-amber-500" />
+                <span className="shrink-0 capitalize">
+                  {provider || 'AI'}:
+                </span>
+                <span className="truncate font-mono">
+                  {model || 'No model set'}
+                </span>
+              </button>
+            </SidebarFooter>
           </div>
-        </div>
-      </SidebarFooter>
+        )}
+      </div>
 
       <SidebarRail />
     </Sidebar>

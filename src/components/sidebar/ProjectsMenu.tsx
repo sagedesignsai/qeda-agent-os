@@ -22,8 +22,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { FolderKanbanIcon, PlusIcon } from 'lucide-react';
-import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
+import { FolderKanbanIcon } from 'lucide-react';
+import { SubmenuHeader } from '@/components/sidebar/SubmenuHeader';
 import { cn } from '@/lib/utils';
 import { useProjects } from '@/hooks/use-projects';
 import { projectIcon } from '@/components/projects/ProjectCard';
@@ -35,7 +35,7 @@ const STATUS_DOT: Record<string, string> = {
   archived: 'bg-zinc-500',
 };
 
-export function ProjectsMenu({ onBack }: { onBack: () => void }) {
+export function ProjectsMenu({ onBack: _onBack }: { onBack?: () => void }) {
   const navigate = useNavigate();
   const { projectId: activeId } = useParams<{ projectId?: string }>();
   const { rollups } = useProjects();
@@ -43,33 +43,29 @@ export function ProjectsMenu({ onBack }: { onBack: () => void }) {
   const visible = rollups.filter((r) => r.project.status !== 'archived');
 
   return (
-    <SidebarContent>
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SubmenuBackItem onBack={onBack} sectionLabel="Projects" />
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="sm"
-                onClick={() => navigate('/projects')}
-              >
-                <PlusIcon />
-                <span>New project</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="sm"
-                isActive={activeId === undefined}
-                onClick={() => navigate('/projects')}
-              >
-                <FolderKanbanIcon />
-                <span>All projects</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
+    <>
+      <SubmenuHeader
+        title="Projects"
+        actionLabel="New project"
+        onAction={() => navigate('/projects')}
+      />
+      <SidebarContent>
+        <SidebarGroup className="pb-1">
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  size="sm"
+                  isActive={activeId === undefined}
+                  onClick={() => navigate('/projects')}
+                >
+                  <FolderKanbanIcon />
+                  <span>All projects</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
       <SidebarGroup>
         <SidebarGroupLabel>Projects</SidebarGroupLabel>
@@ -108,6 +104,7 @@ export function ProjectsMenu({ onBack }: { onBack: () => void }) {
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
-    </SidebarContent>
+      </SidebarContent>
+    </>
   );
 }

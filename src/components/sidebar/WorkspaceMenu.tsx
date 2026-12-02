@@ -64,10 +64,10 @@ import {
   PlusIcon,
   TrashIcon,
 } from 'lucide-react';
-import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
+import { SubmenuHeader } from '@/components/sidebar/SubmenuHeader';
 import { toast } from 'sonner';
 
-export function WorkspaceMenu({ onBack }: { onBack: () => void }) {
+export function WorkspaceMenu({ onBack: _onBack }: { onBack?: () => void }) {
   const navigate = useNavigate();
   const { notebookId: activeNotebookId, pageId: activePageId } = useParams<{
     notebookId?: string;
@@ -329,64 +329,57 @@ export function WorkspaceMenu({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <SidebarContent>
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SubmenuBackItem onBack={onBack} sectionLabel="Notebooks" />
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="sm"
-                onClick={() => setCreatingNotebook(true)}
-              >
-                <PlusIcon />
-                <span>New notebook</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-
-          {creatingNotebook && (
-            <div className="px-1 pt-1 pb-2 space-y-2">
-              <Input
-                autoFocus
-                value={notebookTitle}
-                onChange={(e) => setNotebookTitle(e.target.value)}
-                onBlur={() => void submitNotebook()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void submitNotebook();
-                  if (e.key === 'Escape') {
-                    setCreatingNotebook(false);
-                    setNotebookTitle('');
-                  }
-                }}
-                placeholder="Notebook name…"
-                className="h-7 text-xs"
-              />
-              <div className="space-y-1">
-                <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-                  Project (optional)
-                </label>
-                <Select
-                  value={notebookProjectId}
-                  onValueChange={setNotebookProjectId}
-                >
-                  <SelectTrigger className="h-7 text-xs border">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="p-1 text-xs">
-                    <SelectItem value="none">No project</SelectItem>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+    <>
+      <SubmenuHeader
+        title="Notebooks"
+        actionLabel="New notebook"
+        onAction={() => setCreatingNotebook(true)}
+      />
+      <SidebarContent>
+        {creatingNotebook && (
+          <SidebarGroup className="pb-1">
+            <SidebarGroupContent>
+              <div className="px-1 pt-1 pb-2 space-y-2">
+                <Input
+                  autoFocus
+                  value={notebookTitle}
+                  onChange={(e) => setNotebookTitle(e.target.value)}
+                  onBlur={() => void submitNotebook()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void submitNotebook();
+                    if (e.key === 'Escape') {
+                      setCreatingNotebook(false);
+                      setNotebookTitle('');
+                    }
+                  }}
+                  placeholder="Notebook name…"
+                  className="h-7 text-xs"
+                />
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                    Project (optional)
+                  </label>
+                  <Select
+                    value={notebookProjectId}
+                    onValueChange={setNotebookProjectId}
+                  >
+                    <SelectTrigger className="h-7 text-xs border">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="p-1 text-xs">
+                      <SelectItem value="none">No project</SelectItem>
+                      {projects.map((project) => (
+                        <SelectItem key={project.id} value={project.id}>
+                          {project.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-            </div>
-          )}
-        </SidebarGroupContent>
-      </SidebarGroup>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
       {notebooks.length === 0 && (
         <p className="px-4 py-2 text-xs text-muted-foreground">
@@ -678,6 +671,7 @@ export function WorkspaceMenu({ onBack }: { onBack: () => void }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SidebarContent>
+      </SidebarContent>
+    </>
   );
 }

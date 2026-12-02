@@ -41,12 +41,11 @@ import {
   Loader2Icon,
   MoreHorizontalIcon,
   PencilIcon,
-  PlusIcon,
   SearchIcon,
   TrashIcon,
   XCircleIcon,
 } from 'lucide-react';
-import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
+import { SubmenuHeader } from '@/components/sidebar/SubmenuHeader';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { TerminalSession } from '@/main/ipc/channels';
@@ -107,7 +106,7 @@ function SessionLabel({ session }: { session: TerminalSession }) {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function TerminalMenu({ onBack }: { onBack: () => void }) {
+export function TerminalMenu({ onBack: _onBack }: { onBack?: () => void }) {
   const navigate = useNavigate();
   const { sessionId: activeId } = useParams<{ sessionId?: string }>();
   const { projectId, withScope } = useProjectScope();
@@ -255,32 +254,27 @@ export function TerminalMenu({ onBack }: { onBack: () => void }) {
 
   // ── Render ──────────────────────────────────────────────────────────────
   return (
-    <SidebarContent>
-      {/* Actions row */}
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SubmenuBackItem onBack={onBack} sectionLabel="Terminal" />
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={handleNew}>
-                <PlusIcon />
-                <span>New session</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-
-          {/* Search */}
-          <div className="relative px-1 pt-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search sessions…"
-              className="h-7 pl-7 text-xs"
-            />
-          </div>
-        </SidebarGroupContent>
-      </SidebarGroup>
+    <>
+      <SubmenuHeader
+        title="Terminal"
+        actionLabel="New session"
+        onAction={handleNew}
+      />
+      <SidebarContent>
+        {/* Search */}
+        <SidebarGroup className="pb-1">
+          <SidebarGroupContent>
+            <div className="relative px-1">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search sessions…"
+                className="h-7 pl-7 text-xs"
+              />
+            </div>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
       {/* Session list */}
       <SidebarGroup>
@@ -354,6 +348,7 @@ export function TerminalMenu({ onBack }: { onBack: () => void }) {
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
-    </SidebarContent>
+      </SidebarContent>
+    </>
   );
 }

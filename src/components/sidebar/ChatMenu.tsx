@@ -32,11 +32,10 @@ import {
   MessageSquareIcon,
   MoreHorizontalIcon,
   PencilIcon,
-  PlusIcon,
   SearchIcon,
   TrashIcon,
 } from 'lucide-react';
-import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
+import { SubmenuHeader } from '@/components/sidebar/SubmenuHeader';
 import { toast } from 'sonner';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { useIpcEvent } from '@/hooks/use-ipc';
@@ -46,7 +45,7 @@ interface Session {
   title: string;
 }
 
-export function ChatMenu({ onBack }: { onBack: () => void }) {
+export function ChatMenu({ onBack: _onBack }: { onBack?: () => void }) {
   const navigate = useNavigate();
   const { sessionId: activeId } = useParams<{ sessionId?: string }>();
   const { projectId, withScope } = useProjectScope();
@@ -141,30 +140,26 @@ export function ChatMenu({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <SidebarContent>
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SubmenuBackItem onBack={onBack} sectionLabel="Chat" />
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={handleNew}>
-                <PlusIcon />
-                <span>New chat</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-
-          <div className="relative px-1 pt-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search chats…"
-              className="h-7 pl-7 text-xs"
-            />
-          </div>
-        </SidebarGroupContent>
-      </SidebarGroup>
+    <>
+      <SubmenuHeader
+        title="Chat & Research"
+        actionLabel="New chat"
+        onAction={handleNew}
+      />
+      <SidebarContent>
+        <SidebarGroup className="pb-1">
+          <SidebarGroupContent>
+            <div className="relative px-1">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search chats…"
+                className="h-7 pl-7 text-xs"
+              />
+            </div>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
       <SidebarGroup>
         <SidebarGroupLabel>Conversations</SidebarGroupLabel>
@@ -233,6 +228,7 @@ export function ChatMenu({ onBack }: { onBack: () => void }) {
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
-    </SidebarContent>
+      </SidebarContent>
+    </>
   );
 }

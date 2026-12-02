@@ -114,13 +114,12 @@ export function AppLayout() {
 
   return (
     <GenerateNotebookProvider>
-      {/* The rail is narrowed from the primitive's 16rem default for density.
-          `SidebarProvider` merges `style` after its own defaults, so this
-          overrides the token without editing generated code. */}
+      {/* Total expanded rail width = 3rem Activity Bar + 14rem Side Panel.
+          Collapsed state automatically shrinks to `--sidebar-width-icon` (3rem). */}
       <SidebarProvider
         defaultOpen={false}
         className="h-svh overflow-hidden bg-sidebar"
-        style={{ '--sidebar-width': '14rem' } as CSSProperties}
+        style={{ '--sidebar-width': '17rem' } as CSSProperties}
       >
         <AppSidebar
           onOpenCommandPalette={() => setPaletteOpen(true)}

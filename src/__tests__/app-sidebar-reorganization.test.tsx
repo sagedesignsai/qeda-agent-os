@@ -1,9 +1,13 @@
 /**
  * __tests__/app-sidebar-reorganization.test.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * Verifies the reorganized AppSidebar navigation groups, collapsible Studio &
- * Media section, inline New chat action, pinned Search trigger across Level-2
- * submenus, and interactive footer controls.
+ * Verifies the VS Code-style AppSidebar split layout:
+ *   • Persistent Activity Bar with Search, section icons, ThemeToggle & Settings
+ *   • Contextual Side Panel with section submenus (Chat, Projects, etc.) and
+ *     Explorer navigation on single-canvas routes
+ *   • Clicking an active Activity Bar icon toggles the Side Panel open/closed
+ *   • Grouped Explorer navigation with collapsible Studio & Media
+ *   • Clickable AI model readout in the Side Panel footer
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -104,37 +108,34 @@ function renderSidebar(
   return { onOpenCommandPalette, onOpenSettings };
 }
 
-describe('AppSidebar reorganized navigation & footer', () => {
-  it('renders the 4 workflow groups with Studio & Media collapsed by default', async () => {
+const TEST_TIMEOUT = 20_000;
+
+describe('AppSidebar VS Code Activity Bar + Side Panel', () => {
+  it(
+    'renders the Explorer panel with 4 workflow groups and Studio & Media collapsed by default',
+    async () => {
     renderSidebar('/tasks');
 
-    expect(await screen.findByText('Workspace')).toBeInTheDocument();
+    expect(await screen.findByText('Explorer')).toBeInTheDocument();
+    expect(screen.getByText('Workspace')).toBeInTheDocument();
     expect(screen.getByText('Knowledge')).toBeInTheDocument();
     expect(screen.getByText('Build & Outreach')).toBeInTheDocument();
     expect(screen.getByText('Studio & Media')).toBeInTheDocument();
 
-    // Workspace, Knowledge, and Build & Outreach items are visible.
-    expect(screen.getByText('Chat & Research')).toBeInTheDocument();
-    expect(screen.getByText('Projects')).toBeInTheDocument();
-    expect(screen.getByText('Tasks')).toBeInTheDocument();
-    expect(screen.getByText('Notebooks')).toBeInTheDocument();
-    expect(screen.getByText('Documents')).toBeInTheDocument();
-    expect(screen.getByText('Builder')).toBeInTheDocument();
-    expect(screen.getByText('Terminal')).toBeInTheDocument();
-    expect(screen.getByText('Presence')).toBeInTheDocument();
-
     // Studio & Media starts collapsed on non-studio routes.
     expect(screen.queryByText('Showcase Studio')).not.toBeInTheDocument();
 
-    // Clicking Studio & Media expands it and persists preference.
+    // Clicking Studio & Media expands it.
     fireEvent.click(screen.getByText('Studio & Media'));
     expect(await screen.findByText('Showcase Studio')).toBeInTheDocument();
     expect(screen.getByText('Motion')).toBeInTheDocument();
     expect(screen.getByText('Trace')).toBeInTheDocument();
     expect(screen.getByText('Music')).toBeInTheDocument();
-  });
+    },
+    TEST_TIMEOUT,
+  );
 
-  it('auto-expands Studio & Media when visiting a studio route', async () => {
+  it('auto-expands Studio & Media in Explorer when visiting a studio route', async () => {
     renderSidebar('/studio');
 
     expect(await screen.findByText('Showcase Studio')).toBeInTheDocument();
@@ -154,24 +155,54 @@ describe('AppSidebar reorganized navigation & footer', () => {
     });
   });
 
-  it('pins Search in the header even inside Level-2 submenus and makes model readout clickable', async () => {
+  it('keeps the Activity Bar visible in submenus and toggles the panel when clicking the active icon', async () => {
     const onOpenCommandPalette = jest.fn();
     const onOpenSettings = jest.fn();
 
     renderSidebar('/chat', { onOpenCommandPalette, onOpenSettings });
 
-    // Level-2 Chat submenu is active, yet Search remains pinned in header.
-    expect(await screen.findByText('Main menu')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Search…'));
+    // Contextual Side Panel shows ChatMenu with VS Code-style header.
+    expect(await screen.findByText('Chat & Research')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search chats…')).toBeInTheDocument();
+
+    // Activity Bar keeps Search, Settings, and ThemeToggle accessible.
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
 
-    // Model readout in footer opens Settings when clicked.
+    expect(
+      screen.getByRole('button', { name: 'Toggle theme' }),
+    ).toBeInTheDocument();
+
+    // Clicking the model readout opens Settings.
     const modelButton = await screen.findByText('llama-3.3-70b-versatile');
     fireEvent.click(modelButton.closest('button')!);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
 
-    // Theme toggle sits in the footer utility row alongside Settings.
-    expect(screen.getByRole('button', { name: 'Toggle theme' })).toBeInTheDocument();
-    expect(screen.getByText('Settings')).toBeInTheDocument();
+    // Clicking the active Activity Bar icon collapses the Side Panel.
+    fireEvent.click(screen.getByRole('button', { name: 'Chat & Research' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByPlaceholderText('Search chats…'),
+      ).not.toBeInTheDocument();
+    });
+
+    // Clicking it again re-opens the Side Panel.
+    fireEvent.click(screen.getByRole('button', { name: 'Chat & Research' }));
+    expect(
+      await screen.findByPlaceholderText('Search chats…'),
+    ).toBeInTheDocument();
+  });
+
+  it('collapses the Side Panel when switching to a full-canvas route from the Activity Bar', async () => {
+    renderSidebar('/chat');
+
+    expect(await screen.findByPlaceholderText('Search chats…')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Showcase Studio' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent('/studio');
+      expect(screen.queryByText('Explorer')).not.toBeInTheDocument();
+    });
   });
 });

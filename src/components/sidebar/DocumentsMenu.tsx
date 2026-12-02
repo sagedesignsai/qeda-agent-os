@@ -37,15 +37,14 @@ import {
 import {
   FileTextIcon,
   MoreHorizontalIcon,
-  PlusIcon,
   TrashIcon,
 } from 'lucide-react';
-import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
+import { SubmenuHeader } from '@/components/sidebar/SubmenuHeader';
 import { useDocuments } from '@/hooks/use-documents';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { TemplatePickerModal } from '@/components/documents/TemplatePickerModal';
 
-export function DocumentsMenu({ onBack }: { onBack: () => void }) {
+export function DocumentsMenu({ onBack: _onBack }: { onBack?: () => void }) {
   const navigate = useNavigate();
   const { documentId: activeDocumentId } = useParams<{ documentId?: string }>();
   const { activeProjectId } = useProjectScope();
@@ -77,29 +76,15 @@ export function DocumentsMenu({ onBack }: { onBack: () => void }) {
 
   return (
     <>
+      <SubmenuHeader
+        title="Documents"
+        actionLabel="New Document"
+        onAction={() => setTemplatePickerOpen(true)}
+      />
       <SidebarContent>
-        {/* Back to main menu */}
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SubmenuBackItem onBack={onBack} sectionLabel="Documents" />
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
         {/* Documents group */}
         <SidebarGroup>
-          <SidebarGroupLabel className="flex items-center justify-between">
-            <span>Documents</span>
-            <button
-              type="button"
-              onClick={() => setTemplatePickerOpen(true)}
-              className="text-muted-foreground hover:text-foreground"
-              title="New Document"
-            >
-              <PlusIcon className="h-3.5 w-3.5" />
-            </button>
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>Files</SidebarGroupLabel>
 
           <SidebarGroupContent>
             <SidebarMenu>

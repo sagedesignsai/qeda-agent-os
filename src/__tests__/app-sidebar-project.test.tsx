@@ -188,11 +188,12 @@ describe('AppSidebar Active Project Indicator', () => {
     });
   });
 
-  it('preserves a project-detail route scope when navigating to Chat', async () => {
+  it('preserves a project-detail route scope when navigating to Chat directly from the Activity Bar', async () => {
     renderSidebar('/projects/proj-2');
 
-    fireEvent.click(await screen.findByText('Main menu'));
-    fireEvent.click(await screen.findByText('Chat & Research'));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Chat & Research' }),
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId('location')).toHaveTextContent(
