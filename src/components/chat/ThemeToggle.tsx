@@ -8,7 +8,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { SunIcon, MoonIcon, LaptopIcon } from 'lucide-react';
 
-export function ThemeToggle() {
+import { cn } from '@/lib/utils';
+
+export function ThemeToggle({ className }: { className?: string }) {
   const { setTheme, theme } = useTheme();
 
   return (
@@ -17,7 +19,7 @@ export function ThemeToggle() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8"
+          className={cn('h-8 w-8', className)}
           aria-label="Toggle theme"
         >
           <SunIcon className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />

@@ -29,7 +29,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
-  ArrowLeftIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -37,6 +36,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from 'lucide-react';
+import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
 import { toast } from 'sonner';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { useIpcEvent } from '@/hooks/use-ipc';
@@ -145,12 +145,7 @@ export function ChatMenu({ onBack }: { onBack: () => void }) {
       <SidebarGroup>
         <SidebarGroupContent>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={onBack}>
-                <ArrowLeftIcon />
-                <span>Main menu</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <SubmenuBackItem onBack={onBack} sectionLabel="Chat" />
             <SidebarMenuItem>
               <SidebarMenuButton size="sm" onClick={handleNew}>
                 <PlusIcon />

@@ -35,12 +35,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import {
-  ArrowLeftIcon,
   FileTextIcon,
   MoreHorizontalIcon,
   PlusIcon,
   TrashIcon,
 } from 'lucide-react';
+import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
 import { useDocuments } from '@/hooks/use-documents';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { TemplatePickerModal } from '@/components/documents/TemplatePickerModal';
@@ -80,17 +80,11 @@ export function DocumentsMenu({ onBack }: { onBack: () => void }) {
       <SidebarContent>
         {/* Back to main menu */}
         <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                onClick={onBack}
-                className="text-muted-foreground"
-              >
-                <ArrowLeftIcon className="h-4 w-4" />
-                <span>Main menu</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SubmenuBackItem onBack={onBack} sectionLabel="Documents" />
+            </SidebarMenu>
+          </SidebarGroupContent>
         </SidebarGroup>
 
         {/* Documents group */}

@@ -5,21 +5,27 @@
  *
  * It is a two-level menu so there is never a second sidebar on screen:
  *
- *   Brand (always visible)
- *   Level 1 — Main menu: search (⌘K), section links, recent chats. "New chat"
- *             lives in the Chat section submenu, not here.
+ *   Header (always visible): brand / Autonomous HUD toggle + pinned Search (⌘K)
+ *   Level 1 — Main menu: grouped navigation (Workspace, Knowledge,
+ *             Build & Outreach, collapsible Studio & Media) + Recent chats.
+ *             "New chat" lives as an inline action on Chat & Research and in
+ *             the Chat section submenu.
  *   Level 2 — Section submenu, auto-selected from the route:
  *             /chat*      → conversation list  (ChatMenu)
  *             /workspace* → notebook/page tree (WorkspaceMenu)
- *   Footer (always visible): now-playing when audible (collapsed ring /
- *             expanded mini player), project, model, theme, settings.
+ *             /projects*  → project list       (ProjectsMenu)
+ *             /documents* → document list      (DocumentsMenu)
+ *             /terminal*  → session list       (TerminalMenu)
+ *   Footer (always visible): now-playing / focus players when active,
+ *             project switcher, clickable model readout, and a single
+ *             Settings + Theme utility row.
  *
- * Each submenu has a "Main menu" row that returns to Level 1 for the current
- * location. While the rail is collapsed to icons it always shows Level 1 (the
- * submenus need the width); expanding reveals the active section.
+ * Each submenu has a shared "Main menu" row that returns to Level 1 for the
+ * current location. While the rail is collapsed to icons it always shows
+ * Level 1 with subtle group dividers so every route stays one click away.
  * ─────────────────────────────────────────────────────────────────────────────
  */
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
   Sidebar,
@@ -30,11 +36,18 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  SidebarSeparator,
   useSidebar,
 } from '@/components/ui/sidebar';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { ThemeToggle } from '@/components/chat/ThemeToggle';
 import { ChatMenu } from '@/components/sidebar/ChatMenu';
 import { ProjectsMenu } from '@/components/sidebar/ProjectsMenu';
@@ -59,16 +72,17 @@ import {
   CheckSquareIcon,
   FolderKanbanIcon,
   ChevronsUpDownIcon,
+  ChevronRightIcon,
   CheckIcon,
   FileTextIcon,
   NotebookIcon,
   VideoIcon,
   AudioLinesIcon,
   WandSparklesIcon,
-  SendIcon,
   Share2Icon,
   BoxIcon,
   PenToolIcon,
+  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useProjects } from '@/hooks/use-projects';
@@ -98,26 +112,101 @@ interface AppSidebarProps {
   onOpenSettings: () => void;
 }
 
-const NAV_ITEMS = [
-  { to: '/projects', label: 'Projects', icon: FolderKanbanIcon },
-  { to: '/tasks', label: 'Tasks', icon: CheckSquareIcon },
-  // Sits directly after Tasks: the social presence coach helps users
-  // "knock on doors" and build their online presence, one step at a time.
-  { to: '/presence', label: 'Presence', icon: Share2Icon },
-  { to: '/workspace', label: 'Notebooks', icon: NotebookIcon },
-  { to: '/documents', label: 'Documents', icon: FileTextIcon },
-  { to: '/studio', label: 'Showcase Studio', icon: VideoIcon },
-  // Motion renders staged 3D hero shots; Showcase Studio captures real footage.
-  // Adjacent in the rail, but separate tools with separate engines.
-  { to: '/motion', label: 'Motion', icon: BoxIcon },
-  // Nova Trace is Motion's 2D sibling: SVG elements and keyframe tracks. Same
-  // rail, completely separate document, store and renderer.
-  { to: '/trace', label: 'Trace', icon: PenToolIcon },
-  { to: '/music', label: 'Music', icon: AudioLinesIcon },
-  { to: '/terminal', label: 'Terminal', icon: TerminalIcon },
-  { to: '/builder', label: 'Builder', icon: WandSparklesIcon },
-  { to: '/chat', label: 'Chat & Research', icon: MessageSquareIcon },
+interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  quickActionLabel?: string;
+}
+
+type NavGroupId = 'workspace' | 'knowledge' | 'build' | 'studio';
+
+interface NavGroup {
+  id: NavGroupId;
+  label: string;
+  collapsible: boolean;
+  defaultOpen: boolean;
+  items: NavItem[];
+}
+
+const SIDEBAR_GROUPS_STORAGE_KEY = 'qeda.sidebar.groups.v1';
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    collapsible: false,
+    defaultOpen: true,
+    items: [
+      {
+        to: '/chat',
+        label: 'Chat & Research',
+        icon: MessageSquareIcon,
+        quickActionLabel: 'New chat',
+      },
+      { to: '/projects', label: 'Projects', icon: FolderKanbanIcon },
+      { to: '/tasks', label: 'Tasks', icon: CheckSquareIcon },
+    ],
+  },
+  {
+    id: 'knowledge',
+    label: 'Knowledge',
+    collapsible: true,
+    defaultOpen: true,
+    items: [
+      { to: '/workspace', label: 'Notebooks', icon: NotebookIcon },
+      { to: '/documents', label: 'Documents', icon: FileTextIcon },
+    ],
+  },
+  {
+    id: 'build',
+    label: 'Build & Outreach',
+    collapsible: true,
+    defaultOpen: true,
+    items: [
+      { to: '/builder', label: 'Builder', icon: WandSparklesIcon },
+      { to: '/terminal', label: 'Terminal', icon: TerminalIcon },
+      // The social presence coach helps users build their online presence step by step.
+      { to: '/presence', label: 'Presence', icon: Share2Icon },
+    ],
+  },
+  {
+    id: 'studio',
+    label: 'Studio & Media',
+    collapsible: true,
+    defaultOpen: false,
+    items: [
+      { to: '/studio', label: 'Showcase Studio', icon: VideoIcon },
+      // Motion renders staged 3D hero shots; Showcase Studio captures real footage.
+      { to: '/motion', label: 'Motion', icon: BoxIcon },
+      // Nova Trace is Motion's 2D sibling: SVG elements and keyframe tracks.
+      { to: '/trace', label: 'Trace', icon: PenToolIcon },
+      { to: '/music', label: 'Music', icon: AudioLinesIcon },
+    ],
+  },
 ];
+
+const DEFAULT_GROUP_OPEN: Record<NavGroupId, boolean> = {
+  workspace: true,
+  knowledge: true,
+  build: true,
+  studio: false,
+};
+
+function loadGroupOpenState(): Record<NavGroupId, boolean> {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_GROUP_OPEN };
+    const parsed = JSON.parse(raw) as Partial<Record<NavGroupId, boolean>>;
+    return { ...DEFAULT_GROUP_OPEN, ...parsed };
+  } catch {
+    return { ...DEFAULT_GROUP_OPEN };
+  }
+}
+
+function isRouteActive(pathname: string, to: string): boolean {
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
 
 /** Which section submenu a pathname belongs to, if any. */
 function sectionOf(
@@ -151,9 +240,27 @@ export function AppSidebar({
   // to the current pathname means navigating away naturally re-opens the
   // section submenu, without needing an effect.
   const [showMainAt, setShowMainAt] = useState<string | null>(null);
+  const [groupOpen, setGroupOpen] = useState<Record<NavGroupId, boolean>>(
+    loadGroupOpenState,
+  );
   const [recents, setRecents] = useState<RecentSession[]>([]);
   const [provider, setProvider] = useState<string>('');
   const [model, setModel] = useState<string>('');
+
+  const handleToggleGroup = (id: NavGroupId, open: boolean) => {
+    setGroupOpen((prev) => {
+      const next = { ...prev, [id]: open };
+      try {
+        window.localStorage.setItem(
+          SIDEBAR_GROUPS_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      return next;
+    });
+  };
 
   const {
     projectId: queryProjectId,
@@ -315,85 +422,135 @@ export function AppSidebar({
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              size="sm"
+              variant="outline"
+              tooltip="Search (⌘K)"
+              data-tour="search-button"
+              onClick={onOpenCommandPalette}
+              className="bg-sidebar-accent/30 text-sidebar-foreground/80 hover:text-sidebar-foreground"
+            >
+              <SearchIcon />
+              <span>Search…</span>
+              <kbd className="ml-auto rounded border border-sidebar-border bg-sidebar-accent/50 px-1 font-mono text-[10px] text-sidebar-foreground/70">
+                ⌘K
+              </kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
       {view === 'main' && (
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    size="sm"
-                    tooltip="Search"
-                    data-tour="search-button"
-                    onClick={onOpenCommandPalette}
-                  >
-                    <SearchIcon />
-                    <span>Search…</span>
-                    <kbd className="ml-auto rounded border border-sidebar-border bg-sidebar-accent/50 px-1 font-mono text-[10px] text-sidebar-foreground/70">
-                      ⌘K
-                    </kbd>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    size="sm"
-                    tooltip="New chat"
-                    onClick={handleNewChat}
-                  >
-                    <PlusIcon />
-                    <span>New chat</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          {NAV_GROUPS.map((group, index) => {
+            const hasActiveItem = group.items.some((item) =>
+              isRouteActive(location.pathname, item.to),
+            );
+            const isOpen =
+              collapsed ||
+              !group.collapsible ||
+              hasActiveItem ||
+              groupOpen[group.id];
 
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
-                  const isActive =
-                    location.pathname === to ||
-                    location.pathname.startsWith(`${to}/`);
-                  return (
-                    <SidebarMenuItem key={to}>
-                      <SidebarMenuButton
-                        asChild
-                        size="sm"
-                        isActive={isActive}
-                        tooltip={label}
-                      >
-                        <Link
-                          to={
-                            to !== '/projects'
-                              ? withCurrentProjectScope(to)
-                              : to
-                          }
-                          onClick={() => setShowMainAt(null)}
+            const renderItems = () => (
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {group.items.map(({ to, label, icon: Icon, quickActionLabel }) => {
+                    const isActive = isRouteActive(location.pathname, to);
+                    return (
+                      <SidebarMenuItem key={to}>
+                        <SidebarMenuButton
+                          asChild
+                          size="sm"
+                          isActive={isActive}
+                          tooltip={label}
                         >
-                          <Icon />
-                          <span>{label}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+                          <Link
+                            to={
+                              to !== '/projects'
+                                ? withCurrentProjectScope(to)
+                                : to
+                            }
+                            onClick={() => setShowMainAt(null)}
+                          >
+                            <Icon />
+                            <span>{label}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                        {quickActionLabel && (
+                          <SidebarMenuAction
+                            title={quickActionLabel}
+                            aria-label={quickActionLabel}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleNewChat();
+                            }}
+                            className="text-muted-foreground hover:text-foreground"
+                          >
+                            <PlusIcon />
+                          </SidebarMenuAction>
+                        )}
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            );
+
+            return (
+              <Fragment key={group.id}>
+                {index > 0 && (
+                  <SidebarSeparator className="my-1 hidden group-data-[collapsible=icon]:block" />
+                )}
+                {group.collapsible && !collapsed ? (
+                  <Collapsible
+                    open={isOpen}
+                    onOpenChange={(open) => handleToggleGroup(group.id, open)}
+                  >
+                    <SidebarGroup className="py-1">
+                      <SidebarGroupLabel
+                        asChild
+                        className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55 hover:text-sidebar-foreground/85 transition-colors"
+                      >
+                        <CollapsibleTrigger className="flex w-full items-center justify-between cursor-pointer">
+                          <span>{group.label}</span>
+                          <ChevronRightIcon
+                            className={cn(
+                              'size-3 text-sidebar-foreground/50 transition-transform duration-150',
+                              isOpen && 'rotate-90',
+                            )}
+                          />
+                        </CollapsibleTrigger>
+                      </SidebarGroupLabel>
+                      <CollapsibleContent>{renderItems()}</CollapsibleContent>
+                    </SidebarGroup>
+                  </Collapsible>
+                ) : (
+                  <SidebarGroup className="py-1">
+                    <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55">
+                      {group.label}
+                    </SidebarGroupLabel>
+                    {renderItems()}
+                  </SidebarGroup>
+                )}
+              </Fragment>
+            );
+          })}
 
           {recents.length > 0 && (
-            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-              <SidebarGroupLabel>Recent</SidebarGroupLabel>
+            <SidebarGroup className="py-1 group-data-[collapsible=icon]:hidden">
+              <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/55">
+                Recent
+              </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   {recents.map((session) => (
                     <SidebarMenuItem key={session.id}>
                       <SidebarMenuButton
                         size="sm"
+                        tooltip={session.title || 'Untitled'}
                         onClick={() => {
                           setShowMainAt(null);
                           navigate(
@@ -583,27 +740,34 @@ export function AppSidebar({
           </SidebarMenuItem>
         </SidebarMenu>
 
-        <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-sidebar-accent/50 px-2 py-1 text-[11px] text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title="Active AI model — click to change in Settings"
+          className="flex w-full min-w-0 items-center gap-1.5 rounded-md bg-sidebar-accent/50 px-2 py-1 text-left text-[11px] text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground cursor-pointer group-data-[collapsible=icon]:hidden"
+        >
           <SparklesIcon className="size-3 shrink-0 text-amber-500" />
           <span className="shrink-0 capitalize">{provider || 'AI'}:</span>
           <span className="truncate font-mono">{model || 'No model set'}</span>
-        </div>
+        </button>
 
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              tooltip="Settings"
-              onClick={onOpenSettings}
-            >
-              <SettingsIcon />
-              <span>Settings</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
-            <ThemeToggle />
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <div className="flex items-center gap-1">
+          <SidebarMenu className="min-w-0 flex-1">
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Settings"
+                onClick={onOpenSettings}
+              >
+                <SettingsIcon />
+                <span>Settings</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+          <div className="shrink-0 group-data-[collapsible=icon]:hidden">
+            <ThemeToggle className="h-7 w-7" />
+          </div>
+        </div>
       </SidebarFooter>
 
       <SidebarRail />

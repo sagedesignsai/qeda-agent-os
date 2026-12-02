@@ -56,7 +56,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
-  ArrowLeftIcon,
   FileTextIcon,
   FolderInputIcon,
   MoreHorizontalIcon,
@@ -65,6 +64,7 @@ import {
   PlusIcon,
   TrashIcon,
 } from 'lucide-react';
+import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
 import { toast } from 'sonner';
 
 export function WorkspaceMenu({ onBack }: { onBack: () => void }) {
@@ -333,12 +333,7 @@ export function WorkspaceMenu({ onBack }: { onBack: () => void }) {
       <SidebarGroup>
         <SidebarGroupContent>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={onBack}>
-                <ArrowLeftIcon />
-                <span>Main menu</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <SubmenuBackItem onBack={onBack} sectionLabel="Notebooks" />
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"

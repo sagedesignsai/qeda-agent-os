@@ -36,7 +36,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
-  ArrowLeftIcon,
   CheckCircle2Icon,
   CircleDashedIcon,
   Loader2Icon,
@@ -47,6 +46,7 @@ import {
   TrashIcon,
   XCircleIcon,
 } from 'lucide-react';
+import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import type { TerminalSession } from '@/main/ipc/channels';
@@ -260,12 +260,7 @@ export function TerminalMenu({ onBack }: { onBack: () => void }) {
       <SidebarGroup>
         <SidebarGroupContent>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={onBack}>
-                <ArrowLeftIcon />
-                <span>Main menu</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <SubmenuBackItem onBack={onBack} sectionLabel="Terminal" />
             <SidebarMenuItem>
               <SidebarMenuButton size="sm" onClick={handleNew}>
                 <PlusIcon />

@@ -22,7 +22,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { ArrowLeftIcon, FolderKanbanIcon, PlusIcon } from 'lucide-react';
+import { FolderKanbanIcon, PlusIcon } from 'lucide-react';
+import { SubmenuBackItem } from '@/components/sidebar/SubmenuHeader';
 import { cn } from '@/lib/utils';
 import { useProjects } from '@/hooks/use-projects';
 import { projectIcon } from '@/components/projects/ProjectCard';
@@ -46,12 +47,7 @@ export function ProjectsMenu({ onBack }: { onBack: () => void }) {
       <SidebarGroup>
         <SidebarGroupContent>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="sm" onClick={onBack}>
-                <ArrowLeftIcon />
-                <span>Main menu</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            <SubmenuBackItem onBack={onBack} sectionLabel="Projects" />
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"
