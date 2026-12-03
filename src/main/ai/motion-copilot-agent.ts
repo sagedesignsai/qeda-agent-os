@@ -20,6 +20,7 @@ import { createModelBuilderSubagentTool } from '../tools/model-builder-subagent.
 import { createMotionCapabilityTool } from '../tools/motion-capability-tool.js';
 import { createMotionRecipeTool } from '../tools/motion-recipe-tool.js';
 import { createMotionVerifyTool } from '../tools/motion-verify-tool.js';
+import { createWorldbuilderTools } from '../tools/worldbuilder.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
@@ -183,6 +184,7 @@ export function createMotionCopilotAgent(opts: MotionCopilotAgentOptions) {
   const capabilityTool = createMotionCapabilityTool();
   const recipeTool = createMotionRecipeTool(toolContext);
   const verifyTools = createMotionVerifyTool(toolContext);
+  const worldbuilderTools = createWorldbuilderTools(toolContext);
 
   return new ToolLoopAgent({
     model: model as any,
@@ -193,6 +195,7 @@ export function createMotionCopilotAgent(opts: MotionCopilotAgentOptions) {
       getMotionCapability: capabilityTool,
       ...recipeTool,
       ...verifyTools,
+      ...worldbuilderTools,
       ...createPlanTools(planManager),
     },
     stopWhen: [isStepCount(40), planManager.stopCondition()],

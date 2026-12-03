@@ -59,6 +59,14 @@ import { ArrowRenderer, BadgeRenderer, LineRenderer, LowerThirdRenderer, Progres
 import { BarChartRenderer, DonutChartRenderer, KpiRenderer, LineChartRenderer, ProgressBarRenderer, StatGridRenderer } from './data';
 import { CaptionRenderer, QuoteRenderer } from './text-extras';
 import { GalaxyRenderer, ProceduralRenderer } from './procedural';
+import {
+  WorldHotspotRenderer,
+  WorldInstancedPropsRenderer,
+  WorldRoadsRenderer,
+  WorldSkyRenderer,
+  WorldTerrainRenderer,
+  WorldTrafficSplineRenderer,
+} from './world';
 
 registerMotionThreeRenderer('scene.group', GroupRenderer);
 registerMotionThreeRenderer('camera.perspective', CameraRenderer);
@@ -134,3 +142,9 @@ registerMotionThreeRenderer('procedural.grid', ProceduralRenderer);
 registerMotionThreeRenderer('procedural.scatter', ProceduralRenderer);
 registerMotionThreeRenderer('procedural.curve', ProceduralRenderer);
 registerMotionThreeRenderer('procedural.galaxy', GalaxyRenderer);
+registerMotionThreeRenderer('world.terrain', WorldTerrainRenderer);
+registerMotionThreeRenderer('world.roads', WorldRoadsRenderer);
+registerMotionThreeRenderer('world.instanced-props', WorldInstancedPropsRenderer);
+registerMotionThreeRenderer('world.traffic-spline', WorldTrafficSplineRenderer);
+registerMotionThreeRenderer('world.hotspot', WorldHotspotRenderer);
+registerMotionThreeRenderer('world.sky', WorldSkyRenderer);

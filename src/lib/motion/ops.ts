@@ -109,6 +109,7 @@ export type MotionOpParams = {
   'timeline.setPlayMode': { playMode: 'once' | 'loop' | 'ping-pong' };
   /** Snap every key to the output frame grid. Explicit, never automatic. */
   'timeline.quantizeToFps': { fps?: number };
+  'world.swapModelPool': { nodeId: string; poolAssetIds: string[] };
   'track.add': { trackId: string; name: string; targetId?: string | null };
   'track.remove': { trackId: string };
   'track.update': { trackId: string; name?: string; muted?: boolean; locked?: boolean };
@@ -398,6 +399,20 @@ function validateNodeAssetReference(doc: MotionDocument, node: MotionNode): void
     const isAssetReference = doc.assets.some((asset) => asset.id === assetId);
     if (!isAssetReference) {
       throw new MotionOpError(`Model node "${node.id}" references an unavailable model asset.`);
+    }
+  }
+
+  if ((node.type === 'world.terrain' || node.type === 'world.roads') && typeof node.props.assetId === 'string' && node.props.assetId.length > 0) {
+    if (!doc.assets.some((asset) => asset.id === node.props.assetId)) {
+      throw new MotionOpError(`World node "${node.id}" references an unavailable model asset.`);
+    }
+  }
+
+  if ((node.type === 'world.instanced-props' || node.type === 'world.traffic-spline') && Array.isArray(node.props.poolAssetIds)) {
+    for (const poolId of node.props.poolAssetIds) {
+      if (typeof poolId !== 'string' || !doc.assets.some((asset) => asset.id === poolId)) {
+        throw new MotionOpError(`World node "${node.id}" references an unavailable pool model asset "${String(poolId)}".`);
+      }
     }
   }
 }
@@ -1695,5 +1710,32 @@ registerMotionOp<'timeline.quantizeToFps'>({
     // timeline is canonical, so write the same clips there; otherwise
     // `applyMotionOp`'s active-scene resync would discard the quantization.
     return withTimeline(doc, { clips: quantized.timeline.clips });
+  },
+});
+
+registerMotionOp<'world.swapModelPool'>({
+  id: 'world.swapModelPool',
+  summary: 'Swap the GLB model pool used by an instanced world props or traffic spline node.',
+  risk: 'mutating',
+  params: z
+    .object({
+      nodeId: z.string().min(1),
+      poolAssetIds: z.array(z.string().min(1)).min(1),
+    })
+    .strict(),
+  reduce: (doc, { nodeId, poolAssetIds }) => {
+    const current = doc.scene.nodes.find((node) => node.id === nodeId);
+    if (!current) throw new MotionOpError(`Scene node "${nodeId}" does not exist.`);
+    if (current.type !== 'world.instanced-props' && current.type !== 'world.traffic-spline') {
+      throw new MotionOpError(`Node "${nodeId}" (${current.type}) does not support a model pool.`);
+    }
+    if (current.locked) throw new MotionOpError(`Node "${nodeId}" is locked.`);
+    const next = validateMotionNode({
+      ...current,
+      props: { ...current.props, poolAssetIds },
+    });
+    validateNodeAssetReference(doc, next);
+    const nodes = doc.scene.nodes.map((node) => (node.id === nodeId ? next : node));
+    return withMotionSceneNodes(doc, nodes);
   },
 });

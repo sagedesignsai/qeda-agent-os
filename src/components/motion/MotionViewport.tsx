@@ -9,14 +9,19 @@ import {
   BoxIcon,
   CameraIcon,
   ClapperboardIcon,
+  CompassIcon,
   Grid2X2Icon,
   Loader2Icon,
   MinusIcon,
   MonitorIcon,
+  MoonIcon,
   MoveIcon,
+  PlayIcon,
   PlusIcon,
   Rotate3DIcon,
   ScaleIcon,
+  SunIcon,
+  SunriseIcon,
 } from 'lucide-react';
 
 import { MotionWorldPopover } from '@/components/motion/MotionWorldPopover';
@@ -124,6 +129,10 @@ export function MotionViewport() {
           e.preventDefault();
           setViewMode('editorial');
           break;
+        case '3':
+          e.preventDefault();
+          setViewMode('play');
+          break;
         case 'w':
         case 'W':
           e.preventDefault();
@@ -167,7 +176,7 @@ export function MotionViewport() {
             type="single"
             value={viewMode}
             onValueChange={(value) => {
-              if (value === 'cinematic' || value === 'editorial') {
+              if (value === 'cinematic' || value === 'editorial' || value === 'play') {
                 setViewMode(value);
               }
             }}
@@ -190,6 +199,13 @@ export function MotionViewport() {
               title="Editorial view (2)"
             >
               <MonitorIcon />
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="play"
+              aria-label="Interactive Play view"
+              title="Interactive Play view (3)"
+            >
+              <PlayIcon />
             </ToggleGroupItem>
           </ToggleGroup>
 
@@ -423,6 +439,9 @@ export function MotionViewport() {
                 <span className="text-muted-foreground">Free orbit</span>
               </div>
             )}
+            {viewMode === 'play' && (
+              <WorldPlayOverlay doc={doc} />
+            )}
             {sequencePreviewOpen && (
               <MotionSequencePreview doc={doc} onClose={() => setSequencePreviewOpen(false)} />
             )}
@@ -437,6 +456,9 @@ export function MotionViewport() {
               </ContextMenuItem>
               <ContextMenuItem onSelect={() => setViewMode('editorial')}>
                 Editorial (2)
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => setViewMode('play')}>
+                Interactive Play (3)
               </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => {
@@ -501,5 +523,136 @@ export function MotionViewport() {
         </span>
       </div>
     </section>
+  );
+}
+
+function WorldPlayOverlay({ doc }: { doc: import('@/lib/motion/types').MotionDocument }) {
+  const skyNode = doc.scene.nodes.find((node) => node.type === 'world.sky');
+  const hotspots = doc.scene.nodes.filter((node) => node.type === 'world.hotspot');
+  const toggleableLayers = doc.scene.nodes.filter(
+    (node) =>
+      node.type === 'world.terrain' ||
+      node.type === 'world.roads' ||
+      node.type === 'world.instanced-props' ||
+      node.type === 'world.traffic-spline' ||
+      node.type === 'world.hotspot',
+  );
+
+  const timeOfDay =
+    typeof skyNode?.props.timeOfDay === 'number' ? skyNode.props.timeOfDay : 15.5;
+
+  const setTimeOfDay = (next: number) => {
+    if (!skyNode) return;
+    motionStore.commit('Set world time of day', [
+      {
+        op: 'scene.node.update',
+        nodeId: skyNode.id,
+        props: { timeOfDay: next },
+      },
+    ]);
+  };
+
+  const flyToHotspot = (node: MotionNode) => {
+    const cameraPosition = Array.isArray(node.props.cameraPosition)
+      ? (node.props.cameraPosition as [number, number, number])
+      : ([25, 18, 25] as [number, number, number]);
+    const cameraTarget = Array.isArray(node.props.cameraTarget)
+      ? (node.props.cameraTarget as [number, number, number])
+      : ([0, 0, 0] as [number, number, number]);
+    window.dispatchEvent(
+      new CustomEvent('motion:world-hotspot', {
+        detail: {
+          nodeId: node.id,
+          title: String(node.props.title ?? node.name),
+          cameraPosition,
+          cameraTarget,
+        },
+      }),
+    );
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-end justify-between gap-2">
+      {/* Left: Hotspots tour */}
+      {hotspots.length > 0 ? (
+        <div className="pointer-events-auto flex max-w-md flex-wrap items-center gap-1 rounded-lg border border-border/70 bg-background/85 p-1.5 backdrop-blur">
+          <span className="flex items-center gap-1 px-1 text-[10px] font-medium text-muted-foreground">
+            <CompassIcon className="size-3 text-primary" />
+            Tour
+          </span>
+          {hotspots.slice(0, 6).map((hs) => (
+            <Button
+              key={hs.id}
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-[10px]"
+              onClick={() => flyToHotspot(hs)}
+            >
+              {String(hs.props.title ?? hs.name)}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <div className="pointer-events-none rounded-md border border-border/70 bg-background/85 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur">
+          Interactive Play · Left-drag orbit · Right-drag pan
+        </div>
+      )}
+
+      {/* Right: Day/Night & Layers */}
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-border/70 bg-background/85 p-1.5 backdrop-blur">
+        {skyNode && (
+          <div className="flex items-center gap-0.5 border-r border-border/60 pr-1.5">
+            <Button
+              type="button"
+              size="icon"
+              variant={timeOfDay >= 9 && timeOfDay <= 16 ? 'secondary' : 'ghost'}
+              className="size-6"
+              title="Daylight (13:00)"
+              onClick={() => setTimeOfDay(13)}
+            >
+              <SunIcon className="size-3" />
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant={timeOfDay > 16 && timeOfDay < 19 ? 'secondary' : 'ghost'}
+              className="size-6"
+              title="Golden hour (17:15)"
+              onClick={() => setTimeOfDay(17.25)}
+            >
+              <SunriseIcon className="size-3" />
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant={timeOfDay >= 19 || timeOfDay < 6 ? 'secondary' : 'ghost'}
+              className="size-6"
+              title="Night (21:30)"
+              onClick={() => setTimeOfDay(21.5)}
+            >
+              <MoonIcon className="size-3" />
+            </Button>
+          </div>
+        )}
+
+        {toggleableLayers.slice(0, 6).map((layer) => (
+          <Button
+            key={layer.id}
+            type="button"
+            size="sm"
+            variant={layer.visible ? 'secondary' : 'ghost'}
+            className="h-6 px-2 text-[10px]"
+            onClick={() =>
+              motionStore.commit(`Toggle ${layer.name}`, [
+                { op: 'scene.node.update', nodeId: layer.id, visible: !layer.visible },
+              ])
+            }
+          >
+            {layer.name}
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }

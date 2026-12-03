@@ -18,7 +18,7 @@ import type { Group } from 'three';
 
 import type { MotionNode } from '@/lib/motion/types';
 
-export type MotionCameraView = 'cinematic' | 'editorial';
+export type MotionCameraView = 'cinematic' | 'editorial' | 'play';
 export type MotionCameraAim = 'origin' | 'target' | 'free';
 
 /**
@@ -141,9 +141,9 @@ export function applyCameraPose({
 }: ApplyCameraPoseOptions): void {
   const safeZoom = finite(zoom, 1) || 1;
 
-  // In editorial mode, OrbitControls owns the camera. Skip pose updates
+  // In editorial and play modes, OrbitControls owns the camera. Skip pose updates
   // so the user can freely orbit, zoom, and pan without being overridden.
-  if (viewMode === 'editorial') {
+  if (viewMode === 'editorial' || viewMode === 'play') {
     return;
   }
 

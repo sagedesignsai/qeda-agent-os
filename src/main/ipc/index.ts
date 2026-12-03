@@ -80,6 +80,7 @@ import { registerPresenceHandlers } from './handlers/presence';
 import { registerMotionProjectsHandlers } from './handlers/motion-projects';
 import { registerMotionExportHandlers } from './handlers/motion-export';
 import { registerMotionCopilotHandlers } from './handlers/motion-copilot';
+import { registerMotionWorldbuilderHandlers } from './handlers/motion-worldbuilder';
 import { registerTraceHandlers } from './handlers/trace';
 import { registerTraceExportHandlers } from './handlers/trace-export';
 import { registerSponsorCardHandlers } from './handlers/sponsor-card';
@@ -134,6 +135,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   registerMotionProjectsHandlers({ mainWindow });
   registerMotionExportHandlers({ mainWindow });
   registerMotionCopilotHandlers({ mainWindow });
+  registerMotionWorldbuilderHandlers({ mainWindow });
   registerTraceHandlers({ mainWindow });
   registerTraceExportHandlers({ mainWindow });
   registerSponsorCardHandlers();

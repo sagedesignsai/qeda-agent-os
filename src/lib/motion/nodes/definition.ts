@@ -39,6 +39,7 @@ export const MOTION_NODE_CATEGORIES = [
   'camera',
   'scene',
   'stage',
+  'world',
   'fx',
 ] as const;
 
@@ -57,6 +58,7 @@ export const MOTION_CATEGORY_LABELS: Record<MotionNodeCategory, string> = {
   camera: 'Camera',
   scene: 'Containers',
   stage: 'Stage',
+  world: 'Worldbuilder',
   fx: 'Look & FX',
 };
 

@@ -45,7 +45,7 @@ export function describeMotionEngine(): MotionEngineManifest {
       id: operation.id,
       summary: operation.summary,
       risk: operation.risk,
-      sceneScoped: operation.id.startsWith('scene.') || operation.id.startsWith('timeline.') || operation.id.startsWith('track.') || operation.id.startsWith('clip.') || operation.id.startsWith('placement.') || operation.id.startsWith('channel.') || operation.id.startsWith('keyframe.'),
+      sceneScoped: operation.id.startsWith('scene.') || operation.id.startsWith('timeline.') || operation.id.startsWith('track.') || operation.id.startsWith('clip.') || operation.id.startsWith('placement.') || operation.id.startsWith('channel.') || operation.id.startsWith('keyframe.') || operation.id.startsWith('world.'),
       parameters: jsonSchema(operation.params),
       since: 'motion-2/phase-1.5',
       ...(operation.id === 'timeline.setLoop' ? { deprecated: true } : {}),

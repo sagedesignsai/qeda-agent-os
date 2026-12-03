@@ -145,6 +145,7 @@ export function applyMotionFrame({
 
   applyOpacity(scene, 1, opacityById);
 
+  const hasWorld = frame.nodes.some((node) => node.type.startsWith('world.'));
   const cameraNode =
     (motionScene?.cameraId
       ? frame.nodes.find((node) => node.id === motionScene.cameraId)
@@ -152,7 +153,8 @@ export function applyMotionFrame({
   if (camera instanceof PerspectiveCamera) {
     const fov = cameraNode ? motionNumberProp(cameraNode, 'fov', camera.fov) : camera.fov;
     const near = cameraNode ? motionNumberProp(cameraNode, 'near', camera.near) : camera.near;
-    const far = cameraNode ? motionNumberProp(cameraNode, 'far', camera.far) : camera.far;
+    const rawFar = cameraNode ? motionNumberProp(cameraNode, 'far', camera.far) : camera.far;
+    const far = hasWorld ? Math.max(4000, rawFar) : rawFar;
     // The lens zoom lives on the node; the `zoom` argument is the editor's
     // viewport zoom. Naming the local value `zoom` shadowed the option, so the
     // viewport control did nothing and the lens zoom was applied twice.

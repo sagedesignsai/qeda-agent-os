@@ -32,6 +32,7 @@ import {
 import { screenImage, screenVideo } from './surfaces';
 import { textBody, textCaption, textExtruded, textQuote, textTitle } from './text';
 import { uiNodes } from './ui';
+import { worldNodes } from './world';
 
 export const MOTION_NODE_TYPES: readonly MotionNodeTypeDefinition[] = [
   sceneGroup,
@@ -65,6 +66,7 @@ export const MOTION_NODE_TYPES: readonly MotionNodeTypeDefinition[] = [
   lightDirectional,
   lightPoint,
   lightSpot,
+  ...worldNodes,
   ...effectNodes,
 ];
 

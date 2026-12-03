@@ -71,6 +71,13 @@ const PATTERNS: Array<{ id: string; label: string; description: string; useWhen:
     useWhen: 'Any 3D scene needs a key light to read as 3D.',
     keywords: ['light', 'shadow', 'glow', 'studio', 'dark', 'rim', 'key'],
   },
+  {
+    id: 'worldbuilder',
+    label: 'Worldbuilder (Map to 3D)',
+    description: 'Graded DEM terrain, roads, instanced neighborhood houses, foliage, traffic splines, and interactive hotspots from map coordinates.',
+    useWhen: 'Outdoor campuses, real-world sites, urban/suburban environments, or pairing a Hero Parcel with Architect Mode.',
+    keywords: ['map', 'world', 'terrain', 'city', 'neighborhood', 'street', 'road', 'stadium', 'campus', 'location', 'osm'],
+  },
 ];
 
 function scorePattern(keywords: string[], query: string): number {

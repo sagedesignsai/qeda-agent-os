@@ -40,6 +40,8 @@ export type { TraceOpenResult, TraceProjectSummary };
 import type { MotionAsset } from '../../lib/motion/types';
 import type { MotionAssetCommit, MotionImportError, MotionStagedAsset } from '../motion/asset-store.js';
 import type { MotionBackupSummary, MotionOpenResult, MotionProjectSummary } from '../motion/project-store.js';
+import type { WorldbuilderBuildInput, WorldbuilderBuildOutput } from '../motion/worldbuilder/service.js';
+import type { GeoBBox } from '../../lib/motion/worldbuilder/types.js';
 import type {
   MotionLocalModelEntry,
 } from '../motion/local-models.js';
@@ -507,6 +509,11 @@ export interface IpcChannels {
   // Local model library: pre-installed GLB models shipped with the app.
   'motion:list-local-models': { req: void; res: MotionLocalModelEntry[] };
   'motion:import-local-model': { req: { projectId: string; modelId: string }; res: { items: MotionStagedAsset[]; errors: MotionImportError[] } };
+  'motion:worldbuilder-build': { req: WorldbuilderBuildInput; res: WorldbuilderBuildOutput };
+  'motion:worldbuilder-create-project': { req: Omit<WorldbuilderBuildInput, 'projectId'> & { name: string }; res: { projectId: string; path: string; stats: WorldbuilderBuildOutput['stats'] } };
+  'motion:worldbuilder-pick-file': { req: { kind: 'geo' | 'dem' }; res: { path: string } | null };
+  'motion:worldbuilder-tile': { req: { z: number; x: number; y: number }; res: string | null };
+  'motion:worldbuilder-geocode': { req: { query: string }; res: Array<{ label: string; lat: number; lon: number; bbox?: GeoBBox }> };
   'motion:changed': void;
   'motion:document-changed': { data: { projectId?: string; document: MotionDocument; baseRevision: number; persisted: boolean } };
 

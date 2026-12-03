@@ -54,6 +54,10 @@ const buildModelInputSchema = z.object({
     .min(3)
     .max(4000)
     .describe('Self-contained modeling task, e.g. "Build a low-poly chair: seat, back, 4 legs, wood material". Include scene context the subagent needs.'),
+  mode: z
+    .enum(['hard-surface', 'architect'])
+    .default('hard-surface')
+    .describe('Builder mode: use "architect" for buildings, sports complexes, or architectural structures; "hard-surface" for props/objects.'),
   style: z
     .enum(['lowpoly', 'pbr', 'stylized'])
     .optional()
@@ -83,7 +87,7 @@ export function createModelBuilderSubagentTool(opts: ModelBuilderSubagentOptions
     inputSchema: buildModelInputSchema,
     // Streaming subagent per SDK docs 06-subagents.mdx: generator yields
     // accumulated UIMessages as preliminary results so the UI shows progress.
-    execute: async function* ({ task }, { abortSignal }) {
+    execute: async function* ({ task, mode }, { abortSignal }) {
       const before = opts.getDocument();
       const beforeNodes = before.scenes.reduce((s, sc) => s + sc.nodes.length, 0);
       const beforeAssets = before.assets.length;
@@ -110,7 +114,7 @@ export function createModelBuilderSubagentTool(opts: ModelBuilderSubagentOptions
         apply: applyPreview,
         target: opts.target,
         projectId: opts.projectId,
-        mode: 'hard-surface',
+        mode,
         builderPackageId: packageId,
         forSubagent: true,
       });

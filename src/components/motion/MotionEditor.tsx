@@ -13,6 +13,7 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   DownloadIcon,
+  GlobeIcon,
   PlusIcon,
   Redo2Icon,
   RectangleHorizontalIcon,
@@ -35,6 +36,7 @@ import { MotionInspector } from '@/components/motion/MotionInspector';
 import { MotionScenePanel } from '@/components/motion/MotionScenePanel';
 import { MotionTimeline } from '@/components/motion/MotionTimeline';
 import { MotionViewport } from '@/components/motion/MotionViewport';
+import { MotionWorldbuilderDialog } from '@/components/motion/MotionWorldbuilderDialog';
 import { Button } from '@/components/ui/button';
 import {
   ResizableHandle,
@@ -82,6 +84,7 @@ export function MotionEditor({
   const [addNodeOpen, setAddNodeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [modelBuilderOpen, setModelBuilderOpen] = useState(false);
+  const [worldbuilderOpen, setWorldbuilderOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const exportState = useMotionExport();
   const scenePanelRef = useRef<PanelImperativeHandle | null>(null);
@@ -255,6 +258,7 @@ export function MotionEditor({
               onOpenMarketplace={() => setMarketplaceOpen(true)}
               onOpenExport={() => setExportOpen(true)}
               onOpenModelBuilder={() => setModelBuilderOpen(true)}
+              onOpenWorldbuilder={() => setWorldbuilderOpen(true)}
               onCreateScene={() => createScene(false)}
               onDuplicateScene={() => createScene(true)}
               onSwitchScene={(sceneId) =>
@@ -361,6 +365,18 @@ export function MotionEditor({
             </Button>
 
             {/* Add node dialog trigger */}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-1.5 text-[11px]"
+              title="Open Worldbuilder (Map to 3D)"
+              onClick={() => setWorldbuilderOpen(true)}
+            >
+              <GlobeIcon className="size-3" />
+              World
+            </Button>
+
             <Button
               type="button"
               size="sm"
@@ -557,6 +573,14 @@ export function MotionEditor({
           onClose={() => setExportOpen(false)}
         />
       )}
+
+      <MotionWorldbuilderDialog
+        open={worldbuilderOpen}
+        onOpenChange={setWorldbuilderOpen}
+        mode="editor"
+        projectId={doc.meta.id}
+        projectAssets={doc.assets}
+      />
 
       <ModelBuilderDialog
         open={modelBuilderOpen}

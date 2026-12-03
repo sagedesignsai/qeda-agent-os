@@ -53,6 +53,8 @@ interface MotionCommandBarProps {
   onOpenExport: () => void;
   /** Open the model builder dialog */
   onOpenModelBuilder: () => void;
+  /** Open the Worldbuilder map dialog */
+  onOpenWorldbuilder?: () => void;
 
   /** Create a new scene */
   onCreateScene: () => void;
@@ -92,6 +94,7 @@ export function MotionCommandBar({
   onOpenMarketplace,
   onOpenExport,
   onOpenModelBuilder,
+  onOpenWorldbuilder,
   onCreateScene,
   onDuplicateScene,
   onSwitchScene,
@@ -188,6 +191,16 @@ export function MotionCommandBar({
               >
                 Model Builder
               </CommandItem>
+              {onOpenWorldbuilder && (
+                <CommandItem
+                  onSelect={() => {
+                    onOpenWorldbuilder();
+                    setOpen(false);
+                  }}
+                >
+                  Worldbuilder (Map to 3D)
+                </CommandItem>
+              )}
             </CommandGroup>
 
             <CommandSeparator />

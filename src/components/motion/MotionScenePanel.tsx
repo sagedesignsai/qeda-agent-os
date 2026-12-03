@@ -26,11 +26,13 @@ import {
   EyeIcon,
   EyeOffIcon,
   FolderIcon,
+  GlobeIcon,
   GripVerticalIcon,
   LayoutPanelTopIcon,
   LightbulbIcon,
   LockKeyholeIcon,
   LockKeyholeOpenIcon,
+  MapPinIcon,
   PackageIcon,
   PlusIcon,
   TriangleAlertIcon,
@@ -73,6 +75,8 @@ function nodeIcon(node: MotionNode) {
   if (category === 'product') return PackageIcon;
   if (category === 'ui') return LayoutPanelTopIcon;
   if (category === 'surface') return AppWindowIcon;
+  if (node.type === 'world.hotspot') return MapPinIcon;
+  if (category === 'world') return GlobeIcon;
   return BoxIcon;
 }
 

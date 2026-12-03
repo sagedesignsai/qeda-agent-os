@@ -6,11 +6,13 @@
  */
 
 import { useEffect, useMemo, useRef } from 'react';
-import type { MutableRefObject } from 'react';
+import type { ComponentRef, MutableRefObject } from 'react';
 import { OrbitControls, TransformControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Color, MOUSE, SRGBColorSpace } from 'three';
+import { Color, MOUSE, SRGBColorSpace, Vector3 } from 'three';
 import type { Group } from 'three';
+
+type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
 
 import {
   getMotionThreeRenderer,
@@ -81,6 +83,7 @@ function DocumentNode({
   onTransformNode,
   transformMode,
   transformingRef,
+  viewMode,
 }: {
   node: MotionNode;
   /** Passed to renderers so they resolve assets from the document on screen. */
@@ -97,9 +100,11 @@ function DocumentNode({
   onTransformNode?: (nodeId: string, transform: MotionNode['transform']) => void;
   transformMode: MotionTransformMode;
   transformingRef: MutableRefObject<boolean>;
+  viewMode: MotionCameraView;
 }) {
   const Renderer = getMotionThreeRenderer(node.type) ?? MissingRenderer;
   const childNodes = childrenByParent.get(node.id) ?? [];
+  const isPlayView = viewMode === 'play';
 
   const group = (
     <group
@@ -117,6 +122,7 @@ function DocumentNode({
       scale={node.transform.scale}
       visible={node.visible}
       onPointerDown={(event) => {
+        if (isPlayView) return;
         event.stopPropagation();
         if (!node.visible) return;
         if (!node.locked) {
@@ -143,11 +149,12 @@ function DocumentNode({
           onTransformNode={onTransformNode}
           transformMode={transformMode}
           transformingRef={transformingRef}
+          viewMode={viewMode}
         />
       ))}
     </group>
   );
-  if (!node.visible || selectedNodeId !== node.id || node.locked || node.type.startsWith('camera.')) return group;
+  if (isPlayView || !node.visible || selectedNodeId !== node.id || node.locked || node.type.startsWith('camera.') || node.type.startsWith('world.')) return group;
   return (
     <TransformControls
       mode={transformMode}
@@ -289,6 +296,7 @@ function DocumentScene({
           onTransformNode={onTransformNode}
           transformMode={transformMode}
           transformingRef={transformingRef}
+          viewMode={viewMode}
         />
       ))}
 
@@ -334,13 +342,13 @@ export function MotionSceneCanvas({
   const hasLook =
     doc.scene.nodes.some((node) => isMotionLookNode(node.type)) ||
     doc.scene.nodes.some((node) => node.type.startsWith('camera.') && node.props.dofEnabled === true);
-  // OrbitControls is enabled in editorial mode so the user can freely orbit,
-  // zoom, and pan. In cinematic mode the animated camera rig drives the view.
-  const isEditorialView = viewMode === 'editorial';
+  const hasWorld = doc.scene.nodes.some((node) => node.type.startsWith('world.'));
+  const hasOrbit = viewMode === 'editorial' || viewMode === 'play';
+  const controlsRef = useRef<OrbitControlsHandle | null>(null);
   return (
     <Canvas
       aria-label="Three-dimensional Motion document scene"
-      camera={{ position: [3.7, 2.7, 5.1], fov: 34, near: 0.1, far: 60 }}
+      camera={{ position: [3.7, 2.7, 5.1], fov: 34, near: 0.1, far: hasWorld ? 4000 : 60 }}
       dpr={dpr}
       frameloop="demand"
       shadows
@@ -360,34 +368,94 @@ export function MotionSceneCanvas({
         gl.setClearAlpha(1);
         onCanvasReady?.(gl.domElement);
       }}
-      onPointerMissed={() => onSelectNode?.(null)}
+      onPointerMissed={() => {
+        if (viewMode === 'editorial') onSelectNode?.(null);
+      }}
     >
-      {isEditorialView && (
+      {hasOrbit && (
         <OrbitControls
+          ref={controlsRef}
           makeDefault
           enableDamping
           dampingFactor={0.08}
           minDistance={1}
-          maxDistance={30}
+          maxDistance={hasWorld ? 1600 : 30}
+          maxPolarAngle={viewMode === 'play' && hasWorld ? Math.PI * 0.48 : Math.PI}
           target={[0, 0, 0]}
-          mouseButtons={{
-            MIDDLE: MOUSE.ROTATE,
-            RIGHT: MOUSE.PAN,
-          }}
+          mouseButtons={
+            viewMode === 'play'
+              ? { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN }
+              : { MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN }
+          }
         />
       )}
-      <MotionWorldBinding world={world} fallbackColor={stageColor} />
-      {gridVisible && (
+      <WorldHotspotCameraDriver controlsRef={controlsRef} viewMode={viewMode} />
+      {!hasWorld && <MotionWorldBinding world={world} fallbackColor={stageColor} />}
+      {gridVisible && !hasWorld && (
         <gridHelper
           args={[16, 32, new Color('#50596b'), new Color('#353c49')]}
           position={[0, -1.54, 0]}
         />
       )}
-      <DocumentScene doc={doc} clock={clock} viewMode={viewMode} zoom={zoom} selectedNodeId={selectedNodeId} onSelectNode={onSelectNode} onTransformNode={onTransformNode} transformMode={transformMode} showEditorStage={showEditorStage} />
+      <DocumentScene doc={doc} clock={clock} viewMode={viewMode} zoom={zoom} selectedNodeId={selectedNodeId} onSelectNode={onSelectNode} onTransformNode={onTransformNode} transformMode={transformMode} showEditorStage={showEditorStage && !hasWorld} />
       {hasLook && <MotionLookComposer doc={doc} clock={clock} />}
       <MotionReadySignal onReady={onReady} readyCalled={readyCalled} />
     </Canvas>
   );
+}
+
+function WorldHotspotCameraDriver({
+  controlsRef,
+  viewMode,
+}: {
+  controlsRef: MutableRefObject<OrbitControlsHandle | null>;
+  viewMode: MotionCameraView;
+}) {
+  const camera = useThree((state) => state.camera);
+  const invalidate = useThree((state) => state.invalidate);
+  const goalRef = useRef<{ pos: Vector3; target: Vector3 } | null>(null);
+
+  useEffect(() => {
+    const onHotspot = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        cameraPosition?: [number, number, number];
+        cameraTarget?: [number, number, number];
+      }>).detail;
+      if (!detail?.cameraPosition || !detail?.cameraTarget) return;
+      goalRef.current = {
+        pos: new Vector3(...detail.cameraPosition),
+        target: new Vector3(...detail.cameraTarget),
+      };
+      invalidate();
+    };
+    window.addEventListener('motion:world-hotspot', onHotspot);
+    return () => window.removeEventListener('motion:world-hotspot', onHotspot);
+  }, [invalidate]);
+
+  useFrame((_state, delta) => {
+    const goal = goalRef.current;
+    if (!goal || (viewMode !== 'play' && viewMode !== 'editorial')) return;
+    const step = Math.min(1, delta * 4.5);
+    camera.position.lerp(goal.pos, step);
+    if (controlsRef.current) {
+      controlsRef.current.target.lerp(goal.target, step);
+      controlsRef.current.update();
+    } else {
+      camera.lookAt(goal.target);
+    }
+    if (camera.position.distanceTo(goal.pos) < 0.25) {
+      camera.position.copy(goal.pos);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(goal.target);
+        controlsRef.current.update();
+      }
+      goalRef.current = null;
+    } else {
+      invalidate();
+    }
+  });
+
+  return null;
 }
 
 function MotionReadySignal({ onReady, readyCalled }: { onReady?: () => void; readyCalled: MutableRefObject<boolean> }) {

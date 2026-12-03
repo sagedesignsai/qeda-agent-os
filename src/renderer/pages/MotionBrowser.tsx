@@ -7,10 +7,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowUpRightIcon, CopyIcon, FolderOpenIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
+import { ArrowUpRightIcon, CopyIcon, FolderOpenIcon, GlobeIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 
 import type { MotionProjectSummary } from '@/main/ipc/channels';
 import { MOTION_TEMPLATES } from '@/lib/motion/templates';
+import { MotionWorldbuilderDialog } from '@/components/motion/MotionWorldbuilderDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -28,6 +29,7 @@ export default function MotionBrowser() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'recent' | 'name' | 'duration'>('recent');
   const [createOpen, setCreateOpen] = useState(false);
+  const [worldbuilderOpen, setWorldbuilderOpen] = useState(false);
   const [name, setName] = useState('');
   const [mode, setMode] = useState<ProjectMode>('template');
   const [selectedTemplateId, setSelectedTemplateId] = useState('nightshift-car-film');
@@ -130,6 +132,7 @@ export default function MotionBrowser() {
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">Build a product showcase from editable scenes, animation, and your own media. Projects stay local and open offline.</p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button type="button" onClick={() => { setMode('template'); setName(''); setCreateOpen(true); }}><PlusIcon data-icon="inline-start" />Start from a template</Button>
+                <Button type="button" variant="outline" onClick={() => setWorldbuilderOpen(true)}><GlobeIcon data-icon="inline-start" />Start from Map</Button>
                 <Button type="button" variant="outline" onClick={() => { setMode('blank'); setName(''); setCreateOpen(true); }}>Start blank</Button>
               </div>
             </div>
@@ -201,6 +204,15 @@ export default function MotionBrowser() {
           <DialogFooter><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="button" disabled={!name.trim() || creating} onClick={() => void createProject()}>{creating ? 'Creating…' : 'Create project'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <MotionWorldbuilderDialog
+        open={worldbuilderOpen}
+        onOpenChange={setWorldbuilderOpen}
+        mode="create"
+        onProjectCreated={(newProjectId) => {
+          navigate(`/motion/${encodeURIComponent(newProjectId)}`);
+        }}
+      />
     </div>
   );
 }
