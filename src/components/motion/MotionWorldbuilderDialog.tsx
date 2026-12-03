@@ -13,11 +13,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BoxIcon,
   BoxSelectIcon,
-  EyeIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   GlobeIcon,
   Loader2Icon,
-  MapIcon,
   MapPinIcon,
   MinusIcon,
   PentagonIcon,
@@ -29,12 +31,6 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -44,7 +40,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { motionStore } from '@/hooks/use-motion-store';
 import type { MotionAsset } from '@/lib/motion/types';
 import type {
@@ -53,10 +48,29 @@ import type {
   WorldDataProvider,
   WorldPropertyPools,
 } from '@/lib/motion/worldbuilder/types';
+import {
+  MotionWorldbuilderDraftPreview,
+  type WorldbuilderPlacedFeature,
+} from './worldbuilder/MotionWorldbuilderDraftPreview';
 
 type MapDrawTool = 'pan' | 'bbox' | 'hero';
+type WorldbuilderStep = 'area' | 'models' | 'features';
+type ModelPoolCategory =
+  | 'residential'
+  | 'apartments'
+  | 'commercial'
+  | 'foliage'
+  | 'vehicles';
 type WorldbuilderPreview = {
-  bounds: { width: number; depth: number };
+  draftId: string;
+  bounds: {
+    minX: number;
+    minZ: number;
+    maxX: number;
+    maxZ: number;
+    width: number;
+    depth: number;
+  };
   stats: {
     roadCount: number;
     buildingFootprints: number;
@@ -64,6 +78,19 @@ type WorldbuilderPreview = {
     foliageCount: number;
   };
   datumMeters: number;
+  offline?: boolean;
+  dataSource?: 'overpass' | 'demo' | 'local-file';
+  message?: string;
+  preview: {
+    roads: Array<Array<[number, number]>>;
+    footprints: Array<Array<[number, number]>>;
+    terrain: { cols: number; rows: number; heights: number[] };
+    props: Array<{
+      x: number;
+      z: number;
+      category: 'house' | 'apartment' | 'commercial' | 'foliage' | 'vehicle';
+    }>;
+  };
 };
 
 interface MotionWorldbuilderDialogProps {
@@ -145,19 +172,21 @@ export function MotionWorldbuilderDialog({
   const [localDemJsonPath, setLocalDemJsonPath] = useState('');
 
   // Replacement pool & world parameters
-  const [residentialAssetId, setResidentialAssetId] =
-    useState<string>('starter');
-  const [apartmentAssetId, setApartmentAssetId] = useState<string>('starter');
-  const [commercialAssetId, setCommercialAssetId] = useState<string>('starter');
-  const [foliageAssetId, setFoliageAssetId] = useState<string>('starter');
-  const [vehicleAssetId, setVehicleAssetId] = useState<string>('starter');
+  const [modelSelections, setModelSelections] = useState<
+    Record<ModelPoolCategory, string[]>
+  >({
+    residential: [],
+    apartments: [],
+    commercial: [],
+    foliage: [],
+    vehicles: [],
+  });
   const [flattenHeroParcel, setFlattenHeroParcel] = useState(true);
   const [synthesizeSparseLots, setSynthesizeSparseLots] = useState(true);
   const [foliageDensity, setFoliageDensity] = useState(0.55);
   const [trafficDensity, setTrafficDensity] = useState(0.6);
   const [timeOfDay, setTimeOfDay] = useState(15.5);
   const [building, setBuilding] = useState(false);
-  const [openSettingsSection, setOpenSettingsSection] = useState('source');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tileImagesRef = useRef(new Map<string, CachedTile>());
@@ -177,14 +206,30 @@ export function MotionWorldbuilderDialog({
     startCenter: GeoPoint;
     startGeo: GeoPoint;
   } | null>(null);
-  const [previewMode, setPreviewMode] = useState<'configure' | 'preview'>(
-    'configure',
-  );
+  const [step, setStep] = useState<WorldbuilderStep>('area');
+  const [placedFeatures, setPlacedFeatures] = useState<WorldbuilderPlacedFeature[]>([]);
+  const [selectedFeatureAssetId, setSelectedFeatureAssetId] = useState('');
+  const [placingFeature, setPlacingFeature] = useState(false);
   const [previewResult, setPreviewResult] = useState<{
     key: string;
     data: WorldbuilderPreview;
   } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState<{
+    key: string;
+    error?: string;
+  } | null>(null);
+  const previewRequestInFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setStep('area');
+    setPreviewResult(null);
+    setPreviewAttempt(null);
+    setPlacedFeatures([]);
+    setSelectedFeatureAssetId('');
+    setPlacingFeature(false);
+  }, [open]);
 
   const modelAssets = useMemo(
     () => projectAssets.filter((a) => a.kind === 'model'),
@@ -192,28 +237,19 @@ export function MotionWorldbuilderDialog({
   );
 
   const pools = useMemo((): Partial<WorldPropertyPools> => {
-    const entry = (id: string) =>
-      id && id !== 'starter' ? [{ assetId: id }] : undefined;
+    const residential = modelSelections.residential.map((assetId) => ({ assetId }));
+    const apartments = modelSelections.apartments.map((assetId) => ({ assetId }));
+    const commercial = modelSelections.commercial.map((assetId) => ({ assetId }));
+    const foliage = modelSelections.foliage.map((assetId) => ({ assetId }));
+    const vehicles = modelSelections.vehicles.map((assetId) => ({ assetId }));
     return {
-      ...(entry(residentialAssetId)
-        ? { residential: entry(residentialAssetId) }
-        : {}),
-      ...(entry(apartmentAssetId)
-        ? { apartments: entry(apartmentAssetId) }
-        : {}),
-      ...(entry(commercialAssetId)
-        ? { commercial: entry(commercialAssetId) }
-        : {}),
-      ...(entry(foliageAssetId) ? { foliage: entry(foliageAssetId) } : {}),
-      ...(entry(vehicleAssetId) ? { vehicles: entry(vehicleAssetId) } : {}),
+      ...(residential.length > 0 ? { residential } : {}),
+      ...(apartments.length > 0 ? { apartments } : {}),
+      ...(commercial.length > 0 ? { commercial } : {}),
+      ...(foliage.length > 0 ? { foliage } : {}),
+      ...(vehicles.length > 0 ? { vehicles } : {}),
     };
-  }, [
-    apartmentAssetId,
-    commercialAssetId,
-    foliageAssetId,
-    residentialAssetId,
-    vehicleAssetId,
-  ]);
+  }, [modelSelections]);
 
   const worldOptions = useMemo(
     () => ({
@@ -252,9 +288,17 @@ export function MotionWorldbuilderDialog({
     ],
   );
   const worldOptionsKey = JSON.stringify(worldOptions);
+  const foundationKey = JSON.stringify({
+    bbox,
+    provider,
+    mapboxToken: provider === 'mapbox' ? mapboxToken.trim() : undefined,
+    localGeoJsonPath: provider === 'local-file' ? localGeoJsonPath : undefined,
+    localDemJsonPath: provider === 'local-file' ? localDemJsonPath : undefined,
+  });
   const previewData =
-    previewResult?.key === worldOptionsKey ? previewResult.data : null;
-  const previewIsStale = previewResult !== null && previewData === null;
+    previewResult?.key === foundationKey ? previewResult.data : null;
+  const previewError =
+    previewAttempt?.key === worldOptionsKey ? previewAttempt.error : null;
 
   const validationMessage = useMemo(() => {
     if (
@@ -290,33 +334,10 @@ export function MotionWorldbuilderDialog({
     provider,
   ]);
 
-  const selectedModelCount = [
-    residentialAssetId,
-    apartmentAssetId,
-    commercialAssetId,
-    foliageAssetId,
-    vehicleAssetId,
-  ].filter((id) => id !== 'starter').length;
-
-  const sourceSummary =
-    provider === 'osm-terrarium'
-      ? 'Free OpenStreetMap + Terrarium elevation'
-      : provider === 'mapbox'
-        ? mapboxToken.trim()
-          ? 'Mapbox Terrain-RGB'
-          : 'Mapbox token needed'
-        : localGeoJsonPath
-          ? localGeoJsonPath.split(/[\\/]/).pop()
-          : 'Choose a local map file';
-
-  const settingsSummary = [
-    heroParcel.length >= 3 ? 'Hero parcel set' : 'No hero parcel',
-    flattenHeroParcel ? 'Pad flattening' : 'Natural terrain',
-    synthesizeSparseLots ? 'Fill sparse lots' : 'Existing lots only',
-    `Foliage ${Math.round(foliageDensity * 100)}%`,
-    `Traffic ${Math.round(trafficDensity * 100)}%`,
-    `${timeOfDay.toFixed(1)}h`,
-  ].join(' · ');
+  const selectedModelCount = Object.values(modelSelections).reduce(
+    (total, selected) => total + selected.length,
+    0,
+  );
 
   const screenToGeo = useCallback(
     (sx: number, sy: number, width: number, height: number): GeoPoint => {
@@ -549,31 +570,57 @@ export function MotionWorldbuilderDialog({
     }
   };
 
-  const generatePreview = async () => {
-    if (previewLoading || validationMessage) return;
+  const generatePreview = async (): Promise<boolean> => {
+    if (
+      previewLoading ||
+      previewRequestInFlightRef.current ||
+      validationMessage
+    ) {
+      return false;
+    }
     const requestKey = worldOptionsKey;
+    previewRequestInFlightRef.current = true;
+    setPreviewAttempt({ key: requestKey });
     setPreviewLoading(true);
     try {
+      const previewOptions =
+        step === 'area' ? { ...worldOptions, pools: {} } : worldOptions;
       const preview = await window.electron.ipc.invoke<WorldbuilderPreview>(
         'motion:worldbuilder-preview',
-        worldOptions,
+        {
+          ...previewOptions,
+          ...(previewData?.draftId
+            ? { draftId: previewData.draftId }
+            : {}),
+        },
       );
-      setPreviewResult({ key: requestKey, data: preview });
+      setPreviewResult({ key: foundationKey, data: preview });
+      setPreviewAttempt({ key: requestKey });
+      return true;
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Preview generation failed.',
-      );
+      const message =
+        error instanceof Error ? error.message : 'Preview generation failed.';
+      if (message.includes('world draft has expired')) {
+        setPreviewResult(null);
+        setStep('area');
+      }
+      setPreviewAttempt({ key: requestKey, error: message });
+      toast.error(message);
+      return false;
     } finally {
+      previewRequestInFlightRef.current = false;
       setPreviewLoading(false);
     }
   };
 
   const handleBuild = async () => {
-    if (building || validationMessage) return;
+    if (building || validationMessage || !previewData) return;
     setBuilding(true);
     try {
       const common = {
         ...worldOptions,
+        draftId: previewData.draftId,
+        customFeatures: placedFeatures,
         replaceExistingWorld: true,
       };
 
@@ -581,6 +628,7 @@ export function MotionWorldbuilderDialog({
         const res = await window.electron.ipc.invoke<{
           projectId: string;
           path: string;
+          fallbackMessage?: string;
           stats: {
             residentialCount: number;
             roadCount: number;
@@ -591,7 +639,7 @@ export function MotionWorldbuilderDialog({
           ...common,
         });
         toast.success(
-          `World created: ${res.stats.roadCount} roads, ${res.stats.residentialCount} houses, ${res.stats.foliageCount} trees.`,
+          `World created: ${res.stats.roadCount} roads, ${res.stats.residentialCount} houses, ${res.stats.foliageCount} trees.${res.fallbackMessage ? ` ${res.fallbackMessage}` : ''}`,
         );
         onOpenChange(false);
         onProjectCreated?.(res.projectId);
@@ -599,6 +647,7 @@ export function MotionWorldbuilderDialog({
         if (!projectId) throw new Error('No active Motion project.');
         const res = await window.electron.ipc.invoke<{
           ops: import('@/lib/motion/ops').MotionOpRequest[];
+          fallbackMessage?: string;
           stats: {
             residentialCount: number;
             roadCount: number;
@@ -610,11 +659,15 @@ export function MotionWorldbuilderDialog({
         });
         motionStore.commit('Build map world', res.ops, { approved: true });
         toast.success(
-          `World built: ${res.stats.roadCount} roads, ${res.stats.residentialCount} houses, ${res.stats.foliageCount} trees.`,
+          `World built: ${res.stats.roadCount} roads, ${res.stats.residentialCount} houses, ${res.stats.foliageCount} trees.${res.fallbackMessage ? ` ${res.fallbackMessage}` : ''}`,
         );
         onOpenChange(false);
       }
     } catch (error) {
+      if (error instanceof Error && error.message.includes('world draft has expired')) {
+        setPreviewResult(null);
+        setStep('area');
+      }
       toast.error(
         error instanceof Error ? error.message : 'Worldbuilder failed.',
       );
@@ -623,37 +676,82 @@ export function MotionWorldbuilderDialog({
     }
   };
 
-  const poolSelect = (
-    label: string,
-    value: string,
-    onChange: (val: string) => void,
-  ) => (
-    <label className="flex items-center justify-between gap-2 text-[11px]">
-      <span className="text-muted-foreground">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-7 max-w-44 rounded border border-border/60 bg-background px-2 text-[11px]"
-      >
-        <option value="starter">Starter Kit GLB</option>
-        {modelAssets.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
-          </option>
-        ))}
-      </select>
-    </label>
+  const toggleModelSelection = (category: ModelPoolCategory, assetId: string) => {
+    setModelSelections((current) => {
+      const selected = current[category];
+      return {
+        ...current,
+        [category]: selected.includes(assetId)
+          ? selected.filter((id) => id !== assetId)
+          : [...selected, assetId],
+      };
+    });
+  };
+
+  const modelPoolGrid = (label: string, category: ModelPoolCategory) => (
+    <section className="flex flex-col gap-1.5" aria-label={`${label} models`}>
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="text-[10px] text-muted-foreground">
+          {modelSelections[category].length} selected
+        </span>
+      </div>
+      {modelAssets.length === 0 ? (
+        <p className="rounded border border-dashed border-border/60 px-2.5 py-3 text-[10px] text-muted-foreground">
+          Import a 3D model into this project to use it here.
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 gap-1.5">
+          {modelAssets.map((asset) => {
+            const selected = modelSelections[category].includes(asset.id);
+            return (
+              <button
+                key={asset.id}
+                type="button"
+                aria-pressed={selected}
+                aria-label={`${selected ? 'Remove' : 'Add'} ${asset.name} for ${label}`}
+                onClick={() => toggleModelSelection(category, asset.id)}
+                className={`group flex min-w-0 items-center gap-2 rounded-md border px-2 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  selected
+                    ? 'border-primary/70 bg-primary/10 text-foreground'
+                    : 'border-border/60 bg-background/50 text-muted-foreground hover:border-border hover:bg-accent/50 hover:text-foreground'
+                }`}
+              >
+                <span
+                  className={`relative flex size-8 shrink-0 items-center justify-center rounded border ${
+                    selected
+                      ? 'border-primary/30 bg-primary/10 text-primary'
+                      : 'border-border/50 bg-muted/40'
+                  }`}
+                >
+                  <BoxIcon className="size-4" />
+                  {selected && (
+                    <CheckIcon className="absolute -right-1 -top-1 size-3 rounded-full bg-background text-primary" />
+                  )}
+                </span>
+                <span
+                  className="min-w-0 flex-1 truncate text-[10px] font-medium"
+                  title={asset.name}
+                >
+                  {asset.name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!building) onOpenChange(nextOpen);
+        if (!building && !previewLoading) onOpenChange(nextOpen);
       }}
     >
       <DialogContent
-        showCloseButton={!building}
+        showCloseButton={!building && !previewLoading}
         className="h-[calc(100vh-2rem)] max-h-[48rem] w-[calc(100vw-2rem)] max-w-6xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden"
       >
         <DialogHeader>
@@ -662,8 +760,7 @@ export function MotionWorldbuilderDialog({
             Worldbuilder
           </DialogTitle>
           <DialogDescription>
-            Choose an area, tune its details, then review the result before
-            generating.
+            Build a world draft, customize its models and features, then import it into your scene.
           </DialogDescription>
         </DialogHeader>
 
@@ -733,6 +830,7 @@ export function MotionWorldbuilderDialog({
                   variant={drawTool === 'pan' ? 'secondary' : 'outline'}
                   className="h-7 px-2 text-[11px]"
                   aria-pressed={drawTool === 'pan'}
+                  disabled={step !== 'area'}
                   onClick={() => setDrawTool('pan')}
                 >
                   Pan
@@ -743,6 +841,7 @@ export function MotionWorldbuilderDialog({
                   variant={drawTool === 'bbox' ? 'secondary' : 'outline'}
                   className="h-7 gap-1 px-2 text-[11px]"
                   aria-pressed={drawTool === 'bbox'}
+                  disabled={step !== 'area'}
                   onClick={() => setDrawTool('bbox')}
                 >
                   <BoxSelectIcon className="size-3" />
@@ -754,6 +853,7 @@ export function MotionWorldbuilderDialog({
                   variant={drawTool === 'hero' ? 'secondary' : 'outline'}
                   className="h-7 gap-1 px-2 text-[11px]"
                   aria-pressed={drawTool === 'hero'}
+                  disabled={step !== 'area'}
                   onClick={() => setDrawTool('hero')}
                 >
                   <PentagonIcon className="size-3 text-amber-500" />
@@ -766,6 +866,7 @@ export function MotionWorldbuilderDialog({
                   size="sm"
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-[11px] text-muted-foreground"
+                  disabled={step !== 'area'}
                   onClick={() => setHeroParcel([])}
                 >
                   <Trash2Icon className="size-3" />
@@ -792,6 +893,7 @@ export function MotionWorldbuilderDialog({
                   );
                 }}
                 onPointerDown={(event) => {
+                  if (step !== 'area') return;
                   const canvas = canvasRef.current;
                   if (!canvas) return;
                   const rect = canvas.getBoundingClientRect();
@@ -896,389 +998,238 @@ export function MotionWorldbuilderDialog({
           </section>
 
           <section className="flex min-h-0 flex-col gap-3">
-            {mode === 'create' && (
-              <label className="flex flex-col gap-1 text-[11px] font-medium">
-                Project name
-                <Input
-                  value={projectName}
-                  onChange={(event) => setProjectName(event.target.value)}
-                  aria-label="Project name"
-                  aria-invalid={!projectName.trim()}
-                  className="h-8 text-xs"
-                />
-              </label>
-            )}
-
-            <Tabs
-              value={previewMode}
-              onValueChange={(value) => {
-                if (value !== 'configure' && value !== 'preview') return;
-                setPreviewMode(value);
-                if (
-                  value === 'preview' &&
-                  !previewData &&
-                  !previewLoading &&
-                  !validationMessage
-                ) {
-                  void generatePreview();
-                }
-              }}
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <TabsList className="grid w-full shrink-0 grid-cols-2">
-                <TabsTrigger value="configure" className="gap-2">
-                  <MapIcon className="size-4" />
-                  Configure
-                </TabsTrigger>
-                <TabsTrigger value="preview" className="gap-2">
-                  <EyeIcon className="size-4" />
-                  Preview
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent
-                value="configure"
-                className="min-h-0 flex-1 overflow-y-auto pt-2"
-              >
-                <Accordion
-                  type="single"
-                  collapsible
-                  value={openSettingsSection}
-                  onValueChange={setOpenSettingsSection}
-                  className="overflow-hidden rounded-lg border border-border/60 bg-card/30"
-                >
-                  <AccordionItem value="source" className="border-border/60">
-                    <AccordionTrigger className="gap-3 px-3 py-3 hover:no-underline">
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span>Data source</span>
-                        <span className="truncate text-[11px] font-normal text-muted-foreground">
-                          {sourceSummary}
-                        </span>
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+              <nav aria-label="World Builder steps" className="grid grid-cols-3 gap-1 rounded-lg border border-border/60 bg-card/30 p-1">
+                {([
+                  ['area', 'Area'],
+                  ['models', 'Models'],
+                  ['features', 'Features'],
+                ] as const).map(([stepId, label], index) => {
+                  const active = step === stepId;
+                  const complete =
+                    (stepId === 'area' && step !== 'area') ||
+                    (stepId === 'models' && step === 'features');
+                  return (
+                    <button
+                      key={stepId}
+                      type="button"
+                      aria-current={active ? 'step' : undefined}
+                      disabled={
+                        (stepId === 'models' && !previewData) ||
+                        (stepId === 'features' && step !== 'features')
+                      }
+                      onClick={() => {
+                        if (stepId === 'area' || previewData) setStep(stepId);
+                      }}
+                      className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        active
+                          ? 'bg-primary text-primary-foreground'
+                          : complete
+                            ? 'text-foreground hover:bg-accent'
+                            : 'text-muted-foreground hover:bg-accent/50'
+                      }`}
+                    >
+                      <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-current text-[9px]">
+                        {complete ? <CheckIcon className="size-3" /> : index + 1}
                       </span>
-                    </AccordionTrigger>
-                    <AccordionContent className="px-3">
-                      <div className="flex flex-col gap-3 text-[11px]">
-                        <label className="flex flex-col gap-1">
-                          Source
-                          <select
-                            value={provider}
-                            aria-label="Data source"
-                            onChange={(event) =>
-                              setProvider(
-                                event.target.value as WorldDataProvider,
-                              )
-                            }
-                            className="h-8 w-full rounded border border-border/60 bg-background px-2"
-                          >
-                            <option value="osm-terrarium">
-                              Free OpenStreetMap + Terrarium elevation
-                            </option>
-                            <option value="mapbox">
-                              OpenStreetMap + Mapbox Terrain-RGB
-                            </option>
-                            <option value="local-file">
-                              Local GeoJSON / OSM file
-                            </option>
-                          </select>
-                        </label>
-                        {provider === 'mapbox' && (
-                          <label className="flex flex-col gap-1">
-                            Mapbox access token
-                            <Input
-                              type="password"
-                              value={mapboxToken}
-                              onChange={(event) =>
-                                setMapboxToken(event.target.value)
-                              }
-                              placeholder="Paste access token"
-                              aria-label="Mapbox access token"
-                              className="h-8 text-[11px]"
-                            />
-                          </label>
-                        )}
-                        {provider === 'local-file' && (
-                          <div className="flex flex-col gap-2">
-                            <div className="flex gap-1.5">
-                              <Input
-                                value={localGeoJsonPath}
-                                readOnly
-                                aria-label="GeoJSON or OSM file"
-                                placeholder="Choose a GeoJSON or OSM file"
-                                className="h-8 min-w-0 text-[10px]"
-                              />
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-8 shrink-0 text-[10px]"
-                                onClick={() => void pickFile('geo')}
-                              >
-                                Browse
-                              </Button>
-                            </div>
-                            <div className="flex gap-1.5">
-                              <Input
-                                value={localDemJsonPath}
-                                readOnly
-                                aria-label="Optional elevation file"
-                                placeholder="Optional DEM file"
-                                className="h-8 min-w-0 text-[10px]"
-                              />
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-8 shrink-0 text-[10px]"
-                                onClick={() => void pickFile('dem')}
-                              >
-                                Browse
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
+                      {label}
+                    </button>
+                  );
+                })}
+              </nav>
 
-                  <AccordionItem value="models" className="border-border/60">
-                    <AccordionTrigger className="gap-3 px-3 py-3 hover:no-underline">
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span>Model replacements</span>
-                        <span className="text-[11px] font-normal text-muted-foreground">
-                          {selectedModelCount === 0
-                            ? 'Starter models for all categories'
-                            : `${selectedModelCount} custom ${
-                                selectedModelCount === 1
-                                  ? 'category'
-                                  : 'categories'
-                              }`}
-                        </span>
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent className="px-3">
-                      <div className="flex flex-col gap-2.5 pb-1">
-                        {poolSelect(
-                          'Houses',
-                          residentialAssetId,
-                          setResidentialAssetId,
-                        )}
-                        {poolSelect(
-                          'Apartments',
-                          apartmentAssetId,
-                          setApartmentAssetId,
-                        )}
-                        {poolSelect(
-                          'Commercial',
-                          commercialAssetId,
-                          setCommercialAssetId,
-                        )}
-                        {poolSelect(
-                          'Trees / Foliage',
-                          foliageAssetId,
-                          setFoliageAssetId,
-                        )}
-                        {poolSelect(
-                          'Vehicles',
-                          vehicleAssetId,
-                          setVehicleAssetId,
-                        )}
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-
-                  <AccordionItem value="world" className="border-b-0">
-                    <AccordionTrigger className="gap-3 px-3 py-3 hover:no-underline">
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span>Grading, density & sky</span>
-                        <span className="truncate text-[11px] font-normal text-muted-foreground">
-                          {settingsSummary}
-                        </span>
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent className="px-3">
-                      <div className="flex flex-col gap-3 pb-1">
-                        <label className="flex items-start gap-2 text-[11px]">
-                          <input
-                            type="checkbox"
-                            checked={flattenHeroParcel}
-                            onChange={(event) =>
-                              setFlattenHeroParcel(event.target.checked)
-                            }
-                          />
-                          <span>
-                            Flatten the Hero Parcel for a building pad
-                          </span>
-                        </label>
-                        <label className="flex items-start gap-2 text-[11px]">
-                          <input
-                            type="checkbox"
-                            checked={synthesizeSparseLots}
-                            onChange={(event) =>
-                              setSynthesizeSparseLots(event.target.checked)
-                            }
-                          />
-                          <span>Fill sparse residential streets</span>
-                        </label>
-                        <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
-                          <span className="flex justify-between">
-                            <span>Foliage density</span>
-                            <span>{Math.round(foliageDensity * 100)}%</span>
-                          </span>
-                          <Slider
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={[foliageDensity]}
-                            aria-label="Foliage density"
-                            onValueChange={([value]) =>
-                              setFoliageDensity(value ?? 0.55)
-                            }
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
-                          <span className="flex justify-between">
-                            <span>Traffic & crowd density</span>
-                            <span>{Math.round(trafficDensity * 100)}%</span>
-                          </span>
-                          <Slider
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={[trafficDensity]}
-                            aria-label="Traffic and crowd density"
-                            onValueChange={([value]) =>
-                              setTrafficDensity(value ?? 0.6)
-                            }
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
-                          <span className="flex justify-between">
-                            <span>Time of day</span>
-                            <span>{timeOfDay.toFixed(1)}h</span>
-                          </span>
-                          <Slider
-                            min={0}
-                            max={24}
-                            step={0.5}
-                            value={[timeOfDay]}
-                            aria-label="Time of day"
-                            onValueChange={([value]) =>
-                              setTimeOfDay(value ?? 15.5)
-                            }
-                          />
-                        </label>
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                </Accordion>
-              </TabsContent>
-
-              <TabsContent
-                value="preview"
-                className="min-h-0 flex-1 overflow-y-auto pt-2"
-              >
-                <div className="flex min-h-full flex-col gap-3 rounded-lg border border-border/60 bg-card/30 p-3">
+              {step === 'area' && (
+                <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-card/30 p-3">
                   <div>
-                    <h3 className="text-sm font-medium">World preview</h3>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      A data summary for the selected area. The map stays
-                      visible while you review it.
+                    <h3 className="text-sm font-medium">Choose the world area</h3>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Set the boundary on the map, then generate terrain and streets as a draft.
                     </p>
                   </div>
-                  {previewLoading ? (
-                    <div
-                      className="flex min-h-48 flex-1 flex-col items-center justify-center gap-2 rounded-md border border-border/60 bg-muted/20"
-                      role="status"
+                  {mode === 'create' && (
+                    <label className="flex flex-col gap-1 text-[11px] font-medium">
+                      Project name
+                      <Input
+                        value={projectName}
+                        onChange={(event) => setProjectName(event.target.value)}
+                        aria-label="Project name"
+                        aria-invalid={!projectName.trim()}
+                        className="h-8 text-xs"
+                      />
+                    </label>
+                  )}
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    Data source
+                    <select
+                      value={provider}
+                      aria-label="Data source"
+                      onChange={(event) => setProvider(event.target.value as WorldDataProvider)}
+                      className="h-8 w-full rounded border border-border/60 bg-background px-2"
                     >
-                      <Loader2Icon className="size-5 animate-spin text-primary" />
-                      <span className="text-xs text-muted-foreground">
-                        Preparing preview data…
-                      </span>
-                    </div>
-                  ) : previewData ? (
-                    <>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[
-                          ['Roads', previewData.stats.roadCount],
-                          [
-                            'Building footprints',
-                            previewData.stats.buildingFootprints,
-                          ],
-                          [
-                            'Generated houses',
-                            previewData.stats.residentialCount,
-                          ],
-                          ['Trees', previewData.stats.foliageCount],
-                        ].map(([label, count]) => (
-                          <div
-                            key={label}
-                            className="rounded-md border border-border/60 bg-background/60 p-3"
-                          >
-                            <p className="text-[11px] text-muted-foreground">
-                              {label}
-                            </p>
-                            <p className="mt-1 text-lg font-semibold">
-                              {count}
-                            </p>
-                          </div>
-                        ))}
+                      <option value="osm-terrarium">Free OpenStreetMap + Terrarium elevation</option>
+                      <option value="mapbox">OpenStreetMap + Mapbox Terrain-RGB</option>
+                      <option value="local-file">Local GeoJSON / OSM file</option>
+                    </select>
+                  </label>
+                  {provider === 'mapbox' && (
+                    <label className="flex flex-col gap-1 text-[11px]">
+                      Mapbox access token
+                      <Input
+                        type="password"
+                        value={mapboxToken}
+                        onChange={(event) => setMapboxToken(event.target.value)}
+                        placeholder="Paste access token"
+                        aria-label="Mapbox access token"
+                        className="h-8 text-[11px]"
+                      />
+                    </label>
+                  )}
+                  {provider === 'local-file' && (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex gap-1.5">
+                        <Input value={localGeoJsonPath} readOnly aria-label="GeoJSON or OSM file" placeholder="Choose a GeoJSON or OSM file" className="h-8 min-w-0 text-[10px]" />
+                        <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 text-[10px]" onClick={() => void pickFile('geo')}>Browse</Button>
                       </div>
-                      <div className="rounded-md bg-muted/40 px-3 py-2 text-xs">
-                        Area footprint
-                        <span className="float-right font-medium">
-                          {Math.round(previewData.bounds.width)} m ×{' '}
-                          {Math.round(previewData.bounds.depth)} m
-                        </span>
+                      <div className="flex gap-1.5">
+                        <Input value={localDemJsonPath} readOnly aria-label="Optional elevation file" placeholder="Optional DEM file" className="h-8 min-w-0 text-[10px]" />
+                        <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 text-[10px]" onClick={() => void pickFile('dem')}>Browse</Button>
                       </div>
-                      <div className="rounded-md bg-muted/40 px-3 py-2 text-xs">
-                        Terrain datum
-                        <span className="float-right font-medium">
-                          {Math.round(previewData.datumMeters)} m
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Preview data is ready. Generate to build this world into{' '}
-                        {mode === 'create' ? 'a new project' : 'the open scene'}
-                        .
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-auto"
-                        disabled={previewLoading || Boolean(validationMessage)}
-                        onClick={() => void generatePreview()}
-                      >
-                        Refresh preview
-                      </Button>
-                    </>
-                  ) : (
-                    <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-2 rounded-md border border-border/60 bg-muted/20 px-4 text-center">
-                      <EyeIcon className="size-5 text-muted-foreground" />
-                      <p className="text-sm font-medium">
-                        {previewIsStale
-                          ? 'Settings have changed'
-                          : 'No preview yet'}
-                      </p>
-                      <p className="max-w-xs text-xs text-muted-foreground">
-                        {previewIsStale
-                          ? 'Refresh the preview to see counts for the current settings.'
-                          : 'Preview the selected area before generating the world.'}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={previewLoading || Boolean(validationMessage)}
-                        onClick={() => void generatePreview()}
-                      >
-                        {previewIsStale
-                          ? 'Refresh preview'
-                          : 'Generate preview'}
-                      </Button>
                     </div>
                   )}
+                  {previewError && <p className="text-xs text-destructive" role="alert">{previewError}</p>}
                 </div>
-              </TabsContent>
-            </Tabs>
+              )}
+
+              {step === 'models' && (
+                <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-card/30 p-3">
+                  <div>
+                    <h3 className="text-sm font-medium">Choose model replacements</h3>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Select project models for generated categories. {selectedModelCount} {selectedModelCount === 1 ? 'category assignment' : 'category assignments'} selected.
+                    </p>
+                  </div>
+                  {previewData && (
+                    <MotionWorldbuilderDraftPreview
+                      bounds={previewData.bounds}
+                      roads={previewData.preview.roads}
+                      footprints={previewData.preview.footprints}
+                      terrain={previewData.preview.terrain}
+                      props={previewData.preview.props}
+                      features={placedFeatures}
+                      placing={false}
+                      onPlace={() => undefined}
+                    />
+                  )}
+                  <div className="flex flex-col gap-3">
+                    {modelPoolGrid('Houses', 'residential')}
+                    {modelPoolGrid('Apartments', 'apartments')}
+                    {modelPoolGrid('Commercial', 'commercial')}
+                    {modelPoolGrid('Trees / Foliage', 'foliage')}
+                    {modelPoolGrid('Vehicles', 'vehicles')}
+                  </div>
+                  <details className="rounded-md border border-border/60 px-2.5 py-2">
+                    <summary className="cursor-pointer text-[11px] font-medium">World settings</summary>
+                    <div className="mt-3 flex flex-col gap-3">
+                      <label className="flex items-start gap-2 text-[11px]">
+                        <input type="checkbox" checked={flattenHeroParcel} onChange={(event) => setFlattenHeroParcel(event.target.checked)} />
+                        <span>Flatten the Hero Parcel for a building pad</span>
+                      </label>
+                      <label className="flex items-start gap-2 text-[11px]">
+                        <input type="checkbox" checked={synthesizeSparseLots} onChange={(event) => setSynthesizeSparseLots(event.target.checked)} />
+                        <span>Fill sparse residential streets</span>
+                      </label>
+                      <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
+                        <span className="flex justify-between"><span>Foliage density</span><span>{Math.round(foliageDensity * 100)}%</span></span>
+                        <Slider min={0} max={1} step={0.05} value={[foliageDensity]} aria-label="Foliage density" onValueChange={([value]) => setFoliageDensity(value ?? 0.55)} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
+                        <span className="flex justify-between"><span>Traffic & crowd density</span><span>{Math.round(trafficDensity * 100)}%</span></span>
+                        <Slider min={0} max={1} step={0.05} value={[trafficDensity]} aria-label="Traffic and crowd density" onValueChange={([value]) => setTrafficDensity(value ?? 0.6)} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
+                        <span className="flex justify-between"><span>Time of day</span><span>{timeOfDay.toFixed(1)}h</span></span>
+                        <Slider min={0} max={24} step={0.5} value={[timeOfDay]} aria-label="Time of day" onValueChange={([value]) => setTimeOfDay(value ?? 15.5)} />
+                      </label>
+                    </div>
+                  </details>
+                </div>
+              )}
+
+              {step === 'features' && previewData && (
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
+                  {previewData.message && (
+                    <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-700">
+                      {previewData.message}
+                    </div>
+                  )}
+                  <MotionWorldbuilderDraftPreview
+                    bounds={previewData.bounds}
+                    roads={previewData.preview.roads}
+                    footprints={previewData.preview.footprints}
+                    terrain={previewData.preview.terrain}
+                    props={previewData.preview.props}
+                    features={placedFeatures}
+                    placing={placingFeature}
+                    selectedModelName={modelAssets.find((asset) => asset.id === selectedFeatureAssetId)?.name}
+                    onPlace={(position) => {
+                      const asset = modelAssets.find((item) => item.id === selectedFeatureAssetId);
+                      if (!asset) return;
+                      setPlacedFeatures((current) => [...current, {
+                        id: `world-feature-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                        assetId: asset.id,
+                        name: asset.name,
+                        position,
+                        rotation: [0, 0, 0],
+                        scale: [1, 1, 1],
+                      }]);
+                    }}
+                  />
+                  <div className="grid grid-cols-2 gap-1.5 text-[10px] text-muted-foreground sm:grid-cols-5">
+                    <span>Roads {previewData.stats.roadCount}</span>
+                    <span>Buildings {previewData.stats.buildingFootprints}</span>
+                    <span>Area {Math.round(previewData.bounds.width)} × {Math.round(previewData.bounds.depth)} m</span>
+                    <span>Relief {Math.round(previewData.bounds.maxY - previewData.bounds.minY)} m</span>
+                    <span>{placedFeatures.length} placed features</span>
+                  </div>
+                  {modelAssets.length === 0 && (
+                    <p className="rounded-md border border-dashed border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+                      Import a 3D model into this project before adding custom features.
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedFeatureAssetId}
+                      aria-label="Model to place as a feature"
+                      onChange={(event) => setSelectedFeatureAssetId(event.target.value)}
+                      className="h-8 min-w-0 flex-1 rounded border border-border/60 bg-background px-2 text-[11px]"
+                    >
+                      <option value="">Choose a project model</option>
+                      {modelAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+                    </select>
+                    <Button type="button" size="sm" variant={placingFeature ? 'secondary' : 'outline'} disabled={!selectedFeatureAssetId} onClick={() => setPlacingFeature((value) => !value)}>
+                      {placingFeature ? 'Stop placing' : 'Add feature'}
+                    </Button>
+                  </div>
+                  {placedFeatures.length > 0 && (
+                    <ul className="max-h-24 space-y-1 overflow-y-auto rounded-md border border-border/60 p-2" aria-label="Placed features">
+                      {placedFeatures.map((feature, index) => (
+                        <li key={feature.id} className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="min-w-0 truncate">{index + 1}. {feature.name}</span>
+                          <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${feature.name}`} onClick={() => setPlacedFeatures((current) => current.filter((item) => item.id !== feature.id))}><Trash2Icon className="size-3.5" /></Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {previewLoading && (
+                <div className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground" role="status">
+                  <Loader2Icon className="size-4 animate-spin text-primary" />
+                  Preparing world draft…
+                </div>
+              )}
+            </div>
           </section>
         </div>
 
@@ -1288,35 +1239,67 @@ export function MotionWorldbuilderDialog({
             role={validationMessage ? 'alert' : 'status'}
             aria-live="polite"
           >
-            {validationMessage ?? 'Area and settings are ready to generate.'}
+            {validationMessage ?? (step === 'features'
+              ? 'Review the draft here. The scene changes only when you import.'
+              : 'Your scene stays untouched until the final import.')}
           </p>
           <div className="flex shrink-0 gap-2">
+            {step !== 'area' && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={building || previewLoading}
+                onClick={() => setStep(step === 'features' ? 'models' : 'area')}
+              >
+                <ChevronLeftIcon className="size-3.5" />
+                Back
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
-              disabled={building}
+              disabled={building || previewLoading}
               onClick={() => onOpenChange(false)}
             >
               Cancel
             </Button>
-            <Button
-              type="button"
-              disabled={building || Boolean(validationMessage)}
-              onClick={() => void handleBuild()}
-            >
-              {building ? (
-                <>
-                  <Loader2Icon className="size-3.5 animate-spin" />
-                  {mode === 'create'
-                    ? 'Creating project…'
-                    : 'Generating world…'}
-                </>
-              ) : mode === 'create' ? (
-                'Create World Project'
-              ) : (
-                'Generate World'
-              )}
-            </Button>
+            {step === 'features' ? (
+              <Button
+                type="button"
+                disabled={building || previewLoading || !previewData || Boolean(validationMessage)}
+                onClick={() => void handleBuild()}
+              >
+                {building ? (
+                  <><Loader2Icon className="size-3.5 animate-spin" /> Importing…</>
+                ) : mode === 'create' ? 'Create World Project' : 'Import to Scene'}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                disabled={building || previewLoading || Boolean(validationMessage)}
+                onClick={() => {
+                  void (async () => {
+                    const generated = await generatePreview();
+                    if (generated) {
+                      if (step === 'area') {
+                        setPlacedFeatures([]);
+                        setStep('models');
+                      } else {
+                        setStep('features');
+                      }
+                    }
+                  })();
+                }}
+              >
+                {previewLoading ? (
+                  <><Loader2Icon className="size-3.5 animate-spin" /> Generating…</>
+                ) : step === 'area' ? (
+                  <>Generate Foundation <ChevronRightIcon className="size-3.5" /></>
+                ) : (
+                  <>Update Preview & Continue <ChevronRightIcon className="size-3.5" /></>
+                )}
+              </Button>
+            )}
           </div>
         </DialogFooter>
       </DialogContent>

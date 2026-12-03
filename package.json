@@ -51,6 +51,7 @@
     "test": "jest",
     "test:export": "electron scripts/export-smoke.cjs",
     "test:smoke": "node .erb/scripts/smoke-test.cjs",
+    "worldbuilder:endpoints": "node scripts/test-worldbuilder-endpoints.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "models:catalog": "bun run scripts/build-model-catalog.ts",
     "tts:voices:deepgram": "node scripts/refresh-deepgram-voices.mjs",

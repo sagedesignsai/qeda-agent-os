@@ -152,6 +152,61 @@ describe('Worldbuilder UI & Play Mode', () => {
     expect(screen.getByText('Settings have changed')).toBeInTheDocument();
   });
 
+  it('does not retry a failed preview on tab changes but allows a manual retry', async () => {
+    const invoke = jest.mocked(window.electron.ipc.invoke);
+    let previewCalls = 0;
+    invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'motion:worldbuilder-preview') {
+        previewCalls += 1;
+        if (previewCalls === 1) throw new Error('Overpass is unavailable.');
+        return {
+          bounds: { width: 420, depth: 330 },
+          datumMeters: 12,
+          stats: {
+            roadCount: 3,
+            buildingFootprints: 14,
+            residentialCount: 12,
+            foliageCount: 8,
+          },
+        };
+      }
+      return null;
+    });
+
+    render(
+      <MotionWorldbuilderDialog
+        open
+        onOpenChange={() => {}}
+        mode="editor"
+        projectId="prj_1"
+        projectAssets={[]}
+      />,
+    );
+
+    const selectTab = (name: 'Configure' | 'Preview') =>
+      fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+
+    selectTab('Preview');
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'motion:worldbuilder-preview',
+        expect.anything(),
+      ),
+    );
+    expect(
+      await screen.findByText('Overpass is unavailable.'),
+    ).toBeInTheDocument();
+    expect(previewCalls).toBe(1);
+
+    selectTab('Configure');
+    selectTab('Preview');
+    expect(previewCalls).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+    expect(await screen.findByText(/Area footprint/i)).toBeInTheDocument();
+    expect(previewCalls).toBe(2);
+  });
+
   it('switches MotionViewport into Interactive Play mode and displays hotspot/lighting controls', () => {
     const doc = createStarterMotionDocument('2026-01-01T00:00:00.000Z');
     motionStore.loadDocument(doc);

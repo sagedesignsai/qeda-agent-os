@@ -38,7 +38,10 @@ export type WorldFetch = (
   arrayBuffer(): Promise<ArrayBuffer>;
 }>;
 
-const DEFAULT_OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+const DEFAULT_OVERPASS_URL = 'https://overpass.kumi.systems/api/interpreter';
+const FALLBACK_OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+const AFRICA_OVERPASS_URL = 'https://ovp.dresel.systems/api-af/interpreter';
+const OVERPASS_REQUEST_TIMEOUT_MS = 23_000; // Align with 25s advertised timeout for safety margin
 const TERRARIUM_TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const MAPBOX_TERRAIN_TILE_URL = 'https://api.mapbox.com/v4/mapbox.terrain-rgb/{z}/{x}/{y}.pngraw?access_token={token}';
 
@@ -331,7 +334,8 @@ export function parseGeoJsonDataset(geojson: {
         });
       }
     } else if (geom.type === 'Polygon') {
-      const outer = (geom.coordinates as Array<Array<[number, number]>>)[0] ?? [];
+      const rings = geom.coordinates as Array<Array<[number, number]>>;
+      const outer = rings[0] ?? [];
       if (outer.length < 3) return;
       const pts = outer.map(([lon, lat]) => ({ lat, lon }));
       if (props.building) {
@@ -349,6 +353,35 @@ export function parseGeoJsonDataset(geojson: {
           landuse.push({ id: `land_${id}`, name: props.name || undefined, kind: landKind, polygon: pts });
         }
       }
+    } else if (geom.type === 'MultiPolygon') {
+      // Handle MultiPolygon (e.g., buildings with holes, track rings)
+      const polys = geom.coordinates as Array<Array<Array<[number, number]>>>;
+      for (let idx = 0; idx < polys.length; idx++) {
+        const rings = polys[idx];
+        const outer = rings[0] ?? [];
+        if (outer.length < 3) continue;
+        const pts = outer.map(([lon, lat]) => ({ lat, lon }));
+        if (props.building) {
+          buildings.push({
+            id: `bld_${id}_${idx}`,
+            name: idx === 0 ? props.name : undefined,
+            kind: mapBuildingKind(props),
+            polygon: pts,
+            levels: parseNumericTag(props['building:levels']),
+            heightMeters: parseNumericTag(props.height),
+          });
+        } else {
+          const landKind = mapLanduseKind(props);
+          if (landKind) {
+            landuse.push({
+              id: `land_${id}_${idx}`,
+              name: idx === 0 ? props.name : undefined,
+              kind: landKind,
+              polygon: pts,
+            });
+          }
+        }
+      }
     }
   });
 
@@ -361,6 +394,13 @@ export async function fetchOverpassDataset(
 ): Promise<WorldOsmDataset> {
   const fetchFn = options.fetchImpl ?? (fetch as unknown as WorldFetch);
   const timeout = options.timeoutSeconds ?? 25;
+  const endpoints = options.endpoint
+    ? [options.endpoint]
+    : [
+        ...(isWithinAfrica(bbox) ? [AFRICA_OVERPASS_URL] : []),
+        DEFAULT_OVERPASS_URL,
+        FALLBACK_OVERPASS_URL,
+      ];
   const box = `${bbox.south},${bbox.west},${bbox.north},${bbox.east}`;
   const query = `[out:json][timeout:${timeout}];(
     way["highway"](${box});
@@ -373,16 +413,59 @@ export async function fetchOverpassDataset(
     node["name"]["leisure"](${box});
   );out geom;`;
 
-  const response = await fetchFn(options.endpoint ?? DEFAULT_OVERPASS_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-    body: `data=${encodeURIComponent(query)}`,
-  });
-  if (!response.ok) {
-    throw new Error(`Overpass API request failed with HTTP ${response.status}.`);
+  const failures: string[] = [];
+  for (const endpoint of endpoints) {
+    const host = endpoint.replace(/^https?:\/\//, '').split('/')[0];
+    let response: Awaited<ReturnType<WorldFetch>>;
+    try {
+      response = await fetchFn(endpoint, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'QedaMotionWorldbuilder/1.0',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(OVERPASS_REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      failures.push(`${host}: network request failed or timed out`);
+      continue;
+    }
+
+    if (!response.ok) {
+      failures.push(`${host}: HTTP ${response.status}`);
+      const retryable =
+        response.status === 406 ||
+        response.status === 408 ||
+        response.status === 425 ||
+        response.status === 429 ||
+        response.status >= 500;
+      if (!retryable) {
+        throw new Error(`Overpass rejected the map query (${host}: HTTP ${response.status}).`);
+      }
+      continue;
+    }
+
+    try {
+      const json = (await response.json()) as OverpassJson;
+      return parseOverpassDataset(json);
+    } catch (error) {
+      failures.push(
+        `${host}: invalid response (${error instanceof Error ? error.message : 'unknown error'})`,
+      );
+    }
   }
-  const json = (await response.json()) as OverpassJson;
-  return parseOverpassDataset(json);
+
+  throw new Error(
+    `OpenStreetMap data is unavailable from the Overpass services (${failures.join('; ')}). Check your connection or choose a local GeoJSON/OSM file.`,
+  );
+}
+
+function isWithinAfrica(bbox: GeoBBox): boolean {
+  const latitude = (bbox.south + bbox.north) / 2;
+  const longitude = (bbox.west + bbox.east) / 2;
+  return latitude >= -35 && latitude <= 38 && longitude >= -18 && longitude <= 52;
 }
 
 // ── Slippy Tile Elevation (Terrarium / Mapbox Terrain-RGB) ──────────────────
@@ -422,7 +505,10 @@ export async function fetchDemGrid(
   const cols = options.sampleCols ?? 65;
   const rows = options.sampleRows ?? 65;
   const fetchFn = options.fetchImpl ?? (fetch as unknown as WorldFetch);
-  const useMapbox = options.provider === 'mapbox' && Boolean(options.mapboxToken);
+  const useMapbox = options.provider === 'mapbox';
+  if (useMapbox && !options.mapboxToken?.trim()) {
+    throw new Error('Mapbox Terrain-RGB requires an access token. Add a Mapbox token or choose Terrarium.');
+  }
 
   const txMin = Math.floor(lonToTileX(bbox.west, zoom));
   const txMax = Math.floor(lonToTileX(bbox.east, zoom));
@@ -443,8 +529,25 @@ export async function fetchDemGrid(
             .replace('{x}', String(tx))
             .replace('{y}', String(ty));
 
-      const res = await fetchFn(url);
+      const res = await fetchFn(url, { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
+        if (useMapbox) {
+          let responseDetail = '';
+          try {
+            const payload = (await res.json()) as { message?: unknown };
+            if (typeof payload.message === 'string') responseDetail = ` ${payload.message}`;
+          } catch {
+            // Keep the status-based guidance below when the service returns non-JSON.
+          }
+          const detail = res.status === 401
+            ? 'Mapbox rejected the token. Check that it is valid and can access raster tiles.'
+            : res.status === 403
+              ? 'Mapbox denied access. Check account access and token URL restrictions.'
+              : res.status === 429
+                ? 'Mapbox rate limit reached. Wait a moment and retry.'
+                : `Mapbox returned HTTP ${res.status}.`;
+          throw new Error(`Mapbox Terrain-RGB request failed: ${detail}${responseDetail}`);
+        }
         throw new Error(`DEM tile fetch failed (${res.status}) for ${zoom}/${tx}/${ty}.`);
       }
       const bytes = new Uint8Array(await res.arrayBuffer());
@@ -477,6 +580,50 @@ export async function fetchDemGrid(
   }
 
   return { bbox, cols, rows, elevations };
+}
+
+export async function fetchWorldDemGrid(
+  bbox: GeoBBox,
+  options: {
+    provider?: WorldDataProvider;
+    mapboxToken?: string;
+    fetchImpl?: WorldFetch;
+  } = {},
+): Promise<{ dem: WorldDemGrid | null; warning?: string }> {
+  if (options.provider === 'mapbox' && !options.mapboxToken?.trim()) {
+    throw new Error('Mapbox Terrain-RGB requires an access token. Add a Mapbox token or choose Terrarium.');
+  }
+
+  try {
+    return {
+      dem: await fetchDemGrid(bbox, options),
+    };
+  } catch (mapboxError) {
+    if (options.provider !== 'mapbox') {
+      return {
+        dem: null,
+        warning: 'Elevation data could not be reached. Terrain will use a flat surface.',
+      };
+    }
+
+    try {
+      const dem = await fetchDemGrid(bbox, {
+        provider: 'osm-terrarium',
+        fetchImpl: options.fetchImpl,
+      });
+      const detail = mapboxError instanceof Error ? mapboxError.message : 'Mapbox request failed.';
+      return {
+        dem,
+        warning: `${detail} Using free Terrarium elevation for this build.`,
+      };
+    } catch {
+      const detail = mapboxError instanceof Error ? mapboxError.message : 'Mapbox request failed.';
+      return {
+        dem: null,
+        warning: `${detail} Terrarium is also unavailable, so terrain will be flat.`,
+      };
+    }
+  }
 }
 
 export async function loadLocalGeoDataset(

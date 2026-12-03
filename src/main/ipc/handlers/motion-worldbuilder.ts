@@ -16,20 +16,74 @@ import {
   compileWorldScene,
   type WorldBuildOptions,
 } from '../../../lib/motion/worldbuilder/index.js';
+import { createLocalProjection } from '../../../lib/motion/worldbuilder/projection.js';
 import type { GeoBBox } from '../../../lib/motion/worldbuilder/types.js';
 import { getMotionAssetStore, getMotionProjectStore } from '../../motion/service.js';
 import {
+  resolveWorldbuilderDataset,
   WorldbuilderService,
   type WorldbuilderBuildInput,
 } from '../../motion/worldbuilder/service.js';
 import {
-  fetchDemGrid,
-  fetchOverpassDataset,
+  fetchWorldDemGrid,
   loadLocalGeoDataset,
 } from '../../motion/worldbuilder/sources.js';
 
 const TILE_CACHE_LIMIT = 400;
 const tileCache = new Map<string, string>();
+const WORLD_DRAFT_CACHE_LIMIT = 4;
+const WORLD_DRAFT_TTL_MS = 15 * 60 * 1000;
+const worldDrafts = new Map<string, {
+  dataset: import('../../../lib/motion/worldbuilder/types.js').WorldOsmDataset;
+  dem: import('../../../lib/motion/worldbuilder/types.js').WorldDemGrid | null;
+  dataSource: 'overpass' | 'demo' | 'local-file';
+  fallbackMessage?: string;
+  createdAt: number;
+}>();
+
+function takeDraftInput<T extends { draftId?: string }>(input: T) {
+  const { draftId, ...options } = input;
+  if (!draftId) return options;
+  const draft = worldDrafts.get(draftId);
+  if (!draft || Date.now() - draft.createdAt > WORLD_DRAFT_TTL_MS) {
+    worldDrafts.delete(draftId);
+    throw new Error('This world draft has expired. Generate the foundation again to continue.');
+  }
+  worldDrafts.delete(draftId);
+  return {
+    ...options,
+    preloadedDataset: draft.dataset,
+    preloadedDem: draft.dem,
+    preloadedDataSource: draft.dataSource,
+    preloadedFallbackMessage: draft.fallbackMessage,
+  };
+}
+
+/**
+ * Simple LRU eviction: when cache exceeds limit, remove oldest entry.
+ * Keys are accessed in insertion order, so .keys().next() gives the oldest.
+ */
+function evictOldestTile() {
+  const oldest = tileCache.keys().next().value;
+  if (oldest !== undefined) {
+    tileCache.delete(oldest);
+  }
+}
+
+/**
+ * Resolve pools for preview: return user-selected pools without generating starter kits.
+ * Empty pools mean that category won't be instanced—the compiler will fall back to procedural.
+ */
+function getPreviewPools(requested: Partial<import('../../../lib/motion/worldbuilder/types').WorldPropertyPools>): import('../../../lib/motion/worldbuilder/types').WorldPropertyPools {
+  return {
+    residential: requested.residential ?? [],
+    apartments: requested.apartments ?? [],
+    commercial: requested.commercial ?? [],
+    foliage: requested.foliage ?? [],
+    vehicles: requested.vehicles ?? [],
+    pedestrians: requested.pedestrians ?? [],
+  };
+}
 
 export function registerMotionWorldbuilderHandlers({
   mainWindow,
@@ -43,7 +97,7 @@ export function registerMotionWorldbuilderHandlers({
   ipcMain.handle(
     'motion:worldbuilder-build',
     async (_event, req: WorldbuilderBuildInput) => {
-      return service.buildWorld(req);
+      return service.buildWorld(takeDraftInput(req));
     },
   );
 
@@ -59,7 +113,7 @@ export function registerMotionWorldbuilderHandlers({
       const opened = await store.openProject(created.id);
 
       const built = await service.buildWorld(
-        { ...req, projectId: created.id },
+        { ...takeDraftInput(req), projectId: created.id },
         opened.document,
       );
       const nextDoc = applyMotionOps(opened.document, built.ops, {
@@ -69,7 +123,13 @@ export function registerMotionWorldbuilderHandlers({
       if (!mainWindow.isDestroyed()) {
         mainWindow.webContents.send('motion:changed');
       }
-      return { projectId: created.id, path: created.path, stats: built.stats };
+      return {
+        projectId: created.id,
+        path: created.path,
+        stats: built.stats,
+        dataSource: built.dataSource,
+        fallbackMessage: built.fallbackMessage,
+      };
     },
   );
 
@@ -111,8 +171,7 @@ export function registerMotionWorldbuilderHandlers({
         const buf = Buffer.from(await res.arrayBuffer());
         const dataUrl = `data:image/png;base64,${buf.toString('base64')}`;
         if (tileCache.size >= TILE_CACHE_LIMIT) {
-          const oldest = tileCache.keys().next().value;
-          if (oldest !== undefined) tileCache.delete(oldest);
+          evictOldestTile();
         }
         tileCache.set(key, dataUrl);
         return dataUrl;
@@ -169,37 +228,99 @@ export function registerMotionWorldbuilderHandlers({
         // Fetch OSM + DEM data without storing to any project
         let dataset;
         let dem = null;
+        let dataSource: 'overpass' | 'demo' | 'local-file';
+        let fallbackMessage: string | undefined;
+        const cachedDraft = req.draftId ? worldDrafts.get(req.draftId) : undefined;
 
-        if (req.provider === 'local-file') {
+        if (req.draftId && (!cachedDraft || Date.now() - cachedDraft.createdAt > WORLD_DRAFT_TTL_MS)) {
+          worldDrafts.delete(req.draftId);
+          throw new Error('This world draft has expired. Generate the foundation again to continue.');
+        }
+
+        if (cachedDraft) {
+          dataset = cachedDraft.dataset;
+          dem = cachedDraft.dem;
+          dataSource = cachedDraft.dataSource;
+          fallbackMessage = cachedDraft.fallbackMessage;
+        } else if (req.provider === 'local-file') {
           if (!req.localGeoJsonPath) {
             throw new Error('Choose a GeoJSON or OSM file for local-file Worldbuilder mode.');
           }
           const loaded = await loadLocalGeoDataset(req.localGeoJsonPath, req.localDemJsonPath);
           dataset = loaded.dataset;
           dem = loaded.dem;
+          dataSource = 'local-file';
         } else {
-          dataset = await fetchOverpassDataset(req.bbox);
-          try {
-            dem = await fetchDemGrid(req.bbox, {
-              provider: req.provider,
-              mapboxToken: req.mapboxToken,
-            });
-          } catch {
-            // Fall back gracefully to flat datum if elevation tiles unreachable
-            dem = null;
+          const resolved = await resolveWorldbuilderDataset(req.bbox);
+          dataset = resolved.dataset;
+          dataSource = resolved.dataSource;
+          fallbackMessage = resolved.fallbackMessage;
+          const elevation = await fetchWorldDemGrid(req.bbox, {
+            provider: req.provider,
+            mapboxToken: req.mapboxToken,
+          });
+          dem = elevation.dem;
+          fallbackMessage = [fallbackMessage, elevation.warning].filter(Boolean).join(' ') || undefined;
+        }
+
+        // Keep the exact source data for the final import so the review and
+        // imported foundation remain consistent even if live OSM changes.
+        const draftId = req.draftId ?? `world-draft-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        if (!cachedDraft) {
+          worldDrafts.set(draftId, {
+            dataset,
+            dem,
+            dataSource,
+            fallbackMessage,
+            createdAt: Date.now(),
+          });
+          while (worldDrafts.size > WORLD_DRAFT_CACHE_LIMIT) {
+            const oldestDraftId = worldDrafts.keys().next().value;
+            if (oldestDraftId === undefined) break;
+            worldDrafts.delete(oldestDraftId);
           }
         }
 
         // Compile world without storing assets
         const compiled = await compileWorldScene(dataset, dem, {
           ...req,
-          pools: req.pools || {},
+          pools: getPreviewPools(req.pools),
         });
 
+        const projection = createLocalProjection(req.bbox);
+        const props = [
+          ...compiled.residentialInstances.map((item) => ({ x: item.x, z: item.z, category: 'house' as const })),
+          ...compiled.apartmentInstances.map((item) => ({ x: item.x, z: item.z, category: 'apartment' as const })),
+          ...compiled.commercialInstances.map((item) => ({ x: item.x, z: item.z, category: 'commercial' as const })),
+          ...compiled.foliageInstances.map((item) => ({ x: item.x, z: item.z, category: 'foliage' as const })),
+          ...(req.pools?.vehicles?.length
+            ? compiled.roadSplines.flatMap((spline) =>
+                Array.from({ length: Math.min(spline.count, 12) }, (_, index) => {
+                  const pointIndex = Math.floor((index / Math.max(1, spline.count)) * spline.points.length);
+                  const point = spline.points[pointIndex];
+                  return point ? { x: point[0], z: point[2], category: 'vehicle' as const } : null;
+                }).filter((item): item is { x: number; z: number; category: 'vehicle' } => item !== null),
+              )
+            : []),
+        ].slice(0, 2500);
         return {
+          draftId,
           bounds: compiled.bounds,
           stats: compiled.stats,
           datumMeters: compiled.datumMeters,
+          preview: {
+            roads: dataset.roads.slice(0, 500).map((road) =>
+              road.points.map((point) => projection.project(point)),
+            ),
+            footprints: dataset.buildings.slice(0, 1500).map((building) =>
+              building.polygon.map((point) => projection.project(point)),
+            ),
+            terrain: compiled.terrainGrid,
+            props,
+          },
+          offline: dataSource === 'demo',
+          dataSource,
+          message: fallbackMessage,
         };
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Preview generation failed');

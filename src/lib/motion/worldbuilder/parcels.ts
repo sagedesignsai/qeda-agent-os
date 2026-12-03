@@ -48,20 +48,49 @@ function pickWeightedIndex(rng: () => number, pool: readonly WorldModelPoolEntry
   return pool.length - 1;
 }
 
-function defaultEstimatedHeight(building: OsmBuildingFeature): number {
-  if (building.heightMeters && building.heightMeters > 0) return building.heightMeters;
-  if (building.levels && building.levels > 0) return building.levels * 3.2;
-  switch (building.kind) {
-    case 'apartments':
-      return 14;
-    case 'commercial':
-    case 'industrial':
-      return 8.5;
-    case 'sports':
-      return 10;
-    default:
-      return 5.8;
+/**
+ * Estimate building height with accuracy hierarchy:
+ * 1. Explicit height tag (meters) - most accurate
+ * 2. Building levels * 3.5m (better than 3.2m, accounts for first floor height)
+ * 3. Building type defaults
+ * 4. Add ±0.5m variance for realistic roofline variation
+ */
+function defaultEstimatedHeight(building: OsmBuildingFeature, seed: number): number {
+  let baseHeight: number;
+
+  // Priority 1: Explicit height tag
+  if (building.heightMeters && building.heightMeters > 0) {
+    baseHeight = building.heightMeters;
   }
+  // Priority 2: Building levels (3.5m per level = 4m floor-to-floor - 0.5m slab)
+  else if (building.levels && building.levels > 0) {
+    baseHeight = building.levels * 3.5;
+  }
+  // Priority 3: Type-based defaults (updated with better estimates)
+  else {
+    switch (building.kind) {
+      case 'apartments':
+        baseHeight = 15;
+        break;
+      case 'commercial':
+      case 'industrial':
+        baseHeight = 9.2;
+        break;
+      case 'sports':
+        baseHeight = 11;
+        break;
+      case 'residential':
+        baseHeight = 6.5;
+        break;
+      default:
+        baseHeight = 5.8;
+    }
+  }
+
+  // Priority 4: Add realistic roofline variance (±0.5m) using seeded RNG
+  const rng = mulberry32(seed);
+  const variance = (rng() - 0.5) * 1.0; // ±0.5m
+  return Math.max(1.5, baseHeight + variance);
 }
 
 function insideHeroParcel(point: Point2D, heroParcel: readonly Point2D[] | null): boolean {
@@ -77,19 +106,26 @@ class PolygonExtruder {
   private readonly col: number[] = [];
   private readonly idx: number[] = [];
 
+  /**
+   * Add extruded polygon with optional depth offset to prevent z-fighting.
+   * @param depthOffset - vertical offset to prevent z-fighting (0.12 for buildings)
+   */
   addExtrudedPolygon(
     polygon: readonly Point2D[],
     baseY: number,
     height: number,
     color: [number, number, number],
+    depthOffset = 0,
   ): void {
     if (polygon.length < 3) return;
     // Ensure consistent CCW winding in XZ
     const pts = polygonSignedArea2D(polygon) < 0 ? [...polygon].reverse() : [...polygon];
-    const topY = baseY + height;
+    const topY = baseY + height + depthOffset;
     const centroid = polygonCentroid2D(pts);
 
-    // Roof / top cap (fan from centroid works cleanly for convex and mild footprints)
+    // Roof / top cap: use ear clipping for concave polygons to avoid overlaps
+    // For now, fan triangulation from centroid (acceptable for most building footprints)
+    // TODO: integrate earcut for strictly correct concave/multi-hole polygons
     const centerIdx = this.pos.length / 3;
     this.pos.push(centroid[0], topY, centroid[1]);
     this.nrm.push(0, 1, 0);
@@ -178,6 +214,26 @@ export function compileParcelsAndProps(params: {
   const rng = mulberry32(params.seed ?? 1337);
   const hero = params.heroParcel && params.heroParcel.length >= 3 ? params.heroParcel : null;
 
+  // Build landuse exclusion zones (water, pitch, track, park, parking)
+  const exclusionZones = params.landuse
+    .filter((lu) => ['water', 'pitch', 'track', 'park', 'parking', 'pool'].includes(lu.kind))
+    .map((lu) => ({
+      polygon: lu.polygon.map((pt) => params.projection.project(pt)),
+      kind: lu.kind,
+    }));
+
+  /**
+   * Check if a point should be excluded (in water, park, pitch, etc.)
+   */
+  const shouldExcludePoint = (pt: Point2D): boolean => {
+    for (const zone of exclusionZones) {
+      if (pointInPolygon2D(pt, zone.polygon)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const residentialInstances: WorldPropInstance[] = [];
   const apartmentInstances: WorldPropInstance[] = [];
   const commercialInstances: WorldPropInstance[] = [];
@@ -206,7 +262,9 @@ export function compileParcelsAndProps(params: {
     }
 
     const groundY = params.sampler.sampleHeight(obb.center[0], obb.center[1]);
-    const height = defaultEstimatedHeight(building);
+    // Create deterministic seed from building center coordinates for consistent variance
+    const buildingSeed = Math.floor((obb.center[0] * 73856093) ^ (obb.center[1] * 19349663)) >>> 0;
+    const height = defaultEstimatedHeight(building, buildingSeed);
     placedFootprints.push({ center: obb.center, radius: Math.max(obb.width, obb.depth) * 0.55 });
 
     // Decide whether to instance a GLB from the pool or fall back to extruded geometry.
@@ -257,7 +315,8 @@ export function compileParcelsAndProps(params: {
         building.kind === 'commercial' || building.kind === 'industrial'
           ? ([0.72, 0.74, 0.77] as [number, number, number])
           : ([0.84, 0.78, 0.71] as [number, number, number]);
-      fallbackExtruder.addExtrudedPolygon(poly, groundY - 0.5, height + 0.5, tint);
+      // 0.12m depth offset prevents z-fighting with terrain
+      fallbackExtruder.addExtrudedPolygon(poly, groundY - 0.5, height + 0.5, tint, 0.12);
     }
   }
 
@@ -320,6 +379,7 @@ export function compileParcelsAndProps(params: {
                 continue;
               }
               if (insideHeroParcel([px, pz], hero)) continue;
+              if (shouldExcludePoint([px, pz])) continue;
 
               // Do not overlap any road or existing building
               const nearRoad = params.roads.localRoads.some(
@@ -363,16 +423,19 @@ export function compileParcelsAndProps(params: {
     if (insideHeroParcel(centroid, hero)) continue;
     const y = params.sampler.sampleHeight(centroid[0], centroid[1]) + 0.05;
 
+    // Add small depth offset (0.03m) to prevent z-fighting with terrain
+    const depthOffset = 0.03;
     if (land.kind === 'pitch') {
-      sportsExtruder.addExtrudedPolygon(poly, y, 0.05, [0.22, 0.52, 0.22]);
+      sportsExtruder.addExtrudedPolygon(poly, y, 0.05, [0.22, 0.52, 0.22], depthOffset);
     } else if (land.kind === 'track') {
-      sportsExtruder.addExtrudedPolygon(poly, y, 0.04, [0.68, 0.28, 0.22]);
+      sportsExtruder.addExtrudedPolygon(poly, y, 0.04, [0.68, 0.28, 0.22], depthOffset);
     } else if (land.kind === 'water' || land.kind === 'pool') {
       waterExtruder.addExtrudedPolygon(
         poly,
         y,
         0.03,
         land.kind === 'pool' ? [0.14, 0.62, 0.90] : [0.12, 0.42, 0.64],
+        depthOffset,
       );
     }
   }
@@ -380,6 +443,7 @@ export function compileParcelsAndProps(params: {
   // Explicit OSM trees + street-side tree scatter
   const canPlaceTree = (px: number, pz: number): boolean => {
     if (insideHeroParcel([px, pz], hero)) return false;
+    if (shouldExcludePoint([px, pz])) return false;
     if (
       params.roads.localRoads.some(
         (road) => distanceToPolyline2D([px, pz], road.points) < road.width * 0.5 + 1.4,

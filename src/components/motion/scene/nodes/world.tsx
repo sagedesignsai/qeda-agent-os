@@ -296,23 +296,38 @@ export function WorldTrafficSplineRenderer({ node, document, clock }: MotionThre
 
   const [parts, setParts] = useState<ExtractedPart[]>([]);
   const meshRefs = useRef<Array<InstancedMesh | null>>([]);
+  const partsPerAsset = useRef<Map<string, ExtractedPart[]>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
-    const firstId = poolAssetIds[0];
-    if (!firstId) {
+    
+    // Load all pool assets, not just the first one
+    const loadAllAssets = async () => {
+      const allParts: ExtractedPart[] = [];
+      partsPerAsset.current.clear();
+      
+      for (const assetId of poolAssetIds) {
+        try {
+          const asset = document.assets.find((a) => a.id === assetId);
+          if (!asset || asset.hash === 'builtin') continue;
+          const gltf = await loadWorldGlb(motionAssetUrl(document.meta.id, asset.id));
+          const extracted = extractParts(gltf.scene);
+          partsPerAsset.current.set(assetId, extracted);
+          allParts.push(...extracted);
+        } catch {
+          // Skip assets that fail to load
+        }
+      }
+      
+      if (!cancelled) setParts(allParts);
+    };
+
+    if (poolAssetIds.length === 0) {
       setParts([]);
       return;
     }
-    const asset = document.assets.find((a) => a.id === firstId);
-    if (!asset || asset.hash === 'builtin') return;
-    loadWorldGlb(motionAssetUrl(document.meta.id, asset.id))
-      .then((gltf) => {
-        if (!cancelled) setParts(extractParts(gltf.scene));
-      })
-      .catch(() => {
-        if (!cancelled) setParts([]);
-      });
+
+    void loadAllAssets();
     return () => {
       cancelled = true;
     };
@@ -347,14 +362,23 @@ export function WorldTrafficSplineRenderer({ node, document, clock }: MotionThre
     const instMat = new Matrix4();
     const finalMat = new Matrix4();
 
+    // Distribute agents across loaded variants
+    let globalAgentIdx = 0;
     parts.forEach((part, pIdx) => {
       const inst = meshRefs.current[pIdx];
       if (!inst) return;
-      let agentIdx = 0;
+      let instanceCount = 0;
 
       for (const spline of compiledSplines) {
         const count = Math.max(1, spline.count);
         for (let i = 0; i < count; i += 1) {
+          // Cycle through variants so agents on same spline use different models
+          const variantIdx = globalAgentIdx % Math.max(1, poolAssetIds.length);
+          if (variantIdx !== pIdx % Math.max(1, poolAssetIds.length)) {
+            globalAgentIdx += 1;
+            continue; // This part is for a different variant
+          }
+
           const phase = i / count;
           const u = ((phase + (t * spline.speed) / spline.length) % 1 + 1) % 1;
           spline.curve.getPointAt(u, pos);
@@ -365,8 +389,9 @@ export function WorldTrafficSplineRenderer({ node, document, clock }: MotionThre
           quat.setFromEuler(euler);
           instMat.compose(pos, quat, scale);
           finalMat.multiplyMatrices(instMat, part.localMatrix);
-          inst.setMatrixAt(agentIdx, finalMat);
-          agentIdx += 1;
+          inst.setMatrixAt(instanceCount, finalMat);
+          instanceCount += 1;
+          globalAgentIdx += 1;
         }
       }
       inst.instanceMatrix.needsUpdate = true;

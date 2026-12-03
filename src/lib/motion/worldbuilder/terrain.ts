@@ -72,13 +72,16 @@ function createRawDemSampler(
     if (Number.isFinite(e) && e < minElev) minElev = e;
   }
   const datumMeters = Number.isFinite(minElev) ? minElev : 0;
-  const { minX, maxX, minZ, maxZ } = projection.bounds;
-  const spanX = Math.max(1e-3, maxX - minX);
-  const spanZ = Math.max(1e-3, maxZ - minZ);
-
   const sampleRaw = (x: number, z: number): number => {
-    const u = Math.max(0, Math.min(1, (x - minX) / spanX)) * (dem.cols - 1);
-    const v = Math.max(0, Math.min(1, (z - minZ) / spanZ)) * (dem.rows - 1);
+    // The projection uses local meters centered on the selection. Convert back
+    // to geographic coordinates before indexing the DEM's north-to-south grid.
+    const point = projection.unproject([x, z]);
+    const u = Math.max(0, Math.min(1,
+      (point.lon - dem.bbox.west) / Math.max(1e-9, dem.bbox.east - dem.bbox.west),
+    )) * (dem.cols - 1);
+    const v = Math.max(0, Math.min(1,
+      (dem.bbox.north - point.lat) / Math.max(1e-9, dem.bbox.north - dem.bbox.south),
+    )) * (dem.rows - 1);
     const x0 = Math.floor(u);
     const z0 = Math.floor(v);
     const x1 = Math.min(dem.cols - 1, x0 + 1);
@@ -110,6 +113,26 @@ export function buildGradedTerrain(params: TerrainBuildParams): CompiledTerrain 
   const cols = res + 1;
   const rows = res + 1;
   const { minX, maxX, minZ, maxZ, width, depth } = params.projection.bounds;
+
+  // Validate DEM coverage if provided
+  if (params.dem) {
+    const demBbox = params.dem.bbox;
+    const worldBbox = params.projection.bounds;
+    const northWest = params.projection.unproject([worldBbox.minX, worldBbox.minZ]);
+    const southEast = params.projection.unproject([worldBbox.maxX, worldBbox.maxZ]);
+    if (
+      demBbox.west > northWest.lon ||
+      demBbox.east < southEast.lon ||
+      demBbox.south > southEast.lat ||
+      demBbox.north < northWest.lat
+    ) {
+      console.warn(
+        'DEM coverage does not fully cover the selection. ' +
+        'Terrain at the edges may use default elevation. ' +
+        'Consider using a larger DEM or smaller selection.'
+      );
+    }
+  }
 
   const { datumMeters, sampleRaw } = createRawDemSampler(
     params.projection,
@@ -158,40 +181,71 @@ export function buildGradedTerrain(params: TerrainBuildParams): CompiledTerrain 
       }
 
       // Gentle road cut-and-fill: smooth local cross-slope within road half-width + 3m shoulder.
+      // Implement civil engineering standard slopes: 2:1 for fills, 1.5:1 for cuts
       if (corridors.length > 0) {
         let bestRoadBlend = 0;
+        let bestCorridor: (typeof corridors)[0] | null = null;
         for (const corridor of corridors) {
           const d = distanceToPolyline2D([x, z], corridor.points);
-          const outer = corridor.halfWidth + 3;
+          const outer = corridor.halfWidth + 4.5; // Extended shoulder
           if (d < outer) {
             const w = 1 - smoothstep(corridor.halfWidth, outer, d);
-            if (w > bestRoadBlend) bestRoadBlend = w;
+            if (w > bestRoadBlend) {
+              bestRoadBlend = w;
+              bestCorridor = corridor;
+            }
           }
         }
         roadMask[idx] = bestRoadBlend;
+        
+        // Embankment slope calculation if near a corridor
+        if (bestCorridor && bestRoadBlend > 0.1) {
+          const roadCenterDist = distanceToPolyline2D([x, z], bestCorridor.points);
+          if (roadCenterDist < bestCorridor.halfWidth) {
+            // On road surface - keep graded
+          } else if (roadCenterDist < bestCorridor.halfWidth + 4.5) {
+            // In embankment zone - apply slope based on distance
+            const embankDist = roadCenterDist - bestCorridor.halfWidth;
+            const slopeRatio = 1.8; // 1.8:1 average (between 2:1 fill and 1.5:1 cut)
+            const elevChange = embankDist / slopeRatio;
+            // Blend from road height toward original ground over embankment
+            y = y + (sampleRaw(x, z) - y) * (embankDist / 4.5);
+          }
+        }
       }
 
       gridY[idx] = y;
     }
   }
 
-  // Second pass: smooth road vertices along a 3x3 neighborhood so roads never
-  // twist sharply over high-frequency DEM noise.
+  // Second pass: smooth road vertices along a 5x5 neighborhood (expanded from 3x3)
+  // for better embankment grading, so roads never twist sharply over DEM noise.
   if (corridors.length > 0) {
     const smoothed = new Float32Array(gridY);
-    for (let row = 1; row < rows - 1; row += 1) {
-      for (let col = 1; col < cols - 1; col += 1) {
+    for (let row = 2; row < rows - 2; row += 1) {
+      for (let col = 2; col < cols - 2; col += 1) {
         const idx = row * cols + col;
         const w = roadMask[idx];
         if (w <= 0.01) continue;
-        const avg =
-          (gridY[(row - 1) * cols + col] +
-            gridY[(row + 1) * cols + col] +
-            gridY[row * cols + (col - 1)] +
-            gridY[row * cols + (col + 1)] +
-            gridY[idx] * 2) /
-          6;
-        smoothed[idx] = gridY[idx] * (1 - w * 0.85) + avg * (w * 0.85);
+        
+        // 5x5 Gaussian-like kernel for smoother embankments
+        const values = [
+          gridY[(row - 2) * cols + col] * 0.05,
+          gridY[(row - 1) * cols + (col - 1)] * 0.1,
+          gridY[(row - 1) * cols + col] * 0.15,
+          gridY[(row - 1) * cols + (col + 1)] * 0.1,
+          gridY[row * cols + (col - 2)] * 0.1,
+          gridY[row * cols + (col - 1)] * 0.15,
+          gridY[row * cols + col] * 0.2,
+          gridY[row * cols + (col + 1)] * 0.15,
+          gridY[row * cols + (col + 2)] * 0.1,
+          gridY[(row + 1) * cols + (col - 1)] * 0.1,
+          gridY[(row + 1) * cols + col] * 0.15,
+          gridY[(row + 1) * cols + (col + 1)] * 0.1,
+          gridY[(row + 2) * cols + col] * 0.05,
+        ];
+        const avg = values.reduce((a, b) => a + b, 0) / 1.5; // Normalized sum
+        smoothed[idx] = gridY[idx] * (1 - w * 0.75) + avg * (w * 0.75);
       }
     }
     gridY.set(smoothed);

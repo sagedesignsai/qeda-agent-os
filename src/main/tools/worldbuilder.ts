@@ -99,6 +99,8 @@ export function createWorldbuilderTools(context: MotionToolContext) {
           success: !failure,
           ...(failure ? { error: failure.message } : {}),
           worldGroupId: built.worldGroupId,
+          dataSource: built.dataSource,
+          ...(built.fallbackMessage ? { fallbackMessage: built.fallbackMessage } : {}),
           bounds: built.bounds,
           stats: built.stats,
           applied: applied.applied,

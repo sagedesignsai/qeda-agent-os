@@ -23,6 +23,7 @@ import type {
 export type CompiledWorldScene = {
   bounds: { minX: number; minZ: number; maxX: number; maxZ: number; width: number; depth: number; minY: number; maxY: number };
   datumMeters: number;
+  terrainGrid: { cols: number; rows: number; heights: number[] };
   terrainGlb: Uint8Array;
   roadsGlb: Uint8Array | null;
   fallbackBuildingsGlb: Uint8Array | null;
@@ -110,6 +111,16 @@ export async function compileWorldScene(
     : null;
   const waterGlb = parcels.waterMesh ? await encodeMeshesToGlb([parcels.waterMesh]) : null;
 
+  const terrainGridResolution = 32;
+  const terrainGridHeights: number[] = [];
+  for (let row = 0; row <= terrainGridResolution; row += 1) {
+    for (let col = 0; col <= terrainGridResolution; col += 1) {
+      const x = projection.bounds.minX + (col / terrainGridResolution) * projection.bounds.width;
+      const z = projection.bounds.minZ + (row / terrainGridResolution) * projection.bounds.depth;
+      terrainGridHeights.push(terrain.sampler.sampleHeight(x, z));
+    }
+  }
+
   // Build clickable POI hotspots from OSM POIs + Hero Parcel center
   const hotspots: WorldHotspotSpec[] = [];
   if (heroParcel && heroParcel.length >= 3) {
@@ -154,6 +165,11 @@ export async function compileWorldScene(
       maxY: terrain.maxY,
     },
     datumMeters: terrain.sampler.datumMeters,
+    terrainGrid: {
+      cols: terrainGridResolution + 1,
+      rows: terrainGridResolution + 1,
+      heights: terrainGridHeights,
+    },
     terrainGlb,
     roadsGlb,
     fallbackBuildingsGlb,

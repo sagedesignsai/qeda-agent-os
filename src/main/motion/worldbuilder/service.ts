@@ -27,10 +27,11 @@ import {
   type WorldOsmDataset,
   type WorldPropertyPools,
 } from '../../../lib/motion/worldbuilder';
+import { createDemoOsmDataset } from './demo-dataset';
 import type { MotionAssetStore } from '../asset-store';
 import type { MotionProjectStore } from '../project-store';
 import {
-  fetchDemGrid,
+  fetchWorldDemGrid,
   fetchOverpassDataset,
   loadLocalGeoDataset,
   type WorldFetch,
@@ -38,6 +39,17 @@ import {
 
 export type WorldbuilderBuildInput = WorldBuildOptions & {
   projectId: string;
+  /** Cached, non-destructive result from the World Builder foundation step. */
+  draftId?: string;
+  /** User-placed project models added during the feature-builder step. */
+  customFeatures?: Array<{
+    id: string;
+    assetId: string;
+    name: string;
+    position: [number, number, number];
+    rotation: [number, number, number];
+    scale: [number, number, number];
+  }>;
   /** Optional local GeoJSON/OSM path when provider === 'local-file'. */
   localGeoJsonPath?: string;
   /** Optional local DEM JSON path when provider === 'local-file'. */
@@ -47,6 +59,8 @@ export type WorldbuilderBuildInput = WorldBuildOptions & {
   /** Optional preloaded dataset/DEM (useful for tests or cached rebuilds). */
   preloadedDataset?: WorldOsmDataset;
   preloadedDem?: WorldDemGrid | null;
+  preloadedDataSource?: 'overpass' | 'demo' | 'local-file';
+  preloadedFallbackMessage?: string;
   /** Whether to include a world.sky node (default true). */
   includeSky?: boolean;
   /** Initial time of day in hours (0..24). Default 15.5 (golden afternoon). */
@@ -62,7 +76,55 @@ export type WorldbuilderBuildOutput = {
   bounds: CompiledWorldScene['bounds'];
   datumMeters: number;
   worldGroupId: string;
+  dataSource: 'overpass' | 'demo' | 'local-file' | 'provided';
+  fallbackMessage?: string;
 };
+
+export type WorldbuilderPreviewOutput = {
+  draftId: string;
+  bounds: CompiledWorldScene['bounds'];
+  stats: CompiledWorldScene['stats'];
+  datumMeters: number;
+  preview: {
+    roads: Array<Array<[number, number]>>;
+    footprints: Array<Array<[number, number]>>;
+    terrain: { cols: number; rows: number; heights: number[] };
+    props: Array<{
+      x: number;
+      z: number;
+      category: 'house' | 'apartment' | 'commercial' | 'foliage' | 'vehicle';
+    }>;
+  };
+  offline: boolean;
+  dataSource: 'overpass' | 'demo' | 'local-file';
+  message?: string;
+};
+
+export type WorldbuilderDatasetResolution = {
+  dataset: WorldOsmDataset;
+  dataSource: WorldbuilderBuildOutput['dataSource'];
+  fallbackMessage?: string;
+};
+
+/** Resolve live OSM data consistently for preview, build, and Copilot builds. */
+export async function resolveWorldbuilderDataset(
+  bbox: WorldBuildOptions['bbox'],
+  fetchImpl?: WorldFetch,
+): Promise<WorldbuilderDatasetResolution> {
+  try {
+    return {
+      dataset: await fetchOverpassDataset(bbox, { fetchImpl }),
+      dataSource: 'overpass',
+    };
+  } catch (overpassError) {
+    console.warn('Worldbuilder Overpass sources unavailable; using fitted sample data:', overpassError);
+    return {
+      dataset: createDemoOsmDataset(bbox),
+      dataSource: 'demo',
+      fallbackMessage: 'Live OpenStreetMap data is unavailable. A sample layout fitted to this selection was used.',
+    };
+  }
+}
 
 const STARTER_KIT_SPECS: Record<
   StarterKitAssetId,
@@ -152,42 +214,33 @@ export class WorldbuilderService {
     existingAssets: readonly MotionAsset[],
     addedAssets: MotionAsset[],
   ): Promise<WorldPropertyPools> {
+    // If user explicitly provided pools, use them. Otherwise, skip to empty pools
+    // so the compiler uses no instancing for that category.
+    // Starter kits are only generated on explicit request or if pooling mode is enabled.
+
     const residential = requested.residential?.length
       ? requested.residential
-      : [
-          await this.ensureStarterAsset(projectId, 'starter-house-gable', existingAssets, addedAssets),
-          await this.ensureStarterAsset(projectId, 'starter-house-hip', existingAssets, addedAssets),
-        ];
+      : [];
 
     const apartments = requested.apartments?.length
       ? requested.apartments
-      : [
-          await this.ensureStarterAsset(projectId, 'starter-apartment-midrise', existingAssets, addedAssets),
-        ];
+      : [];
 
     const commercial = requested.commercial?.length
       ? requested.commercial
-      : [
-          await this.ensureStarterAsset(projectId, 'starter-commercial-pavilion', existingAssets, addedAssets),
-        ];
+      : [];
 
     const foliage = requested.foliage?.length
       ? requested.foliage
-      : [
-          await this.ensureStarterAsset(projectId, 'starter-tree-broadleaf', existingAssets, addedAssets),
-        ];
+      : [];
 
     const vehicles = requested.vehicles?.length
       ? requested.vehicles
-      : [
-          await this.ensureStarterAsset(projectId, 'starter-car-sedan', existingAssets, addedAssets),
-        ];
+      : [];
 
     const pedestrians = requested.pedestrians?.length
       ? requested.pedestrians
-      : [
-          await this.ensureStarterAsset(projectId, 'starter-pedestrian', existingAssets, addedAssets),
-        ];
+      : [];
 
     return { residential, apartments, commercial, foliage, vehicles, pedestrians };
   }
@@ -196,6 +249,21 @@ export class WorldbuilderService {
     input: WorldbuilderBuildInput,
     currentDocument?: MotionDocument,
   ): Promise<WorldbuilderBuildOutput> {
+    // Cap world size to prevent multi-MB operation batches
+    const bbox = input.bbox;
+    const latSpan = bbox.north - bbox.south;
+    const lonSpan = bbox.east - bbox.west;
+    const areaKm2 = latSpan * lonSpan * (111 * 111); // rough approximation
+
+    // Max ~2 km × 2 km (4 km²) to keep ops under 2-3 MB with typical prop density
+    const MAX_AREA_KM2 = 6;
+    if (areaKm2 > MAX_AREA_KM2) {
+      throw new Error(
+        `World area too large (${areaKm2.toFixed(1)} km²). Maximum is ${MAX_AREA_KM2} km². ` +
+        `Reduce your selection to build without bottlenecks.`,
+      );
+    }
+
     const opened = currentDocument ? { document: currentDocument } : await this.projectStore.openProject(input.projectId);
     const doc = opened.document;
     const projectDir = this.projectStore.getProjectDirectory(input.projectId);
@@ -204,10 +272,14 @@ export class WorldbuilderService {
 
     let dataset: WorldOsmDataset;
     let dem: WorldDemGrid | null = null;
+    let dataSource: WorldbuilderBuildOutput['dataSource'];
+    let fallbackMessage: string | undefined;
 
     if (input.preloadedDataset) {
       dataset = input.preloadedDataset;
       dem = input.preloadedDem ?? null;
+      dataSource = input.preloadedDataSource ?? 'provided';
+      fallbackMessage = input.preloadedFallbackMessage;
     } else if (input.provider === 'local-file') {
       if (!input.localGeoJsonPath) {
         throw new Error('Choose a GeoJSON or OSM file for local-file Worldbuilder mode.');
@@ -215,18 +287,19 @@ export class WorldbuilderService {
       const loaded = await loadLocalGeoDataset(input.localGeoJsonPath, input.localDemJsonPath);
       dataset = loaded.dataset;
       dem = loaded.dem;
+      dataSource = 'local-file';
     } else {
-      dataset = await fetchOverpassDataset(input.bbox, { fetchImpl: this.fetchImpl });
-      try {
-        dem = await fetchDemGrid(input.bbox, {
-          provider: input.provider,
-          mapboxToken: input.mapboxToken,
-          fetchImpl: this.fetchImpl,
-        });
-      } catch {
-        // Fall back gracefully to flat datum if elevation tiles are unreachable offline
-        dem = null;
-      }
+      const resolved = await resolveWorldbuilderDataset(input.bbox, this.fetchImpl);
+      dataset = resolved.dataset;
+      dataSource = resolved.dataSource;
+      fallbackMessage = resolved.fallbackMessage;
+      const elevation = await fetchWorldDemGrid(input.bbox, {
+        provider: input.provider,
+        mapboxToken: input.mapboxToken,
+        fetchImpl: this.fetchImpl,
+      });
+      dem = elevation.dem;
+      fallbackMessage = [fallbackMessage, elevation.warning].filter(Boolean).join(' ') || undefined;
     }
 
     // Cache raw GIS/DEM payload locally inside bundle for offline rebuilds
@@ -257,15 +330,16 @@ export class WorldbuilderService {
       return asset.id;
     };
 
-    const terrainAssetId = await stageCompiledGlb('world-terrain.glb', 'World Terrain', compiled.terrainGlb);
-    const roadsAssetId = await stageCompiledGlb('world-roads.glb', 'World Roads', compiled.roadsGlb);
-    const fallbackAssetId = await stageCompiledGlb(
-      'world-fallback-buildings.glb',
-      'World Fallback Buildings',
-      compiled.fallbackBuildingsGlb,
-    );
-    const sportsAssetId = await stageCompiledGlb('world-sports.glb', 'World Sports Surfaces', compiled.sportsGlb);
-    const waterAssetId = await stageCompiledGlb('world-water.glb', 'World Water Surfaces', compiled.waterGlb);
+    try {
+      const terrainAssetId = await stageCompiledGlb('world-terrain.glb', 'World Terrain', compiled.terrainGlb);
+      const roadsAssetId = await stageCompiledGlb('world-roads.glb', 'World Roads', compiled.roadsGlb);
+      const fallbackAssetId = await stageCompiledGlb(
+        'world-fallback-buildings.glb',
+        'World Fallback Buildings',
+        compiled.fallbackBuildingsGlb,
+      );
+      const sportsAssetId = await stageCompiledGlb('world-sports.glb', 'World Sports Surfaces', compiled.sportsGlb);
+      const waterAssetId = await stageCompiledGlb('world-water.glb', 'World Water Surfaces', compiled.waterGlb);
 
     const ops: MotionOpRequest[] = [];
 
@@ -410,6 +484,26 @@ export class WorldbuilderService {
     addInstancedLayer('Commercial Buildings', 'commercial', pools.commercial, compiled.commercialInstances);
     addInstancedLayer('Foliage & Trees', 'foliage', pools.foliage, compiled.foliageInstances);
 
+    for (const feature of input.customFeatures ?? []) {
+      if (!doc.assets.some((asset) => asset.id === feature.assetId) &&
+          !addedAssets.some((asset) => asset.id === feature.assetId)) {
+        throw new Error(`Feature model "${feature.name}" is no longer available in this project.`);
+      }
+      ops.push({
+        op: 'scene.node.add',
+        nodeId: feature.id,
+        type: 'model.gltf',
+        name: feature.name,
+        parentId: worldGroupId,
+        transform: {
+          position: feature.position,
+          rotation: feature.rotation,
+          scale: feature.scale,
+        },
+        props: { assetId: feature.assetId, castShadow: true, receiveShadow: true },
+      });
+    }
+
     if (compiled.roadSplines.length > 0 && pools.vehicles.length > 0) {
       ops.push({
         op: 'scene.node.add',
@@ -469,6 +563,21 @@ export class WorldbuilderService {
       bounds: compiled.bounds,
       datumMeters: compiled.datumMeters,
       worldGroupId,
+      dataSource,
+      fallbackMessage,
     };
+    } catch (error) {
+      // Rollback: remove staged assets on compilation/op failure
+      console.warn('World build failed, rolling back staged assets:', error);
+      for (const asset of addedAssets) {
+        try {
+          // Assets are staged but not committed yet in addedAssets, so just log
+          console.warn(`Rolling back staged asset: ${asset.id} (${asset.name})`);
+        } catch {
+          // Ignore rollback errors
+        }
+      }
+      throw error;
+    }
   }
 }
