@@ -59,6 +59,7 @@ import type {
   StudioSignInRequest,
 } from '@/lib/studio/types';
 import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
+import { StudioCopilotSessionBrowser } from './StudioCopilotSessionBrowser';
 
 const SHOWCASE_SUGGESTIONS = [
   {
@@ -139,6 +140,11 @@ export function StudioCopilotPanel({
     clearMessages,
     plan,
     clearPlan,
+    currentSessionId,
+    sessions,
+    createNewSession,
+    deleteSession,
+    switchSession,
   } = useStudioCopilot({
     takeId: activeTake.id,
     projectId: activeTake.projectId ?? projectId,
@@ -150,6 +156,7 @@ export function StudioCopilotPanel({
     useState<StudioSignInRequest | null>(null);
   const [signInNotice, setSignInNotice] = useState<string | null>(null);
   const [replyingToSignIn, setReplyingToSignIn] = useState(false);
+  const [sessionBrowserOpen, setSessionBrowserOpen] = useState(false);
 
   useIpcEvent(
     'studio-copilot:sign-in-request',
@@ -297,7 +304,7 @@ export function StudioCopilotPanel({
       <div className="flex h-full w-[clamp(320px,35vw,420px)] flex-col border-l border-border/60 bg-card/95 shadow-2xl backdrop-blur-md">
         {/* ── Header ──────────────────────────────────────────────────────────── */}
         <header className="flex h-9 shrink-0 items-center justify-between border-b border-border/40 bg-card/80 px-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <h2 className="flex min-w-0 items-center gap-2 text-xs font-semibold tracking-tight text-foreground">
                 <SparklesIcon className="size-4 text-indigo-400 shrink-0" />
@@ -313,13 +320,27 @@ export function StudioCopilotPanel({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            <StudioCopilotSessionBrowser
+              sessions={sessions}
+              currentSessionId={currentSessionId}
+              onSelectSession={(sessionId) => {
+                switchSession(sessionId);
+                setSessionBrowserOpen(false);
+              }}
+              onDeleteSession={deleteSession}
+              open={sessionBrowserOpen}
+              onOpenChange={setSessionBrowserOpen}
+            />
             <Button
               variant="ghost"
               size="icon"
               className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-              onClick={handleClear}
-              title="New session / Clear"
-              disabled={messages.length === 0}
+              onClick={() => {
+                createNewSession().catch((err) => {
+                  console.error('Failed to create new session:', err);
+                });
+              }}
+              title="New chat session"
             >
               <PlusIcon className="size-3.5" />
               <span className="sr-only">New session</span>
