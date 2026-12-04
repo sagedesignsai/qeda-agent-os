@@ -685,7 +685,10 @@ export function StudioCanvas({
       const delta = now - lastTick;
       lastTick = now;
       const targetDuration = playbackDurationMs || 30000;
-      const nextTime = currentTimeRef.current + delta;
+      // FIX: Apply playback rate to delta for blank canvas
+      // Otherwise blank canvas ignores speed control
+      const scaledDelta = delta * playbackRateRef.current;
+      const nextTime = currentTimeRef.current + scaledDelta;
 
       if (nextTime >= targetDuration) {
         currentTimeRef.current = targetDuration;

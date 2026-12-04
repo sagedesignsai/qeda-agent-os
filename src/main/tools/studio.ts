@@ -272,9 +272,14 @@ export function createStudioTools({
                 (e) => e.type === 'click' || e.type === 'mousedown',
               ).length;
 
-              // Normalized coordinates clamped between 0.15 and 0.85
-              const normX = Math.max(0.15, Math.min(0.85, avgX / 1920));
-              const normY = Math.max(0.15, Math.min(0.85, avgY / 1080));
+              // FIX: Use actual screen resolution instead of hardcoded 1920×1080
+              // Otherwise zoom targets are wrong on non-1080p displays
+              const screenSize = take.sourceWidth && take.sourceHeight
+                ? { width: take.sourceWidth, height: take.sourceHeight }
+                : { width: 1920, height: 1080 };  // Fallback to 1080p if unavailable
+              
+              const normX = Math.max(0.15, Math.min(0.85, avgX / screenSize.width));
+              const normY = Math.max(0.15, Math.min(0.85, avgY / screenSize.height));
 
               clusters.push({
                 startMs: t,
