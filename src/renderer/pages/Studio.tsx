@@ -29,6 +29,7 @@ import {
   Redo2Icon,
   SaveIcon,
   CheckIcon,
+  MicIcon,
 } from 'lucide-react';
 import {
   ResizablePanelGroup,
@@ -84,6 +85,7 @@ import { EffectPickerDialog } from '@/components/studio/features/EffectPickerDia
 import { TransformRangeDialog } from '@/components/studio/features/TransformRangeDialog';
 import { ClipEffectsStudioDialog } from '@/components/studio/inspector/ClipEffectsStudioDialog';
 import { StudioCanvasBackgroundAddonDialog } from '@/components/studio/addons/StudioCanvasBackgroundAddonDialog';
+import { VoiceoverCopilotDialog } from '@/components/studio/voiceover/VoiceoverCopilotDialog';
 import { staticValueForProperty } from '@/lib/studio/timeline/keyframes-ui';
 import { isStudioZoomClip, STUDIO_ZOOM_PRESETS } from '@/lib/studio/effects/zoom-presets';
 import {
@@ -352,6 +354,7 @@ export default function Studio() {
   >(null);
   const [videoCropDialogOpen, setVideoCropDialogOpen] = useState(false);
   const [commandBarOpen, setCommandBarOpen] = useState(false);
+  const [voiceoverDialogOpen, setVoiceoverDialogOpen] = useState(false);
   const [contentTab, setContentTab] = useState<ContentTab>('media');
   // Feature dialogs opened from the command bar / inline entry points.
   const [blendDialogOpen, setBlendDialogOpen] = useState(false);
@@ -1913,6 +1916,18 @@ export default function Studio() {
                   </Button>
 
                   <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 shrink-0 gap-1.5 px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/40 transition-all duration-200"
+                    onClick={() => setVoiceoverDialogOpen(true)}
+                    title="Generate voiceover with AI"
+                    aria-label="Voiceover Copilot"
+                  >
+                    <MicIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Voiceover</span>
+                  </Button>
+
+                  <Button
                     variant="default"
                     size="icon"
                     className="size-7 shrink-0 bg-indigo-600 text-white shadow-sm transition-all duration-200 hover:bg-indigo-700 hover:shadow-md active:scale-95 disabled:opacity-50"
@@ -2285,6 +2300,12 @@ export default function Studio() {
         videoUrl={videoUrl}
         videoCrop={activeTake?.videoCrop ?? null}
         onApply={handleApplyVideoCrop}
+      />
+
+      <VoiceoverCopilotDialog
+        open={voiceoverDialogOpen}
+        onOpenChange={setVoiceoverDialogOpen}
+        selectedTrackId={selectedClipData?.track.id}
       />
 
       {activeAddon?.scope === 'clip' &&
