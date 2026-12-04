@@ -842,6 +842,7 @@ export function useStudio(
         durationMs,
       });
       let cameraPath: string | null = null;
+      let cameraDurationMs: number = durationMs;
       if (cameraRecorder) {
         const cameraResult = await window.electron.ipc.invoke<{
           ok: boolean;
@@ -855,6 +856,20 @@ export function useStudio(
           durationMs,
         });
         cameraPath = cameraResult.videoPath;
+        
+        // FIX: Probe the camera file to get actual duration instead of using screen duration
+        // The encoded camera may have a different duration due to encoding delays
+        try {
+          const probe = await window.electron.ipc.invoke<{ durationMs: number } | null>(
+            'studio:probe-file',
+            { filePath: cameraPath },
+          );
+          if (probe?.durationMs) {
+            cameraDurationMs = probe.durationMs;
+          }
+        } catch (err) {
+          console.warn('Failed to probe camera file, using screen duration as fallback:', err);
+        }
       }
 
       toast.info('Autonomous Agent is crafting Magic Draft...');
@@ -895,11 +910,13 @@ export function useStudio(
         name: 'Camera recording',
         path: cameraPath,
         kind: 'video',
-        durationMs: processed.durationMs,
+        // FIX: Duration is now probed from actual encoded camera file
+        durationMs: cameraDurationMs,
         width: cameraSettings?.width,
         height: cameraSettings?.height,
         probe: {
-          durationMs: processed.durationMs,
+          // Values are now accurate after probing the encoded file
+          durationMs: cameraDurationMs,
           width: cameraSettings?.width ?? 0,
           height: cameraSettings?.height ?? 0,
           fps: cameraSettings?.frameRate ?? 0,

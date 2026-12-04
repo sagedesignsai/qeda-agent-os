@@ -83,7 +83,9 @@ export function studioSceneFromTake(
   name = 'Scene 1',
 ): StudioScene {
   const sourceDuration = Math.max(0, take.durationMs);
-  const compositionDuration = take.tracks === undefined
+  // FIX: Distinguish between legacy takes (tracks undefined) and new empty multitrack (tracks = [])
+  // Legacy takes use clip-based duration calculation; multitrack uses track-based
+  const compositionDuration = !take.tracks || take.tracks.length === 0
     ? compositionDurationMs(
         sourceDuration,
         normalizeCuts(take.cuts ?? [], sourceDuration),

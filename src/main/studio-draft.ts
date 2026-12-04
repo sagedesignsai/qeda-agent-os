@@ -157,5 +157,24 @@ export async function processStudioDraft(takeId: string): Promise<StudioTake> {
     },
   });
 
+  // FIX: If scenes exist, update the active scene as well
+  // Otherwise top-level zoom/caption changes are overridden by scene projection
+  if (updated.scenes && updated.scenes.length > 0) {
+    const activeSceneId = updated.activeSceneId ?? updated.scenes[0].id;
+    const sceneIndex = updated.scenes.findIndex(s => s.id === activeSceneId);
+    if (sceneIndex >= 0) {
+      const updatedScenes = [...updated.scenes];
+      updatedScenes[sceneIndex] = {
+        ...updatedScenes[sceneIndex],
+        zooms,
+        captions,
+      };
+      return saveStudioTake({
+        id: updated.id,
+        scenes: updatedScenes,
+      });
+    }
+  }
+
   return updated;
 }

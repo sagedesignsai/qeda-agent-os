@@ -521,6 +521,24 @@ export function registerStudioHandlers({
     },
   );
 
+  // ── Probe Media File ──────────────────────────────────────────────────────
+
+  ipcMain.handle(
+    'studio:probe-file',
+    async (
+      _e,
+      { filePath }: { filePath: string },
+    ): Promise<{ durationMs: number } | null> => {
+      try {
+        const probe = await probeTake(filePath);
+        return { durationMs: probe.durationMs };
+      } catch (err) {
+        console.error('Failed to probe file:', filePath, err);
+        return null;
+      }
+    },
+  );
+
   // ── Autonomous Magic Draft Processing ─────────────────────────────────────
 
   ipcMain.handle(

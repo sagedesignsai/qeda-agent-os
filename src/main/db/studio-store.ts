@@ -179,7 +179,9 @@ export function listStudioTakes(
             ELSE 0 END AS effect_count,
        CASE WHEN json_valid(t.overlays_json) THEN json_array_length(t.overlays_json)
             ELSE 0 END AS overlay_count,
-       CASE WHEN json_valid(t.tracks_json) THEN 1 ELSE 0 END AS is_multi_track,
+       -- FIX: Check if tracks_json is NOT NULL (explicitly saved) rather than just valid JSON
+       -- Legacy takes have tracks_json = NULL; new multitrack has tracks_json = '[]' or more
+       CASE WHEN t.tracks_json IS NOT NULL THEN 1 ELSE 0 END AS is_multi_track,
        CASE WHEN json_valid(t.scenes_json)
             THEN CASE WHEN json_array_length(t.scenes_json) > 0
                       THEN json_array_length(t.scenes_json) ELSE 1 END
