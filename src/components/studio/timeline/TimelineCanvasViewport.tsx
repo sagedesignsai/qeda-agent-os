@@ -850,8 +850,14 @@ export function TimelineCanvasViewport({
         ctx.roundRect(clipX, clipY, clipW, clipH, radius);
 
         if (isSelected) {
+          // Add outer glow effect for selected clips
+          ctx.shadowColor = 'rgba(96, 165, 250, 0.6)';
+          ctx.shadowBlur = 12;
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 0;
+          
           ctx.strokeStyle = '#60a5fa'; // Bright blue selection border
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 3; // Thicker border for selection
           ctx.stroke();
 
           // Left & Right In/Out Trim Handles
@@ -870,6 +876,10 @@ export function TimelineCanvasViewport({
             0,
           ]);
           ctx.fill();
+          
+          // Reset shadow after drawing
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
         } else {
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
           ctx.lineWidth = 1;
@@ -879,11 +889,11 @@ export function TimelineCanvasViewport({
         // ── Clip Border Outline ──────────────────────────────────────────────
         ctx.restore(); // Exit clip path
         
-        // Draw clip boundary stroke
+        // Draw clip boundary stroke with enhanced selection appearance
         const borderColor = isSelected
-          ? 'rgba(255, 255, 255, 0.8)'
+          ? 'rgba(96, 165, 250, 0.9)'
           : 'rgba(255, 255, 255, 0.3)';
-        const borderWidth = isSelected ? 2 : 1;
+        const borderWidth = isSelected ? 2.5 : 1;
         
         ctx.strokeStyle = borderColor;
         ctx.lineWidth = borderWidth;
@@ -891,9 +901,19 @@ export function TimelineCanvasViewport({
         ctx.roundRect(clipX, clipY, clipW, clipH, radius);
         ctx.stroke();
         
+        // Add subtle highlight on top edge for selected clips
+        if (isSelected) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(clipX + radius, clipY + 1);
+          ctx.lineTo(clipX + clipW - radius, clipY + 1);
+          ctx.stroke();
+        }
+        
         // Resize handle indicators (top-left & top-right edges)
         if (isSelected && clipW > 20) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+          ctx.fillStyle = 'rgba(96, 165, 250, 0.8)';
           ctx.fillRect(clipX, clipY, 2, 8); // Left edge indicator
           ctx.fillRect(clipX + clipW - 2, clipY, 2, 8); // Right edge indicator
         }
@@ -1040,15 +1060,15 @@ export function TimelineCanvasViewport({
     if (playheadX >= -10 && playheadX <= width + 10) {
       ctx.save();
 
-      // Playhead glow effect (shadow underneath)
-      ctx.shadowColor = 'rgba(239, 68, 68, 0.4)';
-      ctx.shadowBlur = 8;
+      // Playhead glow effect (enhanced shadow underneath)
+      ctx.shadowColor = 'rgba(239, 68, 68, 0.6)';
+      ctx.shadowBlur = 16;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
 
-      // Playhead vertical line - bold and vibrant
-      ctx.strokeStyle = '#ff3333'; // Brighter red
-      ctx.lineWidth = 2.5;
+      // Playhead vertical line - thicker and more vibrant
+      ctx.strokeStyle = '#ff2d2d'; // Even brighter red
+      ctx.lineWidth = 3.5; // Thicker line
       ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.moveTo(playheadX, rulerHeight);
@@ -1058,21 +1078,27 @@ export function TimelineCanvasViewport({
       ctx.shadowColor = 'rgba(0, 0, 0, 0)'; // Clear shadow
 
       // Playhead triangular pointer head in ruler - more prominent
-      ctx.fillStyle = '#ff3333';
+      ctx.fillStyle = '#ff2d2d';
       ctx.beginPath();
-      ctx.moveTo(playheadX - 7, 0);
-      ctx.lineTo(playheadX + 7, 0);
-      ctx.lineTo(playheadX + 7, rulerHeight - 6);
+      ctx.moveTo(playheadX - 8, 0);
+      ctx.lineTo(playheadX + 8, 0);
+      ctx.lineTo(playheadX + 8, rulerHeight - 6);
       ctx.lineTo(playheadX, rulerHeight + 2);
-      ctx.lineTo(playheadX - 7, rulerHeight - 6);
+      ctx.lineTo(playheadX - 8, rulerHeight - 6);
       ctx.closePath();
       ctx.fill();
 
-      // Center bright dot on playhead
+      // Add shadow glow behind the triangle pointer
+      ctx.shadowColor = 'rgba(239, 68, 68, 0.5)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      
+      // Center bright dot on playhead - larger and more visible
       ctx.fillStyle = '#ffffff';
       ctx.globalAlpha = 1;
       ctx.beginPath();
-      ctx.arc(playheadX, rulerHeight - 3, 2.5, 0, Math.PI * 2);
+      ctx.arc(playheadX, rulerHeight - 3, 3.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();

@@ -66,6 +66,7 @@ function buildElementRegistry(input: StudioComposeInput): RasterAssetRegistry {
     clipInstances: elementMap(input.clipInstances),
     overlays: elementMap(input.overlayAssets),
     primitiveAssets: elementMap(input.primitiveAssets),
+    codePrimitiveFrames: input.codePrimitiveFrames,
     recordedVideo: input.videoReady ? input.video : null,
   };
 }

@@ -330,6 +330,11 @@ export interface PrimitiveDrawOp<
   compTimeMs: number;
   /** Pure geometry/state resolved by the primitive's `layout()` pass. */
   layoutData: TLayout;
+  /**
+   * Cache key for a sandboxed code primitive's pre-rendered frame. Native
+   * primitives leave this undefined.
+   */
+  codeFrameKey?: string;
 }
 
 export type DrawOp =

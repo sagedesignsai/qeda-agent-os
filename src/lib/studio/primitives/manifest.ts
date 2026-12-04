@@ -9,7 +9,7 @@
  *
  *   - `recipe` — materialises into existing timeline clips. No render change.
  *   - `native` — a single clip rendered by a future native dispatch.
- *   - `code`   — sandboxed HTML/Canvas composition (deferred).
+ *   - `code`   — sandboxed HTML/Canvas/WebGL composition captured per frame.
  *
  * The rules every manifest must obey are encoded in `primitiveManifestSchema`
  * and enforced at module load for built-in packs:

@@ -82,13 +82,16 @@ export const studioToolPolicies: ToolPolicyMap = {
   autoCreateTracks: t('write-local'),
 
   // ── Content primitive composer (tools/studio-primitives.ts) ────────────────
-  // Classified exactly like the chat agent's copy of these four: the shelf is
-  // read-only metadata, and an insert only adds editable clips to one project.
+  // Keep these classifications aligned with the chat agent: analysis is read,
+  // while applying suggestions and composing only add editable project changes.
   listPrimitives: t('read'),
   describePrimitive: t('read'),
+  analyzeTakeSignals: t('read'),
   suggestPrimitivesForTake: t('read'),
   insertPrimitive: t('write-local'),
   setPrimitiveVars: t('write-local'),
+  applyPrimitiveSuggestion: t('write-local'),
+  autoComposeTake: t('write-local'),
 
   // ── Capability discovery ───────────────────────────────────────────────────
   getStudioCapability: t('read'),

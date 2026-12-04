@@ -17,7 +17,10 @@ import {
   materializeProjectTracks,
   setPrimitiveVars,
 } from '../../lib/studio/editing/index.js';
-import type { StudioTake } from '../../lib/studio/types.js';
+import type {
+  MouseTrackerEvent,
+  StudioTake,
+} from '../../lib/studio/types.js';
 import {
   PRIMITIVE_CATEGORIES,
   PRIMITIVE_KINDS,
@@ -26,7 +29,17 @@ import {
   type PrimitiveManifest,
 } from '../../lib/studio/primitives/manifest.js';
 import { getPrimitiveRegistry } from '../../lib/studio/primitives/registry.js';
+import { extractRecordingSignals } from '../../lib/studio/primitives/signals.js';
+import {
+  autoComposeTake,
+  applyRecordingSuggestion,
+  suggestForTake,
+} from '../../lib/studio/primitives/suggest.js';
 import type { StudioEditingToolContext } from './studio-editing.js';
+
+export interface StudioPrimitiveToolContext extends StudioEditingToolContext {
+  loadMouseEvents?: (take: StudioTake) => Promise<readonly MouseTrackerEvent[]>;
+}
 
 const takeIdSchema = z
   .string()
@@ -39,6 +52,30 @@ const varsSchema = z
   .describe(
     'Variable overrides keyed by variable id. Unknown ids are rejected; omitted ids use the manifest defaults.',
   );
+
+const MOUSE_EVENT_TYPES = new Set<MouseTrackerEvent['type']>([
+  'move',
+  'mousedown',
+  'mouseup',
+  'click',
+  'dblclick',
+  'wheel',
+]);
+
+function isMouseTrackerEvent(value: unknown): value is MouseTrackerEvent {
+  if (!value || typeof value !== 'object') return false;
+  const event = value as Record<string, unknown>;
+  return (
+    typeof event.t === 'number' &&
+    Number.isFinite(event.t) &&
+    typeof event.x === 'number' &&
+    Number.isFinite(event.x) &&
+    typeof event.y === 'number' &&
+    Number.isFinite(event.y) &&
+    typeof event.type === 'string' &&
+    MOUSE_EVENT_TYPES.has(event.type as MouseTrackerEvent['type'])
+  );
+}
 
 function compactPrimitive(manifest: PrimitiveManifest) {
   return {
@@ -56,8 +93,20 @@ function compactPrimitive(manifest: PrimitiveManifest) {
   };
 }
 
-export function createStudioPrimitiveTools(ctx: StudioEditingToolContext) {
+export function createStudioPrimitiveTools(ctx: StudioPrimitiveToolContext) {
   const persist = (take: StudioTake): StudioTake => ctx.persist?.(take) ?? take;
+
+  const readMouseEvents = async (
+    take: StudioTake,
+  ): Promise<readonly MouseTrackerEvent[]> => {
+    if (!ctx.loadMouseEvents) return [];
+    try {
+      const events: unknown = await ctx.loadMouseEvents(take);
+      return Array.isArray(events) ? events.filter(isMouseTrackerEvent) : [];
+    } catch {
+      return [];
+    }
+  };
 
   const resolve = (takeId?: string) => {
     const take = ctx.resolveTake(takeId);
@@ -73,7 +122,7 @@ export function createStudioPrimitiveTools(ctx: StudioEditingToolContext) {
   return {
     listPrimitives: tool({
       description:
-        'List the content primitive shelf (effects, zooms, text styles, shapes and product-demo recipes) with selection metadata. Call this before insertPrimitive; use useWhen/avoidWhen to choose, not the title alone.',
+        'List the content primitive shelf (effects, zooms, text styles, shapes and product-demo recipes) with selection metadata. Use useWhen/avoidWhen to choose, not the title alone; apply recording suggestions with applyPrimitiveSuggestion.',
       inputSchema: z.object({
         query: z.string().optional().describe('Free-text search'),
         category: z.enum(PRIMITIVE_CATEGORIES).optional(),
@@ -133,7 +182,7 @@ export function createStudioPrimitiveTools(ctx: StudioEditingToolContext) {
 
     insertPrimitive: tool({
       description:
-        'Insert a recipe or native primitive into the project timeline. Recipe primitives materialise into editable clips; native primitives land as a single editable primitive clip. Provide only the variables the user chose; unknown variable ids are rejected.',
+        'Insert a recipe, native or sandboxed code primitive into the project timeline. Recipe primitives materialise into editable clips; native and code primitives land as a single editable primitive clip. Provide only the variables the user chose; unknown variable ids are rejected.',
       inputSchema: z.object({
         takeId: takeIdSchema,
         primitiveId: z.string().describe('Primitive id from listPrimitives'),
@@ -184,7 +233,7 @@ export function createStudioPrimitiveTools(ctx: StudioEditingToolContext) {
 
     setPrimitiveVars: tool({
       description:
-        'Update variable values on an inserted native primitive clip. Unknown variable ids or out-of-range values are rejected.',
+        'Update variable values on an inserted native or code primitive clip. Unknown variable ids or out-of-range values are rejected.',
       inputSchema: z.object({
         takeId: takeIdSchema,
         clipId: z.string().describe('Clip id of the native primitive clip'),
@@ -218,9 +267,25 @@ export function createStudioPrimitiveTools(ctx: StudioEditingToolContext) {
       },
     }),
 
+    analyzeTakeSignals: tool({
+      description:
+        'Extract capture signals from a take: mouse click clusters, scroll bursts, idle/silence gaps, transcript chapter beats, and step cues. Call before suggestPrimitivesForTake or auto-composing.',
+      inputSchema: z.object({
+        takeId: takeIdSchema,
+      }),
+      execute: async ({ takeId }) => {
+        const { take, error } = resolve(takeId);
+        if (!take) return { success: false, error };
+
+        const mouseEvents = await readMouseEvents(take);
+        const signals = extractRecordingSignals(take, mouseEvents);
+        return { success: true, signals };
+      },
+    }),
+
     suggestPrimitivesForTake: tool({
       description:
-        'Rank primitives for the current project from its recording, audio and transcript signals. Returns each suggestion with a reason so you can explain the choice. Accept a suggestion by calling insertPrimitive with its id.',
+        'Rank parameterised primitives for the current project from its recording clicks, scrolls, idle gaps, audio and transcript signals. Each suggestion includes concrete startMs, vars and a reason so you can apply it directly with applyPrimitiveSuggestion.',
       inputSchema: z.object({
         takeId: takeIdSchema,
         intent: z
@@ -233,40 +298,136 @@ export function createStudioPrimitiveTools(ctx: StudioEditingToolContext) {
         const { take, error } = resolve(takeId);
         if (!take) return { success: false, error };
 
-        const clips = (take.tracks ?? []).flatMap((track) => track.clips);
-        const assets = take.mediaAssets ?? [];
-        const recommendations = getPrimitiveRegistry().suggest(
-          {
-            aspectRatio: take.styling.aspectRatio,
-            durationMs: take.durationMs,
-            hasRecording:
-              assets.some((asset) => asset.kind === 'video') ||
-              Boolean(take.videoPath) ||
-              clips.some((clip) => clip.itemType === 'video'),
-            hasAudio:
-              assets.some((asset) => asset.kind === 'audio') ||
-              clips.some((clip) => clip.itemType === 'audio'),
-            transcript: take.captions
-              .map((caption) => caption.text)
-              .join(' ')
-              .slice(0, 2000),
-            intent,
-          },
-          limit ?? 8,
-        );
+        const mouseEvents = await readMouseEvents(take);
+        const signals = extractRecordingSignals(take, mouseEvents);
+        const suggestions = suggestForTake(signals, {
+          intent,
+          limit: limit ?? 8,
+        });
 
         return {
           success: true,
-          suggestions: recommendations.map((recommendation) => ({
-            id: recommendation.entry.manifest.id,
-            version: recommendation.entry.manifest.version,
-            title: recommendation.entry.manifest.title,
-            category: recommendation.entry.manifest.category,
-            durationMs: recommendation.entry.manifest.durationMs,
-            score: recommendation.score,
-            reasons: recommendation.reasons,
-            useWhen: recommendation.entry.manifest.useWhen,
+          signalsSummary: {
+            clicks: signals.clicks.length,
+            scrolls: signals.scrolls.length,
+            idleGaps: signals.idleGaps.length,
+            chapters: signals.chapters.length,
+          },
+          suggestions: suggestions.map((s) => ({
+            id: s.id,
+            primitiveId: s.primitiveId,
+            title: s.title,
+            category: s.category,
+            kind: s.kind,
+            startMs: s.startMs,
+            durationMs: s.durationMs,
+            vars: s.vars,
+            score: s.score,
+            reason: s.reason,
+            signalType: s.signalType,
+            ...(s.proposedCut ? { proposedCut: s.proposedCut } : {}),
           })),
+        };
+      },
+    }),
+
+    applyPrimitiveSuggestion: tool({
+      description:
+        'Apply a recording-aware suggestion from suggestPrimitivesForTake, inserting the parameterised primitive (or proposed dead-air cut) at the suggested timestamp.',
+      inputSchema: z.object({
+        takeId: takeIdSchema,
+        primitiveId: z.string().describe('Primitive id from suggestPrimitivesForTake'),
+        startMs: z.number().min(0).optional(),
+        vars: varsSchema,
+        proposedCut: z
+          .object({
+            startMs: z.number().min(0),
+            endMs: z.number().min(1),
+            reason: z.enum(['silence', 'idle']),
+          })
+          .optional(),
+      }),
+      execute: async ({ takeId, primitiveId, startMs, vars, proposedCut }) => {
+        const { take, error } = resolve(takeId);
+        if (!take) return { success: false, error };
+
+        const result = applyRecordingSuggestion(materializeProjectTracks(take), {
+          primitiveId,
+          startMs: startMs ?? 0,
+          vars: vars ?? {},
+          proposedCut,
+        });
+
+        if (result.error) {
+          return { success: false, error: result.error };
+        }
+
+        const saved = persist(result.take);
+        ctx.notify();
+        return {
+          success: true,
+          clipIds: result.clipIds,
+          cutAdded: Boolean(result.cutAdded),
+          project: {
+            takeId: saved.id,
+            trackCount: saved.tracks?.length ?? 0,
+            cutCount: saved.cuts.length,
+          },
+        };
+      },
+    }),
+
+    autoComposeTake: tool({
+      description:
+        'Build a small editable primitive composition from recording signals in one undoable project update. Returns the applied suggestions and clip ids. Dead-air cuts are excluded unless includeCuts is explicitly true.',
+      inputSchema: z.object({
+        takeId: takeIdSchema,
+        intent: z.string().optional(),
+        maxItems: z.number().int().min(1).max(12).optional(),
+        includeCuts: z.boolean().optional(),
+      }),
+      execute: async ({ takeId, intent, maxItems, includeCuts }) => {
+        const { take, error } = resolve(takeId);
+        if (!take) return { success: false, error };
+
+        const mouseEvents = await readMouseEvents(take);
+        const signals = extractRecordingSignals(take, mouseEvents);
+        const result = autoComposeTake(
+          materializeProjectTracks(take),
+          signals,
+          { intent, maxItems: maxItems ?? 5, includeCuts: includeCuts ?? false },
+        );
+        if (result.applied.length === 0) {
+          return {
+            success: true,
+            applied: [],
+            clipIds: [],
+            message: 'No compatible primitive suggestions were available to apply.',
+          };
+        }
+
+        const saved = persist(result.take);
+        ctx.notify();
+        return {
+          success: true,
+          applied: result.applied.map((suggestion) => ({
+            primitiveId: suggestion.primitiveId,
+            title: suggestion.title,
+            startMs: suggestion.startMs,
+            durationMs: suggestion.durationMs,
+            reason: suggestion.reason,
+            cut: suggestion.proposedCut,
+          })),
+          clipIds: result.clipIds,
+          project: {
+            takeId: saved.id,
+            trackCount: saved.tracks?.length ?? 0,
+            clipCount: (saved.tracks ?? []).reduce(
+              (count, track) => count + track.clips.length,
+              0,
+            ),
+            cutCount: saved.cuts.length,
+          },
         };
       },
     }),

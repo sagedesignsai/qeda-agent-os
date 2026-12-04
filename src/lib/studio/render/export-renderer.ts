@@ -51,6 +51,7 @@ import {
 } from './camera';
 import type { StudioComposeInput } from './compose';
 import { renderStudioFrame } from './frame-renderer';
+import { prepareCodePrimitiveFrames } from '../primitives/code/render';
 import { studioOverlayMediaUrl, type StudioOverlayAsset } from './overlays';
 import { drawStudioWindowChrome } from './frame';
 import {
@@ -751,6 +752,24 @@ export async function renderComposedStudioVideo(
         frameDeltaMs,
       );
 
+      // Sandboxed code primitives are sampled before the synchronous rasterizer
+      // runs. A broken sandbox degrades to an empty frame instead of failing the
+      // whole export.
+      let codePrimitiveFrames: Awaited<
+        ReturnType<typeof prepareCodePrimitiveFrames>
+      > | null = null;
+      try {
+        codePrimitiveFrames = await prepareCodePrimitiveFrames({
+          evaluatedTimeline,
+          width: dims.width,
+          height: dims.height,
+          signal: options?.signal,
+        });
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        console.warn('[studio export] code primitive frame failed', error);
+      }
+
       const input: StudioComposeInput = {
         width: dims.width,
         height: dims.height,
@@ -771,12 +790,14 @@ export async function renderComposedStudioVideo(
         tracks: context.tracks,
         clipAssets,
         clipInstances: context.clipInstances,
+        codePrimitiveFrames: codePrimitiveFrames?.frames,
         compTimeMs: sceneTimeMs,
         drawWindowChrome,
       };
 
       const tDraw0 = profileTimings ? performance.now() : 0;
       renderStudioFrame(ctx, input);
+      codePrimitiveFrames?.dispose();
 
       // Legacy Motion Cards survive only for single-scene projects. New scenes
       // are the replacement and must not be covered by a global overlay.

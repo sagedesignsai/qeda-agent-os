@@ -179,6 +179,13 @@ export function createStudioTools({
       resolveTake,
       persist: (take) => saveStudioTake(take),
       notify,
+      loadMouseEvents: async (take) => {
+        const eventsPath =
+          take.mouseEventsPath ||
+          path.join(getStudioStorageDir(take.id), 'mouse_events.json');
+        const raw = await fs.readFile(eventsPath, 'utf-8');
+        return JSON.parse(raw);
+      },
     }),
 
     // ─── 1. Take & Telemetry Inspection ───────────────────────────────────────

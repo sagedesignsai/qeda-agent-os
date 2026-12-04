@@ -2010,6 +2010,26 @@ export default function Studio() {
                     onToggleCollapse={toggleLeftPanel}
                     activeTab={contentTab}
                     onActiveTabChange={setContentTab}
+                    primitiveContext={
+                      activeTake
+                        ? {
+                            aspectRatio: activeTake.styling.aspectRatio,
+                            durationMs: effectiveDurationMs,
+                            hasRecording: Boolean(
+                              activeTake.videoPath ||
+                                activeTake.mediaAssets?.some((a) => a.kind === 'video'),
+                            ),
+                            hasAudio: Boolean(
+                              activeTake.audioPath ||
+                                activeTake.mediaAssets?.some((a) => a.kind === 'audio'),
+                            ),
+                            transcript: activeTake.captions
+                              .map((c) => c.text)
+                              .join(' ')
+                              .slice(0, 2000),
+                          }
+                        : undefined
+                    }
                   />
                 </ResizablePanel>
 

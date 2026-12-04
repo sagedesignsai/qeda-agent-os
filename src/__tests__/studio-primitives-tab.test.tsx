@@ -23,15 +23,23 @@ import { StudioPrimitivesTab } from '../components/studio/content/tabs/StudioPri
 import { getPrimitiveRegistry } from '../lib/studio/primitives/registry';
 import { timelineStore } from '../hooks/use-timeline-store';
 import type { AddClipHandler } from '../components/studio/content/items/ContentCardItem';
+import type { PrimitiveSelectionContext } from '../lib/studio/primitives/registry';
 
 jest.setTimeout(15000);
 
 const registry = getPrimitiveRegistry();
 
-function renderTab(onAddClip: AddClipHandler = jest.fn(async () => true)) {
+function renderTab(
+  onAddClip: AddClipHandler = jest.fn(async () => true),
+  selectionContext?: PrimitiveSelectionContext,
+) {
   render(
     <TooltipProvider>
-      <StudioPrimitivesTab onAddClip={onAddClip} registry={registry} />
+      <StudioPrimitivesTab
+        onAddClip={onAddClip}
+        registry={registry}
+        selectionContext={selectionContext}
+      />
     </TooltipProvider>,
   );
   return onAddClip as jest.Mock;
@@ -173,5 +181,19 @@ describe('StudioPrimitivesTab', () => {
     const setData = jest.fn();
     fireEvent.dragStart(card, { dataTransfer: { setData, effectAllowed: '' } });
     expect(setData).not.toHaveBeenCalled();
+  });
+
+  it('shows a recommended strip when recording selection context is provided', () => {
+    renderTab(undefined, {
+      aspectRatio: '16:9',
+      durationMs: 12000,
+      hasRecording: true,
+      hasAudio: true,
+      intent: 'click highlight',
+    });
+
+    expect(
+      screen.getByLabelText('Recommended for this recording'),
+    ).toBeInTheDocument();
   });
 });

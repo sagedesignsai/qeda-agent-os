@@ -90,7 +90,29 @@ describe('Studio Content Panel & Blank Project Flow', () => {
     } as unknown as typeof window.electron;
   });
 
-  it('renders StudioContentPanel with 5 tabs and defaults to Media tab', () => {
+  function openTabMenu() {
+    const trigger = screen.getByRole('button', {
+      name: /^(Media|Primitives|Text|Effects|Shapes|Audio)$/i,
+    });
+    fireEvent.pointerDown(trigger, {
+      button: 0,
+      ctrlKey: false,
+      pointerType: 'mouse',
+    });
+    fireEvent.pointerUp(trigger, {
+      button: 0,
+      ctrlKey: false,
+      pointerType: 'mouse',
+    });
+    return trigger;
+  }
+
+  function selectTab(label: string) {
+    openTabMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+  }
+
+  it('renders StudioContentPanel with 6 tabs and defaults to Media tab', () => {
     render(
       <TooltipProvider>
         <StudioContentPanel takes={mockTakes} onAddClip={jest.fn()} />
@@ -100,16 +122,12 @@ describe('Studio Content Panel & Blank Project Flow', () => {
     expect(
       screen.getByRole('button', { name: /^Media$/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Text$/i })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /^Effects$/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /^Shapes$/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /^Audio$/i }),
-    ).toBeInTheDocument();
+
+    openTabMenu();
+    for (const label of ['Media', 'Primitives', 'Text', 'Effects', 'Shapes', 'Audio']) {
+      expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
+    }
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     // In Media tab, we see import button and project recordings
     expect(screen.getByText('Import Media')).toBeInTheDocument();
@@ -126,7 +144,7 @@ describe('Studio Content Panel & Blank Project Flow', () => {
     );
 
     // Switch to Text tab
-    fireEvent.click(screen.getByRole('button', { name: /Text/i }));
+    selectTab('Text');
     expect(screen.getByText('Primary Heading')).toBeInTheDocument();
     expect(screen.getByText('Lower Third Badge')).toBeInTheDocument();
 
@@ -154,7 +172,7 @@ describe('Studio Content Panel & Blank Project Flow', () => {
       </TooltipProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Effects/i }));
+    selectTab('Effects');
     expect(screen.getByText('1.5x Focus Zoom')).toBeInTheDocument();
     expect(screen.getByText('2.0x Macro Punch-in')).toBeInTheDocument();
 
@@ -181,7 +199,7 @@ describe('Studio Content Panel & Blank Project Flow', () => {
       </TooltipProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Shapes$/i }));
+    selectTab('Shapes');
     expect(screen.getByText('Rectangle')).toBeInTheDocument();
     expect(screen.getByText('Custom Path')).toBeInTheDocument();
 
@@ -213,7 +231,7 @@ describe('Studio Content Panel & Blank Project Flow', () => {
       </TooltipProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Audio/i }));
+    selectTab('Audio');
     expect(screen.getByText('Fast Whoosh')).toBeInTheDocument();
     expect(screen.getByText('Success Chime')).toBeInTheDocument();
 

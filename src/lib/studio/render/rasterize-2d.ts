@@ -60,6 +60,8 @@ export interface RasterAssetRegistry {
   overlays?: ReadonlyMap<string, CanvasImageSource>;
   /** Preloaded assets (images, textures, etc.) for native primitives. */
   primitiveAssets?: ReadonlyMap<string, CanvasImageSource>;
+  /** Pre-rendered sandbox frames for code primitives, keyed by frame hash. */
+  codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** The take's source recording. */
   recordedVideo?: CanvasImageSource | null;
 }
@@ -172,7 +174,7 @@ export function rasterize2D(
         renderMotionCardOp(ctx, op, program);
         break;
       case 'primitive':
-        renderPrimitiveOp(ctx, op, registry);
+        renderPrimitiveOp(ctx, op, registry, program);
         break;
     }
 
@@ -470,8 +472,20 @@ function renderPrimitiveOp(
   ctx: CanvasRenderingContext2D,
   op: PrimitiveDrawOp,
   registry: RasterAssetRegistry,
+  program: FrameProgram,
 ): void {
   const handler = getNativePrimitiveHandler(op.entry);
-  if (!handler) return;
-  handler.paint(ctx, op, registry);
+  if (handler) {
+    handler.paint(ctx, op, registry);
+    return;
+  }
+
+  // Code primitive: draw the frame the sandbox pre-rendered for this time.
+  // A missing frame (preview before the first seek completes) draws nothing
+  // rather than a non-deterministic placeholder, so export parity stays exact.
+  const frame = op.codeFrameKey
+    ? registry.codePrimitiveFrames?.get(op.codeFrameKey)
+    : undefined;
+  if (!frame) return;
+  ctx.drawImage(frame, 0, 0, program.width, program.height);
 }

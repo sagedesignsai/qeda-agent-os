@@ -140,6 +140,42 @@ export function StudioInspector({
         <InspectorAccordionContext.Provider
           value={{ openTitle: openSection, setOpenTitle: setOpenSection }}
         >
+          {/* Empty State Guide */}
+          <div className="px-3 py-4 border-b border-border/40 bg-secondary/10">
+            <div className="rounded-lg bg-background/60 border border-border/40 p-4 flex flex-col gap-3">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-md bg-primary/10 border border-primary/20 text-primary shrink-0 mt-0.5">
+                  <SlidersIcon className="w-4 h-4" />
+                </div>
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <p className="text-xs font-semibold text-foreground">
+                    No Clip Selected
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Select a clip on the timeline to edit its properties, or adjust the global canvas settings below.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2 pt-2 border-t border-border/40">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quick Tips:</p>
+                <ul className="text-[11px] text-muted-foreground/80 space-y-1 ml-1">
+                  <li className="flex gap-1.5">
+                    <span className="text-primary/60">•</span>
+                    <span>Click a clip to select and edit it</span>
+                  </li>
+                  <li className="flex gap-1.5">
+                    <span className="text-primary/60">•</span>
+                    <span>Use Shift+Click for multi-select</span>
+                  </li>
+                  <li className="flex gap-1.5">
+                    <span className="text-primary/60">•</span>
+                    <span>Customize global canvas below</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-col">
             {/* 1. Canvas & Framing */}
             <GlobalFramingSection

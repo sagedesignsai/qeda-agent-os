@@ -52,6 +52,11 @@ import {
   type StudioComposeInput,
 } from '@/lib/studio/render/compose';
 import { renderStudioFrame } from '@/lib/studio/render/frame-renderer';
+import {
+  renderCodeFrameForItem,
+  resolveCodeFrameRequest,
+} from '@/lib/studio/primitives/code/render';
+import { disposeCodePrimitiveRuntime } from '@/lib/studio/primitives/code/runtime';
 import { computeCameraMotionBlur } from '@/lib/studio/render/gl-camera-fx';
 import { renderGpuEffectPass } from '@/lib/studio/render/gl-effect-pass';
 import { isGenerativeBackground } from '@/lib/studio/render/background-generator';
@@ -315,6 +320,78 @@ export function StudioCanvas({
     value: CanvasGradient;
   } | null>(null);
   const prevCameraRef = useRef<StudioCameraState>({ ...IDLE_CAMERA });
+
+  // Sandboxed code primitives render asynchronously; the preview keeps a small
+  // bounded cache and repaints when a frame arrives.
+  const codePrimitiveFramesRef = useRef<Map<string, CanvasImageSource>>(new Map());
+  const codePrimitiveInFlightRef = useRef<Set<string>>(new Set());
+  const codePrimitiveOrderRef = useRef<string[]>([]);
+  const scheduleRenderRef = useRef<() => void>(() => {});
+  // ImageBitmaps are full-resolution; keep the preview cache small enough that
+  // a long code-primitive clip cannot grow without bound.
+  const CODE_FRAME_CACHE_LIMIT = 12;
+  // Backpressure: the sandbox serializes seeks, so requesting a new frame for
+  // every animation tick would grow its queue faster than it drains.
+  const CODE_FRAME_INFLIGHT_LIMIT = 3;
+
+  const prefetchCodePrimitiveFrames = useCallback(
+    (frame: EditorTimelineFrame, width: number, height: number) => {
+      const items = [
+        ...frame.overlays,
+        ...frame.effects,
+        ...frame.video,
+        ...frame.captions,
+      ];
+      for (const item of items) {
+        if (item.itemType !== 'primitive') continue;
+        const request = resolveCodeFrameRequest({ item, width, height });
+        if (!request) continue;
+        const cache = codePrimitiveFramesRef.current;
+        if (cache.has(request.key) || codePrimitiveInFlightRef.current.has(request.key)) {
+          continue;
+        }
+        if (codePrimitiveInFlightRef.current.size >= CODE_FRAME_INFLIGHT_LIMIT) {
+          return;
+        }
+        codePrimitiveInFlightRef.current.add(request.key);
+        void renderCodeFrameForItem({ item, width, height })
+          .then((result) => {
+            if (!result) return;
+            cache.set(result.key, result.bitmap);
+            codePrimitiveOrderRef.current.push(result.key);
+            while (codePrimitiveOrderRef.current.length > CODE_FRAME_CACHE_LIMIT) {
+              const evicted = codePrimitiveOrderRef.current.shift();
+              if (!evicted) break;
+              const bitmap = cache.get(evicted);
+              cache.delete(evicted);
+              if (bitmap && 'close' in bitmap) {
+                (bitmap as ImageBitmap).close();
+              }
+            }
+            scheduleRenderRef.current();
+          })
+          .catch(() => {
+            // A failed primitive stays blank in preview; export logs its own error.
+          })
+          .finally(() => {
+            codePrimitiveInFlightRef.current.delete(request.key);
+          });
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      for (const bitmap of codePrimitiveFramesRef.current.values()) {
+        if ('close' in bitmap) (bitmap as ImageBitmap).close();
+      }
+      codePrimitiveFramesRef.current.clear();
+      codePrimitiveInFlightRef.current.clear();
+      codePrimitiveOrderRef.current.length = 0;
+      disposeCodePrimitiveRuntime();
+    };
+  }, []);
 
   const attachVideoRef = useCallback(
     (video: HTMLVideoElement | null) => {
@@ -770,6 +847,7 @@ export function StudioCanvas({
       if (disposed || document.hidden || animId !== null) return;
       animId = requestAnimationFrame(render);
     };
+    scheduleRenderRef.current = scheduleRender;
 
     const render = (now: number) => {
       animId = null;
@@ -898,6 +976,7 @@ export function StudioCanvas({
       }
 
       const evaluatedTimeline = evaluateEditorTimeline(tracksRef.current, compMs);
+      prefetchCodePrimitiveFrames(evaluatedTimeline, canvas.width, canvas.height);
       const nextVideoAspect = activeVideoAspectAtTime(
         tracksRef.current,
         compMs,
@@ -1003,6 +1082,7 @@ export function StudioCanvas({
         evaluatedTimeline,
         clipAssets: clipAssetsRef.current,
         clipInstances: clipInstanceAssetsRef.current,
+        codePrimitiveFrames: codePrimitiveFramesRef.current,
         compTimeMs:
           !isPlayingRef.current &&
           !video &&
@@ -1136,6 +1216,7 @@ export function StudioCanvas({
     scheduleRender();
     return () => {
       disposed = true;
+      scheduleRenderRef.current = () => {};
       if (animId !== null) cancelAnimationFrame(animId);
       unsubscribeTime();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -1490,6 +1571,21 @@ export function StudioCanvas({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Canvas Info Badge (Top-Right Corner) */}
+      <div className="absolute top-3 right-3 bg-black/70 border border-border/40 rounded-lg px-2.5 py-1.5 backdrop-blur-sm shadow-lg z-10">
+        <div className="flex items-center gap-3 text-xs font-mono">
+          <div className="flex items-center gap-1 text-muted-foreground">
+            <span className="text-primary/80 font-semibold">{canvasDims.width}</span>
+            <span className="text-muted-foreground/60">×</span>
+            <span className="text-primary/80 font-semibold">{canvasDims.height}</span>
+          </div>
+          <div className="w-px h-3 bg-border/40" />
+          <div className="text-muted-foreground">
+            <span className="text-primary/80 font-semibold">{styling.aspectRatio}</span>
+          </div>
+        </div>
       </div>
 
       {/* Placeholder when there is nothing to preview yet. */}

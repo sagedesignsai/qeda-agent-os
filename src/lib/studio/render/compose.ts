@@ -128,6 +128,8 @@ export interface StudioComposeInput {
   clipInstances?: ReadonlyMap<string, StudioOverlayAsset>;
   /** Preloaded assets (images, textures, etc.) keyed by asset path/id for native primitives. */
   primitiveAssets?: ReadonlyMap<string, StudioOverlayAsset>;
+  /** Pre-rendered frames for sandboxed code primitives, keyed by frame hash. */
+  codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** Composition time in ms (for animation evaluation; differs from source time when cuts exist). */
   compTimeMs?: number;
   /** Live transform preview while the canvas gizmo is being dragged. */

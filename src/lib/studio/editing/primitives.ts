@@ -8,7 +8,8 @@
  *   - `native` primitives land as a single `itemType: 'primitive'` clip whose
  *     `payload.primitive` carries `{ primitiveId, primitiveVersion, vars }`,
  *     rendered deterministically by the display-list pipeline.
- *   - `code` primitives remain blocked until the sandboxed runtime (phase 7).
+ *   - `code` primitives land the same way and are rendered by the sandboxed
+ *     iframe runtime through pre-captured `ImageBitmap` frames.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -18,6 +19,7 @@ import {
 } from '../primitives/manifest';
 import { materializePrimitive } from '../primitives/materialize';
 import { getNativePrimitiveHandler } from '../primitives/native/registry';
+import { hasCodePrimitiveSource } from '../primitives/code/sources';
 import {
   getPrimitiveRegistry,
   type PrimitiveRegistry,
@@ -82,13 +84,6 @@ export function insertPrimitive(
     };
   }
 
-  if (manifest.kind === 'code') {
-    return {
-      take,
-      error: `Primitive ${manifest.id} is a code primitive; sandboxed code primitives are not enabled yet`,
-    };
-  }
-
   const startMs = input.startMs ?? 0;
   if (!Number.isFinite(startMs) || startMs < 0) {
     return { take, error: 'startMs must be a finite number >= 0' };
@@ -108,11 +103,17 @@ export function insertPrimitive(
     };
   }
 
-  if (manifest.kind === 'native') {
-    if (!getNativePrimitiveHandler(manifest.execution.entry)) {
+  if (manifest.kind === 'native' || manifest.kind === 'code') {
+    if (manifest.kind === 'native' && !getNativePrimitiveHandler(manifest.execution.entry)) {
       return {
         take,
         error: `No native renderer registered for "${manifest.execution.entry}" (${manifest.id})`,
+      };
+    }
+    if (manifest.kind === 'code' && !hasCodePrimitiveSource(manifest.execution.entry)) {
+      return {
+        take,
+        error: `No sandboxed source registered for "${manifest.execution.entry}" (${manifest.id})`,
       };
     }
     const durationMs = resolveDurationMs(manifest, resolved.vars);
@@ -200,7 +201,7 @@ export function setPrimitiveVars(
   if (!primitive) {
     return {
       take,
-      error: `Clip ${input.clipId} is not a native primitive clip`,
+      error: `Clip ${input.clipId} is not a primitive clip`,
     };
   }
 

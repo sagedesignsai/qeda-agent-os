@@ -376,7 +376,7 @@ export const stepCounterNativeHandler: NativePrimitiveHandler<StepCounterLayout>
       ctx.roundRect(rx, ry, 28, 28, 14);
       ctx.fillStyle = row.active ? d.accent : 'rgba(30, 41, 59, 0.9)';
       ctx.fill();
-      ctx.strokeStyle = d.active ? '#ffffff' : 'rgba(148, 163, 184, 0.45)';
+      ctx.strokeStyle = row.active ? '#ffffff' : 'rgba(148, 163, 184, 0.45)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 

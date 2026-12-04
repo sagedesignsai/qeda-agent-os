@@ -793,7 +793,7 @@ export function materializePrimitive(
   if (manifest.kind !== 'recipe') {
     return {
       success: false,
-      error: `Primitive ${manifest.id} is a ${manifest.kind} primitive; only recipes can be inserted until the native renderer ships`,
+      error: `Primitive ${manifest.id} is a ${manifest.kind} primitive; recipes materialise into clips and are inserted through the editing layer, not this materialiser`,
     };
   }
 

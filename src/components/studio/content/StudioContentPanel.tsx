@@ -18,8 +18,15 @@ import {
   ShapesIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
+  ChevronDownIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { StudioMediaTab } from './tabs/StudioMediaTab';
 import { StudioTextTab } from './tabs/StudioTextTab';
 import { StudioEffectsTab } from './tabs/StudioEffectsTab';
@@ -27,7 +34,10 @@ import { StudioAudioTab } from './tabs/StudioAudioTab';
 import { StudioShapesTab } from './tabs/StudioShapesTab';
 import { StudioPrimitivesTab } from './tabs/StudioPrimitivesTab';
 import type { AddClipHandler } from './items/ContentCardItem';
-import { getPrimitiveRegistry } from '@/lib/studio/primitives/registry';
+import {
+  getPrimitiveRegistry,
+  type PrimitiveSelectionContext,
+} from '@/lib/studio/primitives/registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
 
 export type ContentTab =
@@ -48,6 +58,7 @@ interface StudioContentPanelProps {
   /** Controlled active tab, so the command bar can reveal Shapes. */
   activeTab?: ContentTab;
   onActiveTabChange?: (tab: ContentTab) => void;
+  primitiveContext?: PrimitiveSelectionContext;
 }
 
 export function StudioContentPanel({
@@ -59,6 +70,7 @@ export function StudioContentPanel({
   onToggleCollapse,
   activeTab: controlledTab,
   onActiveTabChange,
+  primitiveContext,
 }: StudioContentPanelProps) {
   const [internalTab, setInternalTab] = useState<ContentTab>('media');
   const activeTab = controlledTab ?? internalTab;
@@ -66,6 +78,26 @@ export function StudioContentPanel({
     if (controlledTab === undefined) setInternalTab(tab);
     onActiveTabChange?.(tab);
   };
+
+  const getTabInfo = (tab: ContentTab) => {
+    switch (tab) {
+      case 'media':
+        return { icon: FilmIcon, label: 'Media' };
+      case 'primitives':
+        return { icon: BlocksIcon, label: 'Primitives' };
+      case 'text':
+        return { icon: TypeIcon, label: 'Text' };
+      case 'effects':
+        return { icon: SparklesIcon, label: 'Effects' };
+      case 'shapes':
+        return { icon: ShapesIcon, label: 'Shapes' };
+      case 'audio':
+        return { icon: MusicIcon, label: 'Audio' };
+    }
+  };
+
+  const currentTabInfo = getTabInfo(activeTab);
+  const CurrentIcon = currentTabInfo.icon;
 
   if (isCollapsed) {
     return (
@@ -160,93 +192,47 @@ export function StudioContentPanel({
 
   return (
     <div className="w-full bg-card/40 border-r border-border/30 flex flex-col h-full select-none">
-      {/* ── Compact Tab Header (Dense Layout with Transitions) ─────────────────── */}
-      <div className="h-9 border-b border-border/40 px-2 flex items-center justify-between gap-0.5 bg-background/20 shrink-0">
-        <div className="flex items-center gap-0.5">
-          <Button
-            variant={activeTab === 'media' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('media')}
-            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
-              activeTab === 'media'
-                ? 'bg-primary/10 text-primary border border-primary/30'
-                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-            }`}
-          >
-            <FilmIcon className="w-3 h-3" />
-            <span className="hidden sm:inline">Media</span>
-          </Button>
-
-          <Button
-            variant={activeTab === 'primitives' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('primitives')}
-            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
-              activeTab === 'primitives'
-                ? 'bg-primary/10 text-primary border border-primary/30'
-                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-            }`}
-          >
-            <BlocksIcon className="w-3 h-3" />
-            <span className="hidden sm:inline">Primitives</span>
-          </Button>
-
-          <Button
-            variant={activeTab === 'text' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('text')}
-            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
-              activeTab === 'text'
-                ? 'bg-primary/10 text-primary border border-primary/30'
-                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-            }`}
-          >
-            <TypeIcon className="w-3 h-3" />
-            <span className="hidden sm:inline">Text</span>
-          </Button>
-
-          <Button
-            variant={activeTab === 'effects' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('effects')}
-            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
-              activeTab === 'effects'
-                ? 'bg-primary/10 text-primary border border-primary/30'
-                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-            }`}
-          >
-            <SparklesIcon className="w-3 h-3" />
-            <span className="hidden sm:inline">Effects</span>
-          </Button>
-
-          <Button
-            variant={activeTab === 'shapes' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('shapes')}
-            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
-              activeTab === 'shapes'
-                ? 'bg-primary/10 text-primary border border-primary/30'
-                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-            }`}
-          >
-            <ShapesIcon className="w-3 h-3" />
-            <span className="hidden sm:inline">Shapes</span>
-          </Button>
-
-          <Button
-            variant={activeTab === 'audio' ? 'secondary' : 'ghost'}
-            size="sm"
-            onClick={() => setActiveTab('audio')}
-            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
-              activeTab === 'audio'
-                ? 'bg-primary/10 text-primary border border-primary/30'
-                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-            }`}
-          >
-            <MusicIcon className="w-3 h-3" />
-            <span className="hidden sm:inline">Audio</span>
-          </Button>
-        </div>
+      {/* ── Dropdown Tab Selector Header (Dense Layout) ─────────────────────────── */}
+      <div className="h-9 border-b border-border/40 px-2 flex items-center justify-between gap-2 bg-background/20 shrink-0">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2.5 text-xs gap-1.5 font-medium flex-1 justify-start text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-all duration-200"
+            >
+              <CurrentIcon className="w-3 h-3 shrink-0" />
+              <span className="truncate">{currentTabInfo.label}</span>
+              <ChevronDownIcon className="w-3 h-3 ml-auto shrink-0" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-40">
+            <DropdownMenuItem onSelect={() => setActiveTab('media')}>
+              <FilmIcon className="mr-2 h-4 w-4" />
+              <span>Media</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveTab('primitives')}>
+              <BlocksIcon className="mr-2 h-4 w-4" />
+              <span>Primitives</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveTab('text')}>
+              <TypeIcon className="mr-2 h-4 w-4" />
+              <span>Text</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveTab('effects')}>
+              <SparklesIcon className="mr-2 h-4 w-4" />
+              <span>Effects</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveTab('shapes')}>
+              <ShapesIcon className="mr-2 h-4 w-4" />
+              <span>Shapes</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveTab('audio')}>
+              <MusicIcon className="mr-2 h-4 w-4" />
+              <span>Audio</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         {/* Collapse Button */}
         {onToggleCollapse && (
@@ -254,7 +240,7 @@ export function StudioContentPanel({
             variant="ghost"
             size="icon"
             onClick={onToggleCollapse}
-            className="h-6 w-6 text-muted-foreground hover:text-foreground ml-auto"
+            className="h-6 w-6 text-muted-foreground hover:text-foreground shrink-0"
             title="Collapse content library"
           >
             <PanelLeftCloseIcon className="w-3 h-3" />
@@ -276,6 +262,7 @@ export function StudioContentPanel({
           <StudioPrimitivesTab
             onAddClip={onAddClip}
             registry={getPrimitiveRegistry()}
+            selectionContext={primitiveContext}
           />
         )}
         {activeTab === 'text' && <StudioTextTab onAddClip={onAddClip} />}

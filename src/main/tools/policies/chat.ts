@@ -251,12 +251,15 @@ export const chatToolPolicies: ToolPolicyMap = {
   // Reading the shelf is observation; inserting one primitive materialises
   // ordinary editable clips inside one project, so it is the same class as the
   // rest of the multi-track verbs. Deliberately identical to policies/studio.ts
-  // so the same insert meets the same friction on both surfaces.
+  // Keep recording analysis and composition policy aligned with the Studio agent.
   listPrimitives: t('read'),
   describePrimitive: t('read'),
+  analyzeTakeSignals: t('read'),
   suggestPrimitivesForTake: t('read'),
   insertPrimitive: t('write-local'),
   setPrimitiveVars: t('write-local'),
+  applyPrimitiveSuggestion: t('write-local'),
+  autoComposeTake: t('write-local'),
 
   // ── Browser Use (tools/browser-use.ts) ──────────────────────────────────────
   openBrowser: t('network'),

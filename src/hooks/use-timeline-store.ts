@@ -652,6 +652,44 @@ class TimelineStore {
     return track;
   };
 
+  deleteTrack = (trackId: string) => {
+    const track = this.state.tracks.find((t) => t.id === trackId);
+    if (!track) return false;
+
+    this.recordSnapshot();
+    const updatedTracks = this.state.tracks.filter((t) => t.id !== trackId);
+    const durationMs = durationForTracks(updatedTracks);
+    const previousTimeMs = this.state.currentTimeMs;
+    const currentTimeMs = Math.min(previousTimeMs, durationMs);
+    
+    this.state = {
+      ...this.state,
+      tracks: updatedTracks,
+      durationMs,
+      currentTimeMs,
+      selectedTrackId: this.state.selectedTrackId === trackId ? null : this.state.selectedTrackId,
+      scrollTimeMs: Math.min(this.state.scrollTimeMs, durationMs),
+    };
+    this.notify();
+    if (currentTimeMs !== previousTimeMs) this.notifyTime(currentTimeMs);
+    this.commitTrackChange();
+    return true;
+  };
+
+  renameTrack = (trackId: string, newName: string) => {
+    if (!this.state.tracks.some((track) => track.id === trackId)) return false;
+    this.recordSnapshot();
+    this.state = {
+      ...this.state,
+      tracks: this.state.tracks.map((t) =>
+        t.id === trackId ? { ...t, name: newName } : t,
+      ),
+    };
+    this.notify();
+    this.commitTrackChange();
+    return true;
+  };
+
   // ── Clip Operations (Slicing, Trimming, Moving) ────────────────────────────
 
   splitClipAt = (trackId: string, clipId: string, splitTimeMs: number) => {

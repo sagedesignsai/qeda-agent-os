@@ -24,6 +24,7 @@
 import { STUDIO_EFFECTS } from '../effects/catalog';
 import type { StudioEffectType } from '../types';
 import { STUDIO_ZOOM_PRESETS } from '../effects/zoom-presets';
+import { registerBuiltinCodePrimitives } from './code/builtin-sources';
 import {
   parsePrimitiveManifest,
   type PrimitiveCategory,
@@ -1098,7 +1099,88 @@ function nativeManifests(): PrimitiveManifest[] {
   ];
 }
 
+// ── Code primitives (tier 3) ─────────────────────────────────────────────────
+
+function codeManifests(): PrimitiveManifest[] {
+  return [
+    manifest({
+      slug: 'code-aurora',
+      title: 'Aurora Background',
+      description:
+        'Sandboxed WebGL aurora that drifts behind the composition. Two brand colours, no assets.',
+      kind: 'code',
+      category: 'background',
+      tags: ['background', 'webgl', 'shader', 'aurora', 'brand', 'code'],
+      durationMs: 6000,
+      useWhen:
+        'A launch, hook or title beat needs a living branded backdrop behind the recording.',
+      avoidWhen:
+        'The frame must stay flat and technical, or the foreground text is low-contrast.',
+      pairsWith: ['qeda.core/code-kinetic-type', 'qeda.core/code-particle-intro'],
+      entry: 'code/aurora',
+      capabilities: { network: false },
+      space: 'screen',
+      layer: 'background',
+      variables: [
+        colorVar('accent', 'Deep colour', '#4f46e5'),
+        colorVar('accent2', 'Highlight colour', '#22d3ee'),
+        timeVar(6000),
+      ],
+    }),
+    manifest({
+      slug: 'code-kinetic-type',
+      title: 'Kinetic Type',
+      description:
+        'Words rise into place with a restrained stagger and an accent underline.',
+      kind: 'code',
+      category: 'typography',
+      tags: ['text', 'kinetic', 'title', 'stagger', 'code'],
+      durationMs: 4000,
+      useWhen:
+        'A short phrase should land word by word instead of appearing as one block.',
+      avoidWhen:
+        'The line is long enough to wrap, or the frame already carries a caption.',
+      pairsWith: ['qeda.core/code-aurora'],
+      entry: 'code/kinetic-type',
+      capabilities: { network: false },
+      space: 'screen',
+      layer: 'overlay',
+      variables: [
+        textVar('text', 'Phrase', 'Built for motion'),
+        colorVar('accent', 'Accent', '#a5b4fc'),
+        timeVar(4000),
+      ],
+    }),
+    manifest({
+      slug: 'code-particle-intro',
+      title: 'Particle Intro',
+      description:
+        'A deterministic constellation gathers into a wordmark, then holds.',
+      kind: 'code',
+      category: 'template',
+      tags: ['intro', 'particles', 'logo', 'launch', 'code'],
+      durationMs: 3000,
+      useWhen: 'The film opens cold and needs a generated, asset-free logo beat.',
+      avoidWhen:
+        'The brand mark is already established, or the beat must feel quiet and static.',
+      pairsWith: ['qeda.core/code-aurora'],
+      entry: 'code/particle-intro',
+      capabilities: { network: false },
+      space: 'screen',
+      layer: 'overlay',
+      variables: [
+        stringVar('wordmark', 'Wordmark', 'QEDA'),
+        colorVar('accent', 'Particle colour', '#818cf8'),
+        numberVar('density', 'Particles', 120, { min: 40, max: 220, step: 10 }),
+        timeVar(3000),
+      ],
+    }),
+  ];
+}
+
 // ── Pack ─────────────────────────────────────────────────────────────────────
+
+registerBuiltinCodePrimitives();
 
 function buildCorePack(): PrimitivePack {
   return {
@@ -1114,6 +1196,7 @@ function buildCorePack(): PrimitivePack {
       ...shapeManifests(),
       ...recipeManifests(),
       ...nativeManifests(),
+      ...codeManifests(),
     ],
   };
 }

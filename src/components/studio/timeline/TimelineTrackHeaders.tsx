@@ -28,6 +28,8 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   PlusIcon,
+  Trash2Icon,
+  Edit2Icon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -38,6 +40,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -46,6 +55,7 @@ import {
   timelineStore,
   useTimelineState,
 } from '@/hooks/use-timeline-store';
+import { toast } from 'sonner';
 import type { TrackType } from '@/lib/studio-types';
 import {
   buildTimelineRows,
@@ -192,19 +202,21 @@ function TrackHeaderRow({
   const canMoveDown = position >= 0 && position < siblings.length - 1;
 
   return (
-    <div
-      data-row-kind="track"
-      data-selected={selected ? 'true' : 'false'}
-      style={{ height: `${row.height}px` }}
-      className={`flex items-center justify-between pl-1 pr-2 border-b border-border/30 transition-colors cursor-pointer ${
-        track.locked
-          ? 'bg-secondary/40 opacity-70'
-          : selected
-            ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
-            : 'bg-transparent hover:bg-secondary/20'
-      }`}
-      onClick={() => timelineStore.setSelectedTrackId(track.id)}
-    >
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          data-row-kind="track"
+          data-selected={selected ? 'true' : 'false'}
+          style={{ height: `${row.height}px` }}
+          className={`flex items-center justify-between pl-1 pr-2 border-b border-border/30 transition-colors cursor-pointer ${
+            track.locked
+              ? 'bg-secondary/40 opacity-70'
+              : selected
+                ? 'bg-primary/[0.08] hover:bg-primary/[0.12]'
+                : 'bg-transparent hover:bg-secondary/20'
+          }`}
+          onClick={() => timelineStore.setSelectedTrackId(track.id)}
+        >
       {/* Expand / collapse animation & effect lanes */}
       <div className="w-4 shrink-0 flex items-center justify-center">
         {row.canExpand ? (
@@ -240,9 +252,16 @@ function TrackHeaderRow({
       {/* Title & Icon */}
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         {getTrackIcon(track.type)}
-        <span className="text-xs font-medium truncate text-foreground/90">
-          {track.name}
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="text-xs font-medium truncate text-foreground/90 cursor-help">
+              {track.name}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="right" className="text-xs max-w-xs">
+            {track.name}
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Track Control Buttons (Reorder, Lock, Eye, Mute) */}
@@ -351,7 +370,96 @@ function TrackHeaderRow({
           </div>
         )}
       </div>
-    </div>
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-48">
+        <ContextMenuItem 
+          onSelect={() => {
+            const newName = window.prompt('Track name:', track.name);
+            if (newName && newName.trim()) {
+              timelineStore.renameTrack(track.id, newName.trim());
+              toast.success(`Track renamed to "${newName.trim()}"`);
+            }
+          }}
+        >
+          <Edit2Icon className="mr-2 h-4 w-4" />
+          <span>Rename Track</span>
+        </ContextMenuItem>
+        
+        <ContextMenuSeparator />
+        
+        <ContextMenuItem disabled={!canMoveUp} onSelect={() => canMoveUp && timelineStore.reorderTrack(track.id, -1)}>
+          <ChevronUpIcon className="mr-2 h-4 w-4" />
+          <span>Move Up</span>
+        </ContextMenuItem>
+        
+        <ContextMenuItem disabled={!canMoveDown} onSelect={() => canMoveDown && timelineStore.reorderTrack(track.id, 1)}>
+          <ChevronDownIcon className="mr-2 h-4 w-4" />
+          <span>Move Down</span>
+        </ContextMenuItem>
+        
+        <ContextMenuSeparator />
+        
+        <ContextMenuItem onSelect={() => timelineStore.toggleTrackLock(track.id)}>
+          {track.locked ? (
+            <>
+              <UnlockIcon className="mr-2 h-4 w-4" />
+              <span>Unlock Track</span>
+            </>
+          ) : (
+            <>
+              <LockIcon className="mr-2 h-4 w-4" />
+              <span>Lock Track</span>
+            </>
+          )}
+        </ContextMenuItem>
+        
+        <ContextMenuItem onSelect={() => timelineStore.toggleTrackVisibility(track.id)}>
+          {track.visible ? (
+            <>
+              <EyeOffIcon className="mr-2 h-4 w-4" />
+              <span>Hide Track</span>
+            </>
+          ) : (
+            <>
+              <EyeIcon className="mr-2 h-4 w-4" />
+              <span>Show Track</span>
+            </>
+          )}
+        </ContextMenuItem>
+        
+        {track.type === 'audio' && (
+          <ContextMenuItem onSelect={() => timelineStore.toggleTrackMute(track.id)}>
+            {track.muted ? (
+              <>
+                <Volume2Icon className="mr-2 h-4 w-4" />
+                <span>Unmute Audio</span>
+              </>
+            ) : (
+              <>
+                <VolumeXIcon className="mr-2 h-4 w-4" />
+                <span>Mute Audio</span>
+              </>
+            )}
+          </ContextMenuItem>
+        )}
+        
+        <ContextMenuSeparator />
+        
+        <ContextMenuItem 
+          onSelect={() => {
+            if (window.confirm(`Delete "${track.name}" and all its clips?`)) {
+              timelineStore.deleteTrack(track.id);
+              toast.success(`Track "${track.name}" deleted`);
+            }
+          }}
+          className="text-destructive focus:text-destructive focus:bg-destructive/10"
+        >
+          <Trash2Icon className="mr-2 h-4 w-4" />
+          <span>Delete Track</span>
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

@@ -88,14 +88,17 @@ describe('primitive manifest contract', () => {
 
   it('gives every built-in primitive selection metadata', () => {
     let nativeCount = 0;
+    let codeCount = 0;
     for (const manifest of CORE_PACK.primitives) {
       expect(manifest.useWhen.length).toBeGreaterThan(0);
       expect(manifest.avoidWhen.length).toBeGreaterThan(0);
-      expect(['recipe', 'native']).toContain(manifest.kind);
+      expect(['recipe', 'native', 'code']).toContain(manifest.kind);
       expect(manifest.variables.length).toBeGreaterThan(0);
       if (manifest.kind === 'native') nativeCount += 1;
+      if (manifest.kind === 'code') codeCount += 1;
     }
     expect(nativeCount).toBeGreaterThanOrEqual(10);
+    expect(codeCount).toBeGreaterThanOrEqual(3);
   });
 
   it('rejects a code primitive that needs the network while rendering', () => {
@@ -355,7 +358,7 @@ describe('insertPrimitive', () => {
     expect(clipsOf(result.take)).toHaveLength(0);
   });
 
-  it('inserts native primitives as a single primitive clip and refuses code primitives', () => {
+  it('inserts native and code primitives as single primitive clips and rejects unregistered code entries', () => {
     const inserted = insertPrimitive(emptyTake(), {
       primitiveId: 'qeda.core/native-click-ripple',
       startMs: 1500,
@@ -398,7 +401,19 @@ describe('insertPrimitive', () => {
       { primitiveId: code.manifest.id },
       registry,
     );
-    expect(codeResult.error).toMatch(/code primitives are not enabled/);
+    expect(codeResult.error).toMatch(/No sandboxed source registered/);
+
+    const builtinCode = insertPrimitive(emptyTake(), {
+      primitiveId: 'qeda.core/code-aurora',
+      startMs: 500,
+    });
+    expect(builtinCode.error).toBeUndefined();
+    expect(builtinCode.clipIds).toHaveLength(1);
+    const codeClips = clipsOf(builtinCode.take);
+    expect(codeClips[0].itemType).toBe('primitive');
+    expect(codeClips[0].payload?.primitive?.primitiveId).toBe(
+      'qeda.core/code-aurora',
+    );
   });
 
   it('updates native primitive variables via setPrimitiveVars and rejects unknown keys', () => {

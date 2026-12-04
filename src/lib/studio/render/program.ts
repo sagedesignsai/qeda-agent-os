@@ -65,6 +65,10 @@ import {
 } from '../primitives/manifest';
 import { getPrimitiveRegistry } from '../primitives/registry';
 import { getNativePrimitiveHandler } from '../primitives/native/registry';
+import {
+  codePrimitiveFrameIndex,
+  codePrimitiveFrameKey,
+} from '../primitives/code/frames';
 import type {
   NativePrimitiveLayoutContext,
   NativeRect,
@@ -869,13 +873,14 @@ function buildPrimitiveOps(
       registry.get(payload.primitiveId);
     const entry = manifest?.execution.entry ?? payload.primitiveId;
     const handler = getNativePrimitiveHandler(entry);
-    if (!handler) continue;
+    const isCode = manifest?.kind === 'code';
+    if (!handler && !isCode) continue;
 
     const vars = manifest
       ? resolvePrimitiveVars(manifest, payload.vars).vars
       : { ...payload.vars };
-    const layer: PrimitiveLayer = manifest?.layer ?? handler.layer;
-    const space = manifest?.space ?? handler.space;
+    const layer: PrimitiveLayer = manifest?.layer ?? handler?.layer ?? 'overlay';
+    const space = manifest?.space ?? handler?.space ?? 'screen';
 
     const durationMs = Math.max(1, clip.durationMs);
     const progress = clamp01(localTimeMs / durationMs);
@@ -921,7 +926,7 @@ function buildPrimitiveOps(
       assets: input.assets,
     };
 
-    const layoutData = handler.layout(layoutCtx);
+    const layoutData = handler ? handler.layout(layoutCtx) : {};
 
     const anim = evaluateClipAtTime(
       clip.durationMs,
@@ -976,6 +981,16 @@ function buildPrimitiveOps(
       durationMs,
       compTimeMs: input.compTimeMs,
       layoutData,
+      codeFrameKey: isCode
+        ? codePrimitiveFrameKey({
+            primitiveId: payload.primitiveId,
+            primitiveVersion: payload.primitiveVersion,
+            vars,
+            width: input.width,
+            height: input.height,
+            frameIndex: codePrimitiveFrameIndex(localTimeMs),
+          })
+        : undefined,
       transform: composeMatrices(baseMatrix, localMatrix),
       opacity: (kf.opacity ?? clip.payload?.opacity ?? 1) * anim.opacity,
       blendMode: (clip.payload?.blendMode ?? 'source-over') as any,
