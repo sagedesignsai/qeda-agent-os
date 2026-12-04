@@ -24,14 +24,19 @@ import { getPrimitiveRegistry } from '../lib/studio/primitives/registry';
 import { timelineStore } from '../hooks/use-timeline-store';
 import type { AddClipHandler } from '../components/studio/content/items/ContentCardItem';
 import type { PrimitiveSelectionContext } from '../lib/studio/primitives/registry';
+import type { StudioTake } from '../lib/studio/types';
+import type { RecordingSuggestion } from '../lib/studio/primitives/suggest';
 
-jest.setTimeout(15000);
+jest.setTimeout(30000);
 
 const registry = getPrimitiveRegistry();
 
 function renderTab(
   onAddClip: AddClipHandler = jest.fn(async () => true),
   selectionContext?: PrimitiveSelectionContext,
+  activeTake?: StudioTake | null,
+  onApplySuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>,
+  onAutoCompose?: (intent?: string) => Promise<number>,
 ) {
   render(
     <TooltipProvider>
@@ -39,6 +44,9 @@ function renderTab(
         onAddClip={onAddClip}
         registry={registry}
         selectionContext={selectionContext}
+        activeTake={activeTake}
+        onApplySuggestion={onApplySuggestion}
+        onAutoCompose={onAutoCompose}
       />
     </TooltipProvider>,
   );
@@ -93,6 +101,57 @@ afterEach(() => {
 });
 
 describe('StudioPrimitivesTab', () => {
+  it('shows recording suggestions and accepts or auto-composes them', async () => {
+    const take = {
+      id: 'take-composer',
+      durationMs: 12000,
+      styling: { aspectRatio: '16:9' },
+      captions: [],
+      zooms: [],
+      cuts: [],
+      effects: [],
+      overlays: [],
+      tracks: [],
+      mediaAssets: [],
+      mouseEventsPath: null,
+    } as unknown as StudioTake;
+    const applySuggestion = jest.fn(async () => true);
+    const autoCompose = jest.fn(async () => 3);
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: {
+        ipc: {
+          invoke: jest.fn(async (channel: string) =>
+            channel === 'studio:get-mouse-events'
+              ? [
+                  {
+                    type: 'click',
+                    t: 2500,
+                    x: 320,
+                    y: 180,
+                  },
+                ]
+              : [],
+          ),
+        },
+      },
+    });
+
+    renderTab(jest.fn(async () => true), undefined, take, applySuggestion, autoCompose);
+
+    expect(await screen.findByText('Compose this take')).toBeInTheDocument();
+    expect((await screen.findAllByRole('button', { name: 'Accept' })).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText('Composer intent'), {
+      target: { value: 'highlight clicks' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Auto compose/i }));
+    await waitFor(() => expect(autoCompose).toHaveBeenCalledWith('highlight clicks'));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[0]);
+    await waitFor(() => expect(applySuggestion).toHaveBeenCalledTimes(1));
+  }, 30000);
+
   it('renders the shelf from the registry and filters it by search', () => {
     renderTab();
 

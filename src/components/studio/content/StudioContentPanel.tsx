@@ -39,6 +39,8 @@ import {
   type PrimitiveSelectionContext,
 } from '@/lib/studio/primitives/registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
+import type { StudioTake } from '@/lib/studio/types';
+import type { RecordingSuggestion } from '@/lib/studio/primitives/suggest';
 
 export type ContentTab =
   | 'media'
@@ -59,6 +61,9 @@ interface StudioContentPanelProps {
   activeTab?: ContentTab;
   onActiveTabChange?: (tab: ContentTab) => void;
   primitiveContext?: PrimitiveSelectionContext;
+  activeTake?: StudioTake | null;
+  onApplyRecordingSuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>;
+  onAutoComposeTake?: (intent?: string) => Promise<number>;
 }
 
 export function StudioContentPanel({
@@ -71,6 +76,9 @@ export function StudioContentPanel({
   activeTab: controlledTab,
   onActiveTabChange,
   primitiveContext,
+  activeTake,
+  onApplyRecordingSuggestion,
+  onAutoComposeTake,
 }: StudioContentPanelProps) {
   const [internalTab, setInternalTab] = useState<ContentTab>('media');
   const activeTab = controlledTab ?? internalTab;
@@ -263,6 +271,9 @@ export function StudioContentPanel({
             onAddClip={onAddClip}
             registry={getPrimitiveRegistry()}
             selectionContext={primitiveContext}
+            activeTake={activeTake}
+            onApplySuggestion={onApplyRecordingSuggestion}
+            onAutoCompose={onAutoComposeTake}
           />
         )}
         {activeTab === 'text' && <StudioTextTab onAddClip={onAddClip} />}

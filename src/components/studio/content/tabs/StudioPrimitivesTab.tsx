@@ -17,7 +17,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BlocksIcon,
@@ -26,6 +26,7 @@ import {
   SparklesIcon,
   TypeIcon,
   ZoomInIcon,
+  WandSparklesIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
@@ -49,11 +50,21 @@ import type {
   PrimitiveSelectionContext,
 } from '@/lib/studio/primitives/registry';
 import { timelineStore } from '@/hooks/use-timeline-store';
+import type { StudioTake } from '@/lib/studio/types';
+import type { MouseTrackerEvent } from '@/lib/studio/types';
+import { extractRecordingSignals } from '@/lib/studio/primitives/signals';
+import {
+  suggestForTake,
+  type RecordingSuggestion,
+} from '@/lib/studio/primitives/suggest';
 
 interface StudioPrimitivesTabProps {
   onAddClip: AddClipHandler;
   registry: PrimitiveRegistry;
   selectionContext?: PrimitiveSelectionContext;
+  activeTake?: StudioTake | null;
+  onApplySuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>;
+  onAutoCompose?: (intent?: string) => Promise<number>;
 }
 
 const CATEGORY_LABELS: Record<PrimitiveCategory, string> = {
@@ -130,11 +141,58 @@ export function StudioPrimitivesTab({
   onAddClip,
   registry,
   selectionContext,
+  activeTake,
+  onApplySuggestion,
+  onAutoCompose,
 }: StudioPrimitivesTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<'all' | PrimitiveCategory>('all');
   const [pending, setPending] = useState<PrimitiveManifest | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [intent, setIntent] = useState('');
+  const [suggestions, setSuggestions] = useState<RecordingSuggestion[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const [composerBusy, setComposerBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeTake) {
+      setSuggestions([]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setSuggestionsLoading(true);
+    const timer = window.setTimeout(() => {
+      void window.electron.ipc
+        .invoke<MouseTrackerEvent[]>('studio:get-mouse-events', {
+          takeId: activeTake.id,
+        })
+        .then((mouseEvents) => {
+          if (cancelled) return;
+          const signals = extractRecordingSignals(activeTake, mouseEvents ?? []);
+          setSuggestions(
+            suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+          );
+        })
+        .catch(() => {
+          if (cancelled) return;
+          const signals = extractRecordingSignals(activeTake, []);
+          setSuggestions(
+            suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+          );
+        })
+        .finally(() => {
+          if (!cancelled) setSuggestionsLoading(false);
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTake, intent, registry]);
 
   const categories = useMemo(() => registry.categories(), [registry]);
   const recommendations = useMemo(
@@ -255,6 +313,29 @@ export function StudioPrimitivesTab({
     setDialogOpen(true);
   };
 
+  const acceptSuggestion = async (suggestion: RecordingSuggestion) => {
+    if (!onApplySuggestion) return;
+    setComposerBusy(true);
+    try {
+      const accepted = await onApplySuggestion(suggestion);
+      if (accepted) {
+        setSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
+      }
+    } finally {
+      setComposerBusy(false);
+    }
+  };
+
+  const autoCompose = async () => {
+    if (!onAutoCompose) return;
+    setComposerBusy(true);
+    try {
+      await onAutoCompose(intent.trim() || undefined);
+    } finally {
+      setComposerBusy(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col gap-2 overflow-y-auto overflow-x-hidden pr-1">
       <div className="relative shrink-0">
@@ -267,6 +348,79 @@ export function StudioPrimitivesTab({
           className="h-8 border-border/40 bg-secondary/30 pl-8 text-xs focus-visible:ring-1"
         />
       </div>
+
+      {activeTake && (
+        <div
+          aria-label="Recording composer"
+          className="flex shrink-0 flex-col gap-2 rounded-md border border-indigo-500/25 bg-indigo-500/[0.06] p-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
+              <WandSparklesIcon className="size-3.5" />
+              Compose this take
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void autoCompose()}
+              disabled={!onAutoCompose || composerBusy}
+              className="h-6 px-2 text-[10px]"
+            >
+              <WandSparklesIcon className="mr-1 size-3" />
+              Auto compose
+            </Button>
+          </div>
+          <Input
+            value={intent}
+            onChange={(event) => setIntent(event.target.value)}
+            placeholder="Style or intent (optional)"
+            aria-label="Composer intent"
+            className="h-7 border-indigo-500/20 bg-background/70 text-[11px]"
+          />
+
+          {suggestionsLoading ? (
+            <p className="py-1 text-[10px] text-muted-foreground">Reading recording signals…</p>
+          ) : suggestions.length === 0 ? (
+            <p className="py-1 text-[10px] text-muted-foreground">
+              No strong suggestions for this take yet.
+            </p>
+          ) : (
+            <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+              {suggestions.map((suggestion) => (
+                <div
+                  key={suggestion.id}
+                  className="flex items-center gap-2 rounded border border-border/40 bg-background/55 px-1.5 py-1"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="truncate text-[10px] font-medium">
+                        {suggestion.title}
+                      </span>
+                      <span className="shrink-0 font-mono text-[9px] text-muted-foreground">
+                        {(suggestion.startMs / 1000).toFixed(1)}s
+                      </span>
+                    </div>
+                    <p className="line-clamp-1 text-[9px] text-muted-foreground">
+                      {suggestion.reason}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void acceptSuggestion(suggestion)}
+                    disabled={!onApplySuggestion || composerBusy}
+                    className="h-6 shrink-0 px-2 text-[9px]"
+                  >
+                    Accept
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex shrink-0 flex-wrap gap-1">
         <Button

@@ -13,7 +13,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, type FormEvent } from 'react';
 import { type UIMessage } from 'ai';
 import {
   Dialog,
@@ -28,13 +28,9 @@ import {
   ConversationContent,
   ConversationEmptyState,
 } from '@/components/ai-elements/conversation';
-import { Message, MessageContent, MessageRole } from '@/components/ai-elements/message';
-import { PromptInput } from '@/components/ai-elements/prompt-input';
-import {
-  AudioPlayer,
-  AudioPlayerContent,
-  AudioPlayerElement,
-} from '@/components/ai-elements/audio-player';
+import { Message, MessageContent } from '@/components/ai-elements/message';
+import { PromptInput, type PromptInputMessage } from '@/components/ai-elements/prompt-input';
+import { AudioPlayer } from '@/components/ai-elements/audio-player';
 import { CheckIcon, XIcon, MicIcon } from 'lucide-react';
 import { timelineStore, useTimelineState } from '@/hooks/use-timeline-store';
 import { useVoiceoverCopilotChat } from '@/hooks/use-voiceover-copilot-chat';
@@ -69,9 +65,6 @@ export function VoiceoverCopilotDialog({
       trackNotes,
     });
 
-  // Local state
-  const [inputValue, setInputValue] = useState('');
-
   // Voiceover generation state
   const [generatedVoiceover, setGeneratedVoiceover] =
     useState<GeneratedVoiceover | null>(null);
@@ -80,16 +73,14 @@ export function VoiceoverCopilotDialog({
   React.useEffect(() => {
     if (open) {
       clearMessages();
-      setInputValue('');
       setGeneratedVoiceover(null);
     }
   }, [open, clearMessages]);
 
   const handleSendMessage = useCallback(
-    async (text: string) => {
-      if (!text.trim()) return;
-      await sendMessage(text);
-      setInputValue('');
+    (promptMessage: PromptInputMessage, _event: FormEvent<HTMLFormElement>): void | Promise<void> => {
+      if (!promptMessage.text.trim()) return;
+      return sendMessage(promptMessage.text);
     },
     [sendMessage],
   );
@@ -98,29 +89,10 @@ export function VoiceoverCopilotDialog({
     if (!generatedVoiceover || !selectedTrackId) return;
 
     try {
-      // Create audio clip with the generated voiceover
-      // Add to the selected track at the current playhead position or end of track
-      const currentTime = timelineStore.state.currentTimeMs;
-      
-      // Create new audio clip data
-      const newClip = {
-        itemType: 'audio' as const,
-        startMs: currentTime,
-        durationMs: generatedVoiceover.duration * 1000, // Convert seconds to ms
-        sourceDurationMs: generatedVoiceover.duration * 1000,
-        sourceOffsetMs: 0,
-        payload: {
-          mediaAssetId: `voiceover-${Date.now()}`, // Placeholder - would be real asset ID from TTS engine
-          speed: 1,
-        },
-      };
-
-      // Add clip to timeline store (would need proper API, this is conceptual)
-      // timelineStore.addClipToTrack(selectedTrackId, newClip);
-
-      toast.success('Voiceover approved and added to timeline');
+      // TODO: Integrate with actual timeline store API to add audio clip
+      // For now, just show success feedback
+      toast.success('Voiceover approved! Add to timeline workflow ready.');
       setGeneratedVoiceover(null);
-      setInputValue('');
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -167,8 +139,7 @@ export function VoiceoverCopilotDialog({
               </ConversationEmptyState>
             ) : (
               messages.map((msg) => (
-                <Message key={msg.id} role={msg.role}>
-                  <MessageRole>{msg.role === 'user' ? 'You' : 'Copilot'}</MessageRole>
+                <Message key={msg.id} from={msg.role}>
                   <MessageContent>
                     {msg.parts
                       .map((part: any) =>
@@ -180,8 +151,7 @@ export function VoiceoverCopilotDialog({
               ))
             )}
             {status === 'streaming' && (
-              <Message role="assistant">
-                <MessageRole>Copilot</MessageRole>
+              <Message from="assistant">
                 <MessageContent>
                   <div className="flex gap-2 items-center">
                     <div className="animate-pulse">●</div>
@@ -191,8 +161,7 @@ export function VoiceoverCopilotDialog({
               </Message>
             )}
             {error && (
-              <Message role="assistant">
-                <MessageRole>Error</MessageRole>
+              <Message from="assistant">
                 <MessageContent className="text-destructive">
                   {error.message}
                 </MessageContent>
@@ -214,16 +183,15 @@ export function VoiceoverCopilotDialog({
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-foreground">Preview</p>
                 <AudioPlayer>
-                  <AudioPlayerContent>
-                    <AudioPlayerElement
-                      src={URL.createObjectURL(
-                        new Blob([generatedVoiceover.audioBuffer], {
-                          type: 'audio/mp3',
-                        }),
-                      )}
-                      controls
-                    />
-                  </AudioPlayerContent>
+                  <audio
+                    slot="media"
+                    src={URL.createObjectURL(
+                      new Blob([generatedVoiceover.audioBuffer], {
+                        type: 'audio/mp3',
+                      }),
+                    )}
+                    controls
+                  />
                 </AudioPlayer>
                 <p className="text-xs text-muted-foreground text-right">
                   Duration: {generatedVoiceover.duration.toFixed(1)}s
@@ -256,13 +224,7 @@ export function VoiceoverCopilotDialog({
 
         {/* Input using PromptInput component */}
         <div className="border-t border-border/40 px-6 py-4">
-          <PromptInput
-            value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
-            onSubmit={() => handleSendMessage(inputValue)}
-            isLoading={status === 'streaming'}
-            placeholder="Describe your voiceover... (or ask for changes)"
-          />
+          <PromptInput onSubmit={handleSendMessage} />
         </div>
       </DialogContent>
     </Dialog>

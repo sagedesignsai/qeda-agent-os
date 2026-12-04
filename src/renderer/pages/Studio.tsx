@@ -89,6 +89,13 @@ import { VoiceoverCopilotDialog } from '@/components/studio/voiceover/VoiceoverC
 import { staticValueForProperty } from '@/lib/studio/timeline/keyframes-ui';
 import { isStudioZoomClip, STUDIO_ZOOM_PRESETS } from '@/lib/studio/effects/zoom-presets';
 import {
+  applyRecordingSuggestion,
+  autoComposeTake,
+  type RecordingSuggestion,
+} from '@/lib/studio/primitives/suggest';
+import { extractRecordingSignals } from '@/lib/studio/primitives/signals';
+import { materializeProjectTracks } from '@/lib/studio/editing/materialize';
+import {
   getActiveStudioScene,
   getStudioSceneIndex,
   getStudioScenes,
@@ -125,6 +132,7 @@ import {
   type StudioCompositionSummary,
   type StudioCompositionTemplateSummary,
   type StudioTakeSummary,
+  type MouseTrackerEvent,
   type TimelineClip,
   type TimelineTrack,
 } from '@/lib/studio-types';
@@ -1463,6 +1471,88 @@ export default function Studio() {
     }
   };
 
+  const persistComposedTake = useCallback(
+    async (nextTake: typeof activeTake) => {
+      if (!activeTake || !nextTake) return false;
+      const tracks = nextTake.tracks;
+      await updateTimelineData({
+        zooms: nextTake.zooms ?? [],
+        captions: nextTake.captions ?? [],
+        cuts: nextTake.cuts ?? [],
+        effects: nextTake.effects ?? [],
+        overlays: nextTake.overlays ?? [],
+        ...(tracks ? { tracks } : {}),
+      });
+      if (tracks) {
+        timelineStore.setTracksAndDuration(
+          convertTakeToTimeline(nextTake),
+          effectiveDurationMs,
+          true,
+          true,
+        );
+      }
+      await loadTake(activeTake.id);
+      return true;
+    },
+    [activeTake, effectiveDurationMs, loadTake, updateTimelineData],
+  );
+
+  const handleApplyRecordingSuggestion = useCallback(
+    async (suggestion: RecordingSuggestion) => {
+      if (!activeTake) return false;
+      const projected = materializeProjectTracks(activeTake);
+      const result = applyRecordingSuggestion(projected, suggestion);
+      if (result.error) {
+        toast.error(result.error);
+        return false;
+      }
+      const persisted = await persistComposedTake(result.take);
+      if (persisted) {
+        toast.success(
+          result.cutAdded ? 'Trim added to the timeline' : `Added ${suggestion.title}`,
+        );
+      }
+      return persisted;
+    },
+    [activeTake, persistComposedTake],
+  );
+
+  const handleAutoComposeTake = useCallback(
+    async (intent?: string) => {
+      if (!activeTake) return 0;
+      try {
+        const mouseEvents = await window.electron.ipc.invoke<
+          MouseTrackerEvent[]
+        >('studio:get-mouse-events', { takeId: activeTake.id });
+        const projected = materializeProjectTracks(activeTake);
+        const signals = extractRecordingSignals(projected, mouseEvents ?? []);
+        const composed = autoComposeTake(projected, signals, {
+          maxItems: 5,
+          intent,
+          includeCuts: true,
+        });
+        if (composed.applied.length === 0) {
+          toast.info('No safe edits were found for this take');
+          return 0;
+        }
+        const persisted = await persistComposedTake(composed.take);
+        if (persisted) {
+          toast.success(
+            `Auto composed ${composed.applied.length} edit${
+              composed.applied.length === 1 ? '' : 's'
+            }`,
+          );
+        }
+        return composed.applied.length;
+      } catch (error) {
+        console.error('[Studio] Failed to auto-compose take.', error);
+        toast.error('Could not compose this take');
+        return 0;
+      }
+    },
+    [activeTake, persistComposedTake],
+  );
+
   const handleInsertClip = async (
     clipPayload: ContentItemPayload,
     startMs?: number,
@@ -2025,6 +2115,9 @@ export default function Studio() {
                     onToggleCollapse={toggleLeftPanel}
                     activeTab={contentTab}
                     onActiveTabChange={setContentTab}
+                    activeTake={activeTake}
+                    onApplyRecordingSuggestion={handleApplyRecordingSuggestion}
+                    onAutoComposeTake={handleAutoComposeTake}
                     primitiveContext={
                       activeTake
                         ? {

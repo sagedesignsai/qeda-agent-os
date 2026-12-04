@@ -72,14 +72,13 @@ export function registerStudioVoiceoverCopilotHandlers({
               projectId: context?.projectId,
             });
 
-            const stream = agent.stream(
-              { messages: modelMessages },
-              {
-                abortSignal: abortController.signal,
-              },
-            );
+            const result = await agent.stream({
+              messages: modelMessages,
+              abortSignal: abortController.signal,
+            });
 
-            for await (const chunk of stream) {
+            let streamError: unknown;
+            for await (const chunk of result.fullStream) {
               if (abortController.signal.aborted) break;
 
               emitted = true;
@@ -91,12 +90,18 @@ export function registerStudioVoiceoverCopilotHandlers({
                 break;
               }
 
-              const line = JSON.stringify(chunk);
+              if (chunk?.type === 'error') {
+                streamError = chunk.error;
+                break;
+              }
+
               mainWindow.webContents.send(
                 'studio:voiceover-stream-chunk',
-                line,
+                JSON.stringify(chunk),
               );
             }
+
+            if (streamError) throw streamError;
 
             mainWindow.webContents.send('studio:voiceover-stream-done', {});
             return;
@@ -114,8 +119,8 @@ export function registerStudioVoiceoverCopilotHandlers({
             }
 
             // Otherwise, notify of fallback and try next provider
-            if (emitted && !isOutputChunk(err as any)) {
-              const reason = describeFallbackReason(err, target, chain[attempt + 1]);
+            if (emitted && isOutputChunk((err as any)?.type)) {
+              const reason = describeFallbackReason(err);
               mainWindow.webContents.send(
                 'studio:voiceover-stream-fallback',
                 { reason },
