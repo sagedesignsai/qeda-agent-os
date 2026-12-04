@@ -40,14 +40,12 @@ import type { AddClipHandler } from '../items/ContentCardItem';
 import { PrimitiveInsertDialog } from '../primitives/PrimitiveInsertDialog';
 import { PrimitivePackBrowser } from '../primitives/PrimitivePackBrowser';
 import { ProceduralScoreControl } from '../primitives/ProceduralScoreControl';
-import {
-  resolvePrimitiveVars,
-  type PrimitiveCategory,
-  type PrimitiveManifest,
+import type {
+  PrimitiveCategory,
+  PrimitiveManifest,
 } from '@/lib/studio/primitives/manifest';
-import { materializePrimitive } from '@/lib/studio/primitives/materialize';
-import { getNativePrimitiveHandler } from '@/lib/studio/primitives/native/registry';
-import { hasCodePrimitiveSource } from '@/lib/studio/primitives/code/sources';
+import type { PrimitiveClipSpec } from '@/lib/studio/primitives/materialize';
+import { planPrimitiveInsertion } from '@/lib/studio/editing/primitives';
 import type {
   PrimitiveRegistry,
   PrimitiveSelectionContext,
@@ -60,6 +58,19 @@ import {
   suggestForTake,
   type RecordingSuggestion,
 } from '@/lib/studio/primitives/suggest';
+
+function toContentPayload(
+  spec: PrimitiveClipSpec,
+): Parameters<AddClipHandler>[0] {
+  return {
+    trackType: spec.trackType,
+    itemType: spec.itemType,
+    name: spec.name,
+    durationMs: spec.durationMs,
+    color: spec.color,
+    payload: spec.payload,
+  };
+}
 
 interface StudioPrimitivesTabProps {
   onAddClip: AddClipHandler;
@@ -231,58 +242,41 @@ export function StudioPrimitivesTab({
       ? listed
       : listed.filter((item) => item.kind === kind);
   }, [registry, searchQuery, category, kind]);
+  const categoryManifests = useMemo(
+    () =>
+      registry.list({ category: category === 'all' ? undefined : category }),
+    [registry, category],
+  );
+  const kindCounts = useMemo(() => {
+    const counts = {
+      all: categoryManifests.length,
+      recipe: 0,
+      native: 0,
+      code: 0,
+    };
+    for (const item of categoryManifests) counts[item.kind] += 1;
+    return counts;
+  }, [categoryManifests]);
+
   const insert = async (
     manifest: PrimitiveManifest,
     vars: Record<string, unknown>,
   ) => {
     const startMs = timelineStore.getState().currentTimeMs;
+    const plan = planPrimitiveInsertion(manifest, vars);
+    if (!plan.ok) {
+      toast.error(plan.error);
+      return;
+    }
 
-    if (manifest.kind === 'native' || manifest.kind === 'code') {
-      if (
-        manifest.kind === 'native' &&
-        !getNativePrimitiveHandler(manifest.execution.entry)
-      ) {
-        toast.error(`Native renderer unavailable for ${manifest.title}`);
-        return;
-      }
-      if (
-        manifest.kind === 'code' &&
-        !hasCodePrimitiveSource(manifest.execution.entry)
-      ) {
-        toast.error(`Sandboxed source unavailable for ${manifest.title}`);
-        return;
-      }
-      const durationMs =
-        typeof vars.durationMs === 'number' && vars.durationMs >= 100
-          ? Math.round(vars.durationMs)
-          : manifest.durationMs;
-      const inserted = await onAddClip(
-        {
-          trackType: 'overlays',
-          itemType: 'primitive',
-          name: manifest.title,
-          durationMs,
-          color: '#6366f1',
-          payload: {
-            primitive: {
-              primitiveId: manifest.id,
-              primitiveVersion: manifest.version,
-              vars,
-            },
-          },
-        },
-        startMs,
-      );
+    if (manifest.kind !== 'recipe') {
+      const [spec] = plan.clips;
+      const inserted = await onAddClip(toContentPayload(spec), startMs);
       if (inserted === false) return;
       toast.success(`Added ${manifest.title}`);
       return;
     }
 
-    const result = materializePrimitive(manifest, vars);
-    if (!result.success) {
-      toast.error(result.error);
-      return;
-    }
     // Recipe clips are relative to one insertion point, so each clip keeps the
     // spec's own offset from the playhead. Passing the playhead to every clip
     // would collapse a staggered recipe (e.g. step counter) onto one frame.
@@ -291,16 +285,9 @@ export function StudioPrimitivesTab({
     let failed = false;
     timelineStore.beginUndoTransaction();
     try {
-      for (const item of result.primitive.items) {
+      for (const item of plan.clips) {
         const inserted = await onAddClip(
-          {
-            trackType: item.trackType,
-            itemType: item.itemType,
-            name: item.name,
-            durationMs: item.durationMs,
-            color: item.color,
-            payload: item.payload,
-          },
+          toContentPayload(item),
           startMs + item.startMs,
         );
         if (inserted === false) {
@@ -318,8 +305,8 @@ export function StudioPrimitivesTab({
       return;
     }
     toast.success(
-      `Added ${manifest.title} (${result.primitive.items.length} clip${
-        result.primitive.items.length === 1 ? '' : 's'
+      `Added ${manifest.title} (${plan.clips.length} clip${
+        plan.clips.length === 1 ? '' : 's'
       })`,
     );
   };
@@ -502,14 +489,7 @@ export function StudioPrimitivesTab({
         aria-label="Filter primitive type"
       >
         {(['all', 'recipe', 'native', 'code'] as const).map((value) => {
-          const count =
-            value === 'all'
-              ? registry.list({
-                  category: category === 'all' ? undefined : category,
-                }).length
-              : registry
-                  .list({ category: category === 'all' ? undefined : category })
-                  .filter((item) => item.kind === value).length;
+          const count = kindCounts[value];
           return (
             <Button
               key={value}
