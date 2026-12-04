@@ -22,6 +22,7 @@ import { nanoid } from 'nanoid';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { app } from 'electron';
+import { createStudioProceduralAudioTools } from './studio-procedural-audio.js';
 import {
   getStudioTake,
   listStudioTakes,
@@ -71,9 +72,7 @@ export interface CreateStudioToolsOptions {
   /** Expose project execution tools only on the interactive Studio surface. */
   includeProjectPreviewTools?: boolean;
   /** User-mediated authentication handoff for project demo preparation. */
-  requestUserSignIn?: (
-    browserId: string,
-  ) => Promise<StudioSignInOutcome>;
+  requestUserSignIn?: (browserId: string) => Promise<StudioSignInOutcome>;
   /** Take a call acts on when it omits `takeId`. Absent on the chat surface. */
   activeTakeId?: string;
   /**
@@ -113,7 +112,7 @@ export function createStudioTools({
   // Within a single agent turn, we accumulate multiple changes (addZoom, addCaption, etc)
   // All should read the latest state from previous operations, not from DB at turn start
   const takeCache = new Map<string, StudioTake>();
-  
+
   const resolveTakeFresh = (id?: string): StudioTake | null => {
     const target = id || resolveActiveTakeId?.() || activeTakeId;
     if (!target) {
@@ -121,22 +120,22 @@ export function createStudioTools({
       const latest = listStudioTakes(null, 1, 0)[0];
       return latest ? getStudioTake(latest.id) : null;
     }
-    
+
     // Check cache first (from previous operations in this turn)
     if (takeCache.has(target)) {
       return takeCache.get(target)!;
     }
-    
+
     // Otherwise read from DB and cache it
     const take = getStudioTake(target);
     if (take) takeCache.set(target, take);
     return take;
   };
-  
+
   // Helper to cache-update when we save (so next tool sees fresh state)
   const saveAndCache = (take: StudioTake) => {
     saveStudioTake(take);
-    takeCache.set(take.id, { ...take });  // Cache the saved version
+    takeCache.set(take.id, { ...take }); // Cache the saved version
   };
 
   /**
@@ -175,6 +174,16 @@ export function createStudioTools({
     }),
 
     // ─── 0b. Content Primitive Composer ──────────────────────────────────────
+    ...createStudioProceduralAudioTools({
+      resolveTake,
+      persist: (take) => saveStudioTake(take),
+      notify,
+      audioOutputDir: path.join(
+        app.getPath('userData'),
+        'studio',
+        'procedural-audio',
+      ),
+    }),
     ...createStudioPrimitiveTools({
       resolveTake,
       persist: (take) => saveStudioTake(take),
@@ -319,13 +328,22 @@ export function createStudioTools({
 
               // FIX: Use actual screen resolution instead of hardcoded 1920×1080
               // Otherwise zoom targets are wrong on non-1080p displays
-              const probe = take.probe || (take.probeJson ? JSON.parse(take.probeJson) : null);
-              const screenSize = probe && probe.width && probe.height
-                ? { width: probe.width, height: probe.height }
-                : { width: 1920, height: 1080 };  // Fallback to 1080p if unavailable
-              
-              const normX = Math.max(0.15, Math.min(0.85, avgX / screenSize.width));
-              const normY = Math.max(0.15, Math.min(0.85, avgY / screenSize.height));
+              const probe =
+                take.probe ||
+                (take.probeJson ? JSON.parse(take.probeJson) : null);
+              const screenSize =
+                probe && probe.width && probe.height
+                  ? { width: probe.width, height: probe.height }
+                  : { width: 1920, height: 1080 }; // Fallback to 1080p if unavailable
+
+              const normX = Math.max(
+                0.15,
+                Math.min(0.85, avgX / screenSize.width),
+              );
+              const normY = Math.max(
+                0.15,
+                Math.min(0.85, avgY / screenSize.height),
+              );
 
               clusters.push({
                 startMs: t,
@@ -402,7 +420,7 @@ export function createStudioTools({
         reason,
         takeId,
       }) => {
-        const take = resolveTakeFresh(takeId);  // FIX: Use fresh resolve that checks cache
+        const take = resolveTakeFresh(takeId); // FIX: Use fresh resolve that checks cache
         if (!take) return { success: false, error: 'Take not found' };
 
         if (endMs <= startMs) {
@@ -452,7 +470,7 @@ export function createStudioTools({
         takeId: z.string().optional(),
       }),
       execute: async ({ zoomId, clearAll, takeId }) => {
-        const take = resolveTakeFresh(takeId);  // FIX: Use fresh resolve
+        const take = resolveTakeFresh(takeId); // FIX: Use fresh resolve
         if (!take) return { success: false, error: 'Take not found' };
 
         let updatedZooms: StudioZoom[];

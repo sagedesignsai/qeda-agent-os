@@ -38,6 +38,7 @@ import {
 } from '../items/ContentCardItem';
 import { PrimitiveInsertDialog } from '../primitives/PrimitiveInsertDialog';
 import { PrimitivePackBrowser } from '../primitives/PrimitivePackBrowser';
+import { ProceduralScoreControl } from '../primitives/ProceduralScoreControl';
 import {
   resolvePrimitiveVars,
   type PrimitiveCategory,
@@ -159,11 +160,15 @@ export function StudioPrimitivesTab({
   const [composerBusy, setComposerBusy] = useState(false);
   const appliedSuggestionIdsRef = useRef(new Map<string, Set<string>>());
 
-  const rememberAppliedSuggestions = useCallback((takeId: string, ids: readonly string[]) => {
-    const applied = appliedSuggestionIdsRef.current.get(takeId) ?? new Set<string>();
-    ids.forEach((id) => applied.add(id));
-    appliedSuggestionIdsRef.current.set(takeId, applied);
-  }, []);
+  const rememberAppliedSuggestions = useCallback(
+    (takeId: string, ids: readonly string[]) => {
+      const applied =
+        appliedSuggestionIdsRef.current.get(takeId) ?? new Set<string>();
+      ids.forEach((id) => applied.add(id));
+      appliedSuggestionIdsRef.current.set(takeId, applied);
+    },
+    [],
+  );
 
   const withoutAppliedSuggestions = useCallback(
     (takeId: string, items: RecordingSuggestion[]) => {
@@ -190,11 +195,18 @@ export function StudioPrimitivesTab({
         })
         .then((mouseEvents) => {
           if (cancelled) return;
-          const signals = extractRecordingSignals(activeTake, mouseEvents ?? []);
+          const signals = extractRecordingSignals(
+            activeTake,
+            mouseEvents ?? [],
+          );
           setSuggestions(
             withoutAppliedSuggestions(
               activeTake.id,
-              suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+              suggestForTake(
+                signals,
+                { intent: intent.trim() || undefined, limit: 8 },
+                registry,
+              ),
             ),
           );
         })
@@ -204,7 +216,11 @@ export function StudioPrimitivesTab({
           setSuggestions(
             withoutAppliedSuggestions(
               activeTake.id,
-              suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+              suggestForTake(
+                signals,
+                { intent: intent.trim() || undefined, limit: 8 },
+                registry,
+              ),
             ),
           );
         })
@@ -236,7 +252,12 @@ export function StudioPrimitivesTab({
     [registry, searchQuery, category],
   );
   const previews = useMemo(
-    () => new Map(registry.list().map((manifest) => [manifest.id, previewPayload(manifest)])),
+    () =>
+      new Map(
+        registry
+          .list()
+          .map((manifest) => [manifest.id, previewPayload(manifest)]),
+      ),
     [registry],
   );
 
@@ -344,8 +365,11 @@ export function StudioPrimitivesTab({
     try {
       const accepted = await onApplySuggestion(suggestion);
       if (accepted) {
-        if (activeTake) rememberAppliedSuggestions(activeTake.id, [suggestion.id]);
-        setSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
+        if (activeTake)
+          rememberAppliedSuggestions(activeTake.id, [suggestion.id]);
+        setSuggestions((current) =>
+          current.filter((item) => item.id !== suggestion.id),
+        );
       }
     } catch {
       toast.error('Could not add this suggestion');
@@ -416,7 +440,9 @@ export function StudioPrimitivesTab({
           />
 
           {suggestionsLoading ? (
-            <p className="py-1 text-[10px] text-muted-foreground">Reading recording signals…</p>
+            <p className="py-1 text-[10px] text-muted-foreground">
+              Reading recording signals…
+            </p>
           ) : suggestions.length === 0 ? (
             <p className="py-1 text-[10px] text-muted-foreground">
               No strong suggestions for this take yet.
@@ -552,6 +578,7 @@ export function StudioPrimitivesTab({
         variables before inserting — every primitive stays parameterised.
       </p>
 
+      <ProceduralScoreControl takeId={activeTake?.id ?? null} />
       <PrimitivePackBrowser />
 
       <PrimitiveInsertDialog

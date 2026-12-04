@@ -260,6 +260,7 @@ export const chatToolPolicies: ToolPolicyMap = {
   setPrimitiveVars: t('write-local'),
   applyPrimitiveSuggestion: t('write-local'),
   autoComposeTake: t('write-local'),
+  addProceduralScore: t('write-local'),
 
   // ── Browser Use (tools/browser-use.ts) ──────────────────────────────────────
   openBrowser: t('network'),
@@ -309,7 +310,7 @@ export const chatToolPolicies: ToolPolicyMap = {
   studioEdit: t(
     'write-local',
     'not-applicable',
-    'Delegates to Studio Copilot subagent for video editing, demo recording, or marketing kit generation. The subagent edits one take\'s arrays — recoverable by hand.',
+    "Delegates to Studio Copilot subagent for video editing, demo recording, or marketing kit generation. The subagent edits one take's arrays — recoverable by hand.",
   ),
   correspondenceDraft: t(
     'write-local',
