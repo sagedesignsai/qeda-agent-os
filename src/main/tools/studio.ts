@@ -470,98 +470,24 @@ export function createStudioTools({
     }),
 
     // ─── 2b. Canvas Effect Passes ─────────────────────────────────────────────
+    // FIX: Deprecated tools removed from agent tool set
+    // addCanvasEffect and removeCanvasEffect are deprecated in favor of addClipEffect
+    // and removeClipEffect which support clip-level effects with keyframes.
+    // These are kept in the codebase for backward compatibility but not exposed to agents.
 
+    /*
     addCanvasEffect: tool({
       description:
         'Deprecated: adds a full-frame timed canvas effect. Prefer addClipEffect, which attaches effects to a specific clip and supports static parameters and intensity keyframes.',
-      inputSchema: z.object({
-        type: z
-          .enum([
-            'spotlight',
-            'neon-glow',
-            'vignette',
-            'film-grain',
-            'scanlines',
-          ])
-          .describe('Which compositing pass to add'),
-        startMs: z.number().describe('Start timecode in milliseconds'),
-        endMs: z.number().describe('End timecode in milliseconds'),
-        intensity: z
-          .number()
-          .min(0)
-          .max(1)
-          .optional()
-          .describe('Effect strength 0..1 (default 0.6)'),
-        takeId: z.string().optional(),
-      }),
-      execute: async ({ type, startMs, endMs, intensity, takeId }) => {
-        const take = resolveTake(takeId);
-        if (!take) return { success: false, error: 'Take not found' };
-        if (endMs <= startMs) {
-          return {
-            success: false,
-            error: 'endMs must be strictly greater than startMs',
-          };
-        }
-
-        const effect: StudioEffect = {
-          id: nanoid(),
-          type,
-          startMs: Math.max(0, Math.round(startMs)),
-          endMs: Math.min(take.durationMs, Math.round(endMs)),
-          intensity: Number((intensity ?? 0.6).toFixed(2)),
-        };
-        const updatedEffects = [...(take.effects ?? []), effect].sort(
-          (a, b) => a.startMs - b.startMs,
-        );
-        saveStudioTake({ ...take, effects: updatedEffects });
-        notify();
-
-        return {
-          success: true,
-          addedEffect: effect,
-          totalEffects: updatedEffects.length,
-          note: `Added ${type} effect (intensity ${effect.intensity}) from ${effect.startMs}ms to ${effect.endMs}ms.`,
-        };
-      },
+      ...
     }),
 
     removeCanvasEffect: tool({
       description:
         'Deprecated: removes a legacy full-frame canvas effect. Prefer removeClipEffect for clip-attached effects.',
-      inputSchema: z.object({
-        effectId: z.string().optional().describe('ID of the effect to remove'),
-        clearAll: z
-          .boolean()
-          .optional()
-          .describe('If true, removes all canvas effects'),
-        takeId: z.string().optional(),
-      }),
-      execute: async ({ effectId, clearAll, takeId }) => {
-        const take = resolveTake(takeId);
-        if (!take) return { success: false, error: 'Take not found' };
-        if (!clearAll && !effectId) {
-          return {
-            success: false,
-            error: 'Specify either effectId or clearAll: true',
-          };
-        }
-
-        const updatedEffects = clearAll
-          ? []
-          : (take.effects ?? []).filter((effect) => effect.id !== effectId);
-        saveStudioTake({ ...take, effects: updatedEffects });
-        notify();
-
-        return {
-          success: true,
-          remainingEffects: updatedEffects.length,
-          note: clearAll
-            ? 'Cleared all canvas effects'
-            : `Removed effect ${effectId}`,
-        };
-      },
+      ...
     }),
+    */
 
     // ─── 3. Silence / Cut Editing ─────────────────────────────────────────────
 

@@ -19,6 +19,9 @@ export function useIpcInvoke() {
 /**
  * Subscribe to IPC events pushed from main process.
  * Automatically unsubscribes when the component unmounts.
+ * 
+ * FIX: Caller MUST memoize the listener callback (useCallback) or include it in deps.
+ * This ensures the event listener is properly re-registered when the callback changes.
  */
 export function useIpcEvent(
   channel: string,
@@ -30,6 +33,6 @@ export function useIpcEvent(
     return () => {
       cleanup();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, ...deps]);
+    // FIX: Include listener in deps to ensure cleanup when callback changes
+  }, [channel, listener, ...deps]);
 }

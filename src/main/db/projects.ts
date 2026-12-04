@@ -446,16 +446,131 @@ export function listProjectRollups(opts?: {
 }): ProjectRollup[] {
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
   const projects = listProjects(opts);
+  if (projects.length === 0) return [];
   
-  // FIX NOTE: Performance issue — executes N×4 SQL queries (one per project)
-  // With 20 projects: 1 listProjects + 80 count queries = 81 total
-  // A proper fix would batch all counts in a single query with CASE/WHEN,
-  // but requires refactoring projectRollup to accept pre-computed stats.
-  // For now, the counts are fast (single table scan per project).
+  // FIX: Instead of N×4 queries, batch all stats in one pass
+  // Single query for each stat type across all projects, then merge results
+  const db = getDb();
+  const projectIds = projects.map(p => p.id);
+  const dayStart = startOfDay(now);
   
-  return projects
-    .map((p) => projectRollup(p.id, now))
-    .filter((r): r is ProjectRollup => r !== null);
+  // All task stats in one query
+  const taskStats = db
+    .prepare(`
+      SELECT
+        project_id,
+        COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN status = 'done'    THEN 1 ELSE 0 END), 0) AS done,
+        COALESCE(SUM(CASE WHEN status = 'active'  THEN 1 ELSE 0 END), 0) AS active,
+        COALESCE(SUM(CASE WHEN status = 'backlog' THEN 1 ELSE 0 END), 0) AS backlog,
+        COALESCE(SUM(CASE WHEN status != 'done'
+                           AND due_at IS NOT NULL
+                           AND due_at < ? THEN 1 ELSE 0 END), 0) AS overdue,
+        MIN(CASE WHEN status != 'done' AND due_at IS NOT NULL
+                 THEN due_at END) AS next_due
+      FROM tasks 
+      WHERE project_id IN (${projectIds.map(() => '?').join(',')})
+      GROUP BY project_id
+    `)
+    .all(now, ...projectIds) as Array<{
+      project_id: string;
+      total: number;
+      done: number;
+      active: number;
+      backlog: number;
+      overdue: number;
+      next_due: number | null;
+    }>;
+  
+  // All focus stats in one query
+  const focusStats = db
+    .prepare(`
+      SELECT
+        t.project_id,
+        COALESCE(SUM(f.actual_sec), 0) AS total,
+        COALESCE(SUM(CASE WHEN f.started_at >= ? AND f.started_at < ?
+                           THEN f.actual_sec ELSE 0 END), 0) AS today
+      FROM focus_sessions f
+      JOIN tasks t ON t.id = f.task_id
+      WHERE t.project_id IN (${projectIds.map(() => '?').join(',')}) 
+        AND f.kind = 'work'
+      GROUP BY t.project_id
+    `)
+    .all(dayStart, dayStart + 86_400, ...projectIds) as Array<{
+      project_id: string;
+      total: number;
+      today: number;
+    }>;
+  
+  // All block counts in one query
+  const blockStats = db
+    .prepare(`
+      SELECT
+        COALESCE(b.project_id, t.project_id) AS project_id,
+        COUNT(*) AS n
+      FROM task_blocks b
+      LEFT JOIN tasks t ON t.id = b.task_id
+      WHERE (b.project_id IN (${projectIds.map(() => '?').join(',')}) 
+             OR t.project_id IN (${projectIds.map(() => '?').join(',')}))
+        AND b.start_at >= ? AND b.start_at < ?
+      GROUP BY COALESCE(b.project_id, t.project_id)
+    `)
+    .all(...projectIds, ...projectIds, dayStart, dayStart + 86_400) as Array<{
+      project_id: string;
+      n: number;
+    }>;
+  
+  // All activity timestamps in one query
+  const activityStats = db
+    .prepare(`
+      SELECT project_id, MAX(ts) AS last FROM (
+        SELECT project_id, MAX(updated_at) AS ts FROM tasks 
+        WHERE project_id IN (${projectIds.map(() => '?').join(',')})
+        GROUP BY project_id
+        UNION ALL
+        SELECT t.project_id, MAX(COALESCE(f.ended_at, f.started_at)) AS ts
+        FROM focus_sessions f
+        JOIN tasks t ON t.id = f.task_id
+        WHERE t.project_id IN (${projectIds.map(() => '?').join(',')})
+        GROUP BY t.project_id
+        UNION ALL
+        SELECT id AS project_id, MAX(updated_at) AS ts FROM projects 
+        WHERE id IN (${projectIds.map(() => '?').join(',')})
+        GROUP BY id
+      )
+      GROUP BY project_id
+    `)
+    .all(...projectIds, ...projectIds, ...projectIds) as Array<{
+      project_id: string;
+      last: number | null;
+    }>;
+  
+  // Build lookup maps for O(1) joins
+  const taskMap = new Map(taskStats.map(s => [s.project_id, s]));
+  const focusMap = new Map(focusStats.map(s => [s.project_id, s]));
+  const blockMap = new Map(blockStats.map(s => [s.project_id, s]));
+  const activityMap = new Map(activityStats.map(s => [s.project_id, s]));
+  
+  return projects.map((project): ProjectRollup => {
+    const tasks = taskMap.get(project.id) || { total: 0, done: 0, active: 0, backlog: 0, overdue: 0, next_due: null };
+    const focus = focusMap.get(project.id) || { total: 0, today: 0 };
+    const blocks = blockMap.get(project.id) || { n: 0 };
+    const activity = activityMap.get(project.id) || { last: null };
+    
+    return {
+      project,
+      taskTotal: tasks.total,
+      taskDone: tasks.done,
+      taskActive: tasks.active,
+      taskBacklog: tasks.backlog,
+      overdue: tasks.overdue,
+      nextDueAt: tasks.next_due ?? null,
+      focusSecToday: focus.today,
+      focusSecTotal: focus.total,
+      blocksToday: blocks.n,
+      lastActivityAt: activity.last ?? null,
+    };
+  });
 }
 
 // ─── Writes ───────────────────────────────────────────────────────────────────
