@@ -9,7 +9,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   LockIcon,
   UnlockIcon,
@@ -30,6 +30,7 @@ import {
   PlusIcon,
   Trash2Icon,
   Edit2Icon,
+  FileTextIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -46,6 +47,14 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Tooltip,
   TooltipContent,
@@ -200,6 +209,10 @@ function TrackHeaderRow({
   const position = siblings.findIndex((t) => t.id === track.id);
   const canMoveUp = position > 0;
   const canMoveDown = position >= 0 && position < siblings.length - 1;
+  
+  // State for notes edit dialog
+  const [notesDialogOpen, setNotesDialogOpen] = useState(false);
+  const [notesText, setNotesText] = useState(track.notes || '');
 
   return (
     <ContextMenu>
@@ -385,6 +398,11 @@ function TrackHeaderRow({
           <Edit2Icon className="mr-2 h-4 w-4" />
           <span>Rename Track</span>
         </ContextMenuItem>
+
+        <ContextMenuItem onSelect={() => setNotesDialogOpen(true)}>
+          <FileTextIcon className="mr-2 h-4 w-4" />
+          <span>Edit Notes</span>
+        </ContextMenuItem>
         
         <ContextMenuSeparator />
         
@@ -459,6 +477,43 @@ function TrackHeaderRow({
           <span>Delete Track</span>
         </ContextMenuItem>
       </ContextMenuContent>
+      
+      {/* Notes Edit Dialog */}
+      <Dialog open={notesDialogOpen} onOpenChange={setNotesDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Track Notes</DialogTitle>
+            <DialogDescription>
+              Add notes for "{track.name}" to provide context for AI agents
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4">
+            <textarea
+              value={notesText}
+              onChange={(e) => setNotesText(e.target.value)}
+              placeholder="e.g., 'This is the main voiceover, speak clearly and confidently...'"
+              className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setNotesDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                timelineStore.setTrackNotes(track.id, notesText);
+                toast.success('Track notes saved');
+                setNotesDialogOpen(false);
+              }}
+            >
+              Save Notes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </ContextMenu>
   );
 }

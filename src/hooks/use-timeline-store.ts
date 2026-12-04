@@ -690,6 +690,25 @@ class TimelineStore {
     return true;
   };
 
+  setTrackNotes = (trackId: string, notes: string) => {
+    if (!this.state.tracks.some((track) => track.id === trackId)) return false;
+    this.recordSnapshot();
+    this.state = {
+      ...this.state,
+      tracks: this.state.tracks.map((t) =>
+        t.id === trackId ? { ...t, notes } : t,
+      ),
+    };
+    this.notify();
+    this.commitTrackChange();
+    return true;
+  };
+
+  getTrackNotes = (trackId: string): string | undefined => {
+    const track = this.state.tracks.find((t) => t.id === trackId);
+    return track?.notes;
+  };
+
   // ── Clip Operations (Slicing, Trimming, Moving) ────────────────────────────
 
   splitClipAt = (trackId: string, clipId: string, splitTimeMs: number) => {

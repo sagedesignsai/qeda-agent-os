@@ -1134,6 +1134,8 @@ export interface TimelineTrack {
   muted?: boolean;
   /** Track volume 0-1 (default 1). */
   volume?: number;
+  /** Optional user-provided notes for context (used by AI agents, e.g., voiceover copilot). */
+  notes?: string;
   clips: TimelineClip[];
 }
 
