@@ -106,6 +106,7 @@ export function useStudio(
   const cameraRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
   const recordingElapsedRef = useRef({ startedAt: 0, accumulatedMs: 0, pausedAt: 0 });
+  const totalPausedMsRef = useRef(0);  // FIX: Track total pause duration for mouse timestamp adjustment
   const recordedStreamRef = useRef<MediaStream | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const liveScreenStreamRef = useRef<MediaStream | null>(null);
@@ -538,6 +539,7 @@ export function useStudio(
         liveCameraStreamRef.current = cameraStream;
         pendingRecordingWritesRef.current = [];
         recordingWriteErrorRef.current = null;
+        totalPausedMsRef.current = 0;  // FIX: Reset pause tracking for new recording
 
         // 3. Start main process mouse telemetry tracker
         await window.electron.ipc.invoke('studio:start-mouse-tracker', {
@@ -825,7 +827,12 @@ export function useStudio(
       setLiveScreenStream(null);
       setLiveCameraStream(null);
 
-      await window.electron.ipc.invoke('studio:stop-mouse-tracker', { takeId });
+      // FIX: Pass pause offset to mouse tracker so it can adjust timestamps
+      // Mouse events use wall-clock time, but recording duration excludes pauses
+      await window.electron.ipc.invoke('studio:stop-mouse-tracker', { 
+        takeId,
+        pauseOffsetMs: totalPausedMsRef.current,  // Total wall-clock time spent paused
+      });
 
       await window.electron.ipc.invoke('studio:save-recording-chunk', {
         takeId,
@@ -959,6 +966,10 @@ export function useStudio(
     if (!isRecording || !isPaused) return;
     if (mediaRecorderRef.current?.state === 'paused') mediaRecorderRef.current.resume();
     if (cameraRecorderRef.current?.state === 'paused') cameraRecorderRef.current.resume();
+    // FIX: Accumulate the pause duration for mouse tracker adjustment
+    if (recordingElapsedRef.current.pausedAt > 0) {
+      totalPausedMsRef.current += performance.now() - recordingElapsedRef.current.pausedAt;
+    }
     recordingElapsedRef.current.startedAt = performance.now();
     recordingElapsedRef.current.pausedAt = 0;
     setIsPaused(false);
