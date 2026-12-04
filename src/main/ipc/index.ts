@@ -72,6 +72,7 @@ import { registerStudioHandlers } from './handlers/studio';
 import { registerStudioCompositionHandlers } from './handlers/studio-compositions';
 import { registerComputerUseHandlers } from './handlers/computer-use';
 import { registerStudioCopilotHandlers } from './handlers/studio-copilot';
+import { registerStudioVoiceoverCopilotHandlers } from './handlers/studio-voiceover-copilot';
 import { registerDocumentDrafterHandlers } from './handlers/document-drafter';
 import { registerSerperHandlers } from './handlers/serper';
 import { registerBuilderHandlers } from './handlers/builder';
@@ -127,6 +128,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   registerStudioCompositionHandlers({ mainWindow });
   registerComputerUseHandlers({ mainWindow });
   registerStudioCopilotHandlers({ mainWindow });
+  registerStudioVoiceoverCopilotHandlers({ mainWindow });
   registerDocumentDrafterHandlers({ mainWindow });
   registerSerperHandlers({ mainWindow });
   registerBuilderHandlers({ mainWindow });
