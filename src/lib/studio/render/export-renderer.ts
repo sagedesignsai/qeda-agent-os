@@ -52,6 +52,7 @@ import {
 import type { StudioComposeInput } from './compose';
 import { renderStudioFrame } from './frame-renderer';
 import { prepareCodePrimitiveFrames } from '../primitives/code/render';
+import { CODE_PRIMITIVE_FPS } from '../primitives/code/frames';
 import { studioOverlayMediaUrl, type StudioOverlayAsset } from './overlays';
 import { drawStudioWindowChrome } from './frame';
 import {
@@ -758,12 +759,34 @@ export async function renderComposedStudioVideo(
       let codePrimitiveFrames: Awaited<
         ReturnType<typeof prepareCodePrimitiveFrames>
       > | null = null;
+      const activeVideoItem = [...evaluatedTimeline.video]
+        .reverse()
+        .find((item) => item.itemType === 'video');
+      const activeVideoAssetId = activeVideoItem?.clip.payload?.mediaAssetId;
+      const recordingFrame = activeVideoItem
+        ? context.clipInstances.get(activeVideoItem.clip.id)?.element ??
+          (activeVideoAssetId
+            ? clipAssets.get(activeVideoAssetId)?.element
+            : activeVideoItem.track.id === 'track-video'
+              ? context.video
+              : undefined)
+        : context.video;
+      const recordingFrameKey =
+        recordingFrame instanceof HTMLVideoElement && recordingFrame.readyState >= 2
+          ? `${activeVideoAssetId ?? activeVideoItem?.clip.id ?? 'recording'}:${Math.floor(
+              (activeVideoItem?.sourceTimeMs ?? sourceMs) * CODE_PRIMITIVE_FPS / 1000,
+            )}`
+          : undefined;
       try {
         codePrimitiveFrames = await prepareCodePrimitiveFrames({
           evaluatedTimeline,
           width: dims.width,
           height: dims.height,
           signal: options?.signal,
+          recordingFrame: recordingFrameKey
+            ? recordingFrame ?? undefined
+            : undefined,
+          recordingFrameKey,
         });
       } catch (error) {
         if (options?.signal?.aborted) throw error;
@@ -791,6 +814,7 @@ export async function renderComposedStudioVideo(
         clipAssets,
         clipInstances: context.clipInstances,
         codePrimitiveFrames: codePrimitiveFrames?.frames,
+        codePrimitiveInputFrameKeys: codePrimitiveFrames?.inputFrameKeys,
         compTimeMs: sceneTimeMs,
         drawWindowChrome,
       };

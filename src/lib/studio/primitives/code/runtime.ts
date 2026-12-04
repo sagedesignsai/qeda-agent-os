@@ -20,7 +20,7 @@ import {
   type CodePrimitiveHostAddress,
 } from './frames';
 import { buildCodePrimitiveDocument, codePrimitiveSeed } from './sandbox';
-import { getCodePrimitiveSource } from './sources';
+import { getCodePrimitiveFiles, getCodePrimitiveSource } from './sources';
 
 const READY_TIMEOUT_MS = 10_000;
 const FRAME_TIMEOUT_MS = 10_000;
@@ -51,6 +51,7 @@ class SandboxHost {
   private readonly key: string;
   private readonly config: CodePrimitiveRenderConfig;
   private readonly vars: Record<string, unknown>;
+  private files: Record<string, string> = {};
   private iframe: HTMLIFrameElement | null = null;
   private pending = new Map<number, PendingFrame>();
   private ready: Promise<void> | null = null;
@@ -86,6 +87,16 @@ class SandboxHost {
         ),
       );
     }
+    let files: Record<string, string>;
+    try {
+      files = getCodePrimitiveFiles(
+        this.config.manifest.execution.entry,
+        this.config.manifest.execution.files,
+      );
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    this.files = files;
 
     this.ready = new Promise<void>((resolve, reject) => {
       this.readyResolve = resolve;
@@ -125,8 +136,8 @@ class SandboxHost {
     return this.ready;
   }
 
-  renderFrame(frameIndex: number): Promise<ImageBitmap> {
-    const run = this.queue.then(() => this.dispatchFrame(frameIndex));
+  renderFrame(frameIndex: number, inputFrame?: ImageBitmap): Promise<ImageBitmap> {
+    const run = this.queue.then(() => this.dispatchFrame(frameIndex, inputFrame));
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -149,7 +160,7 @@ class SandboxHost {
     this.iframe = null;
   }
 
-  private dispatchFrame(frameIndex: number): Promise<ImageBitmap> {
+  private dispatchFrame(frameIndex: number, inputFrame?: ImageBitmap): Promise<ImageBitmap> {
     if (this.disposed) {
       return Promise.reject(new Error('Code primitive runtime disposed'));
     }
@@ -165,18 +176,22 @@ class SandboxHost {
             );
           }, FRAME_TIMEOUT_MS);
           this.pending.set(frameIndex, { resolve, reject, timer });
-          this.post({
-            type: 'seek',
-            frameIndex,
-            timeMs: codePrimitiveFrameTimeMs(frameIndex),
-            seed: codePrimitiveSeed(`${this.key}|f${frameIndex}`),
-          });
+          this.post(
+            {
+              type: 'seek',
+              frameIndex,
+              timeMs: codePrimitiveFrameTimeMs(frameIndex),
+              seed: codePrimitiveSeed(`${this.key}|f${frameIndex}`),
+              frame: inputFrame,
+            },
+            inputFrame ? [inputFrame] : [],
+          );
         }),
     );
   }
 
-  private post(message: Record<string, unknown>): void {
-    this.iframe?.contentWindow?.postMessage(message, '*');
+  private post(message: Record<string, unknown>, transfer: Transferable[] = []): void {
+    this.iframe?.contentWindow?.postMessage(message, '*', transfer);
   }
 
   private failReady(error: Error): void {
@@ -208,6 +223,7 @@ class SandboxHost {
         width: this.config.width,
         height: this.config.height,
         vars: this.vars,
+        files: this.files,
       });
       return;
     }
@@ -293,9 +309,15 @@ async function getHost(config: CodePrimitiveRenderConfig): Promise<SandboxHost> 
 export async function renderCodePrimitiveFrame(
   config: CodePrimitiveRenderConfig,
   frameIndex: number,
+  inputFrame?: ImageBitmap,
 ): Promise<ImageBitmap> {
-  const host = await getHost(config);
-  return host.renderFrame(Math.max(0, Math.round(frameIndex)));
+  try {
+    const host = await getHost(config);
+    return await host.renderFrame(Math.max(0, Math.round(frameIndex)), inputFrame);
+  } catch (error) {
+    inputFrame?.close();
+    throw error;
+  }
 }
 
 /** Tear down every live sandbox. Used on preview unmount and in tests. */

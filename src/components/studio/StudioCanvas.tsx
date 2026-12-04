@@ -56,6 +56,7 @@ import {
   renderCodeFrameForItem,
   resolveCodeFrameRequest,
 } from '@/lib/studio/primitives/code/render';
+import { CODE_PRIMITIVE_FPS } from '@/lib/studio/primitives/code/frames';
 import { disposeCodePrimitiveRuntime } from '@/lib/studio/primitives/code/runtime';
 import { computeCameraMotionBlur } from '@/lib/studio/render/gl-camera-fx';
 import { renderGpuEffectPass } from '@/lib/studio/render/gl-effect-pass';
@@ -336,6 +337,33 @@ export function StudioCanvas({
 
   const prefetchCodePrimitiveFrames = useCallback(
     (frame: EditorTimelineFrame, width: number, height: number) => {
+      const videoItem = [...frame.video]
+        .reverse()
+        .find((item) => item.itemType === 'video');
+      const mediaAssetId = videoItem?.clip.payload?.mediaAssetId;
+      const recordingFrame = videoItem
+        ? mediaAssetId
+          ? clipInstanceVideosRef.current.get(videoItem.clip.id) ??
+            clipVideosRef.current.get(mediaAssetId)
+          : videoItem.track.id === 'track-video'
+            ? clipInstanceVideosRef.current.get(videoItem.clip.id) ?? videoRef.current
+            : undefined
+        : !isMultiTrackRef.current
+          ? videoRef.current
+          : undefined;
+      const sourceFrameNumber = videoItem
+        ? Math.floor(videoItem.sourceTimeMs * CODE_PRIMITIVE_FPS / 1000)
+        : recordingFrame
+          ? Math.floor(recordingFrame.currentTime * CODE_PRIMITIVE_FPS)
+          : -1;
+      const recordingFrameKey =
+        recordingFrame && recordingFrame.readyState >= 2 && recordingFrame.videoWidth > 0
+          ? `${mediaAssetId ?? videoItem?.clip.id ?? 'recording'}:${sourceFrameNumber}`
+          : undefined;
+      const usableRecordingFrame = recordingFrameKey
+        ? recordingFrame ?? undefined
+        : undefined;
+      const inputFrameKeys = new Map<string, string>();
       const items = [
         ...frame.overlays,
         ...frame.effects,
@@ -344,17 +372,30 @@ export function StudioCanvas({
       ];
       for (const item of items) {
         if (item.itemType !== 'primitive') continue;
-        const request = resolveCodeFrameRequest({ item, width, height });
+        const request = resolveCodeFrameRequest({
+          item,
+          width,
+          height,
+          recordingFrame: usableRecordingFrame,
+          recordingFrameKey,
+        });
         if (!request) continue;
+        if (recordingFrameKey) inputFrameKeys.set(item.clip.id, recordingFrameKey);
         const cache = codePrimitiveFramesRef.current;
         if (cache.has(request.key) || codePrimitiveInFlightRef.current.has(request.key)) {
           continue;
         }
         if (codePrimitiveInFlightRef.current.size >= CODE_FRAME_INFLIGHT_LIMIT) {
-          return;
+          break;
         }
         codePrimitiveInFlightRef.current.add(request.key);
-        void renderCodeFrameForItem({ item, width, height })
+        void renderCodeFrameForItem({
+          item,
+          width,
+          height,
+          recordingFrame: usableRecordingFrame,
+          recordingFrameKey,
+        })
           .then((result) => {
             if (!result) return;
             cache.set(result.key, result.bitmap);
@@ -377,6 +418,7 @@ export function StudioCanvas({
             codePrimitiveInFlightRef.current.delete(request.key);
           });
       }
+      return inputFrameKeys;
     },
     [],
   );
@@ -976,7 +1018,6 @@ export function StudioCanvas({
       }
 
       const evaluatedTimeline = evaluateEditorTimeline(tracksRef.current, compMs);
-      prefetchCodePrimitiveFrames(evaluatedTimeline, canvas.width, canvas.height);
       const nextVideoAspect = activeVideoAspectAtTime(
         tracksRef.current,
         compMs,
@@ -1061,6 +1102,12 @@ export function StudioCanvas({
         if (!activeVideoClipIds.has(clipId) && !media.paused) media.pause();
       }
 
+      const codePrimitiveInputFrameKeys = prefetchCodePrimitiveFrames(
+        evaluatedTimeline,
+        canvas.width,
+        canvas.height,
+      );
+
       const input: StudioComposeInput = {
         width: canvas.width,
         height: canvas.height,
@@ -1083,6 +1130,7 @@ export function StudioCanvas({
         clipAssets: clipAssetsRef.current,
         clipInstances: clipInstanceAssetsRef.current,
         codePrimitiveFrames: codePrimitiveFramesRef.current,
+        codePrimitiveInputFrameKeys,
         compTimeMs:
           !isPlayingRef.current &&
           !video &&

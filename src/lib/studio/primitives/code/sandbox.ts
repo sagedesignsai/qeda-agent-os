@@ -21,7 +21,7 @@
  *   window.setup(api)          optional, called once
  *   window.seek(t, api)        required, called for every sampled frame
  *
- *   api = { canvas, ctx, width, height, vars }
+ *   api = { canvas, ctx, width, height, vars, files, frame }
  *
  * The document is pure to build, which keeps it unit-testable without a DOM.
  * ─────────────────────────────────────────────────────────────────────────────
@@ -79,6 +79,24 @@ const RUNTIME_BOOTSTRAP = String.raw`
   var api = null;
   var vars = {};
 
+  function loadFiles(files) {
+    var names = Object.keys(files || {});
+    var loaded = Object.create(null);
+    return Promise.all(names.map(function (name) {
+      var url = files[name];
+      return new Promise(function (resolve, reject) {
+        if (typeof url !== 'string' || !/^data:image\//i.test(url)) {
+          reject(new Error('Vendored file ' + name + ' must be a data:image URL'));
+          return;
+        }
+        var image = new Image();
+        image.onload = function () { loaded[name] = image; resolve(); };
+        image.onerror = function () { reject(new Error('Could not decode vendored file ' + name)); };
+        image.src = url;
+      });
+    })).then(function () { return loaded; });
+  }
+
   function post(message, transfer) {
     window.parent.postMessage(message, '*', transfer || []);
   }
@@ -101,6 +119,8 @@ const RUNTIME_BOOTSTRAP = String.raw`
         width: canvas.width,
         height: canvas.height,
         vars: vars,
+        files: {},
+        frame: null,
       };
       // Lazy so a WebGL primitive can claim the canvas before any 2D context
       // exists. Requesting 2D first would permanently disable WebGL on it.
@@ -109,7 +129,10 @@ const RUNTIME_BOOTSTRAP = String.raw`
           return canvas.getContext('2d');
         },
       });
-      Promise.resolve()
+      loadFiles(message.files || {})
+        .then(function (files) {
+          api.files = files;
+        })
         .then(function () {
           if (window.__codePrimitiveBootError) {
             throw new Error(window.__codePrimitiveBootError);
@@ -129,6 +152,7 @@ const RUNTIME_BOOTSTRAP = String.raw`
     if (message.type === 'seek') {
       window.__setCodePrimitiveTime(message.timeMs);
       window.__resetCodePrimitiveRandom(message.seed);
+      api.frame = message.frame || null;
       Promise.resolve()
         .then(function () {
           if (typeof window.seek === 'function') {
@@ -137,7 +161,11 @@ const RUNTIME_BOOTSTRAP = String.raw`
           return undefined;
         })
         .then(function () {
-          return createImageBitmap(canvas);
+          return createImageBitmap(canvas).then(function (bitmap) {
+            if (api.frame && typeof api.frame.close === 'function') api.frame.close();
+            api.frame = null;
+            return bitmap;
+          });
         })
         .then(function (bitmap) {
           post(
@@ -150,6 +178,8 @@ const RUNTIME_BOOTSTRAP = String.raw`
           );
         })
         .catch(function (error) {
+          if (api && api.frame && typeof api.frame.close === 'function') api.frame.close();
+          if (api) api.frame = null;
           post({
             type: 'error',
             frameIndex: message.frameIndex,

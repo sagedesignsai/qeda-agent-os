@@ -165,6 +165,7 @@ function renderStudioFrameBody(
     overlays: input.overlays,
     overlayAssets: dimensionMap(input.overlayAssets),
     clipTransformPreview: input.clipTransformPreview,
+    codePrimitiveInputFrameKeys: input.codePrimitiveInputFrameKeys,
     // Cards are painted by the caller after the frame on both paths.
     includeMotionCards: false,
   });

@@ -115,6 +115,8 @@ export interface BuildFrameProgramInput {
   overlayAssets?: ReadonlyMap<string, ProgramAssetDimensions>;
   /** Live transform override while the canvas gizmo is dragged. */
   clipTransformPreview?: { clipId: string; transform: ClipTransform } | null;
+  /** Active recording frame identity for each sandboxed code clip. */
+  codePrimitiveInputFrameKeys?: ReadonlyMap<string, string>;
   /** Composition length; required for intro/outro cards. */
   totalDurationMs?: number;
   /** Set false when the caller paints motion cards itself. */
@@ -989,6 +991,7 @@ function buildPrimitiveOps(
             width: input.width,
             height: input.height,
             frameIndex: codePrimitiveFrameIndex(localTimeMs),
+            inputFrameKey: input.codePrimitiveInputFrameKeys?.get(clip.id),
           })
         : undefined,
       transform: composeMatrices(baseMatrix, localMatrix),

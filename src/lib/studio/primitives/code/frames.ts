@@ -43,11 +43,13 @@ export interface CodePrimitiveFrameAddress {
   width: number;
   height: number;
   frameIndex: number;
+  /** Identity of a recording texture supplied to the sandbox for this frame. */
+  inputFrameKey?: string;
 }
 
 export type CodePrimitiveHostAddress = Omit<
   CodePrimitiveFrameAddress,
-  'frameIndex'
+  'frameIndex' | 'inputFrameKey'
 >;
 
 /** Identity of the sandbox instance: manifest + vars + resolution. */
@@ -76,5 +78,8 @@ export function codePrimitiveHostKey(
 export function codePrimitiveFrameKey(
   address: CodePrimitiveFrameAddress,
 ): string {
-  return `${codePrimitiveHostKey(address)}|f${address.frameIndex}`;
+  const inputFrame = address.inputFrameKey
+    ? `|i${encodeURIComponent(address.inputFrameKey)}`
+    : '';
+  return `${codePrimitiveHostKey(address)}|f${address.frameIndex}${inputFrame}`;
 }

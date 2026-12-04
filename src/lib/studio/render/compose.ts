@@ -130,6 +130,8 @@ export interface StudioComposeInput {
   primitiveAssets?: ReadonlyMap<string, StudioOverlayAsset>;
   /** Pre-rendered frames for sandboxed code primitives, keyed by frame hash. */
   codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Recording texture identity used to address each sandboxed primitive frame. */
+  codePrimitiveInputFrameKeys?: ReadonlyMap<string, string>;
   /** Composition time in ms (for animation evaluation; differs from source time when cuts exist). */
   compTimeMs?: number;
   /** Live transform preview while the canvas gizmo is being dragged. */

@@ -31,6 +31,8 @@ export interface ResolveCodeFrameInput {
   item: EvaluatedTimelineClip;
   width: number;
   height: number;
+  recordingFrame?: CanvasImageSource;
+  recordingFrameKey?: string;
 }
 
 export interface CodeFrameRequest {
@@ -38,6 +40,7 @@ export interface CodeFrameRequest {
   manifest: PrimitiveManifest;
   vars: Record<string, unknown>;
   frameIndex: number;
+  recordingFrameKey?: string;
 }
 
 /** Pure lookup of the frame a code-primitive clip needs right now. */
@@ -63,8 +66,9 @@ export function resolveCodeFrameRequest(
     width: input.width,
     height: input.height,
     frameIndex,
+    inputFrameKey: input.recordingFrameKey,
   });
-  return { key, manifest, vars, frameIndex };
+  return { key, manifest, vars, frameIndex, recordingFrameKey: input.recordingFrameKey };
 }
 
 /** Render the frame a single code-primitive clip needs right now. */
@@ -74,6 +78,9 @@ export async function renderCodeFrameForItem(
   const request = resolveCodeFrameRequest(input);
   if (!request) return null;
 
+  const inputFrame = input.recordingFrame
+    ? await createImageBitmap(input.recordingFrame)
+    : undefined;
   const bitmap = await renderCodePrimitiveFrame(
     {
       manifest: request.manifest,
@@ -82,12 +89,14 @@ export async function renderCodeFrameForItem(
       height: input.height,
     },
     request.frameIndex,
+    inputFrame,
   );
   return { key: request.key, bitmap };
 }
 
 export interface PreparedCodePrimitiveFrames {
   frames: Map<string, CanvasImageSource>;
+  inputFrameKeys: Map<string, string>;
   dispose: () => void;
 }
 
@@ -114,17 +123,32 @@ export async function prepareCodePrimitiveFrames(input: {
   width: number;
   height: number;
   signal?: AbortSignal;
+  recordingFrame?: CanvasImageSource;
+  recordingFrameKey?: string;
 }): Promise<PreparedCodePrimitiveFrames> {
   const frames = new Map<string, CanvasImageSource>();
+  const inputFrameKeys = new Map<string, string>();
   const bitmaps: ImageBitmap[] = [];
 
   try {
     for (const item of collectPrimitiveItems(input.evaluatedTimeline)) {
       if (input.signal?.aborted) break;
+      const request = resolveCodeFrameRequest({
+        item,
+        width: input.width,
+        height: input.height,
+        recordingFrame: input.recordingFrame,
+        recordingFrameKey: input.recordingFrameKey,
+      });
+      if (request?.recordingFrameKey) {
+        inputFrameKeys.set(item.clip.id, request.recordingFrameKey);
+      }
       const result = await renderCodeFrameForItem({
         item,
         width: input.width,
         height: input.height,
+        recordingFrame: input.recordingFrame,
+        recordingFrameKey: input.recordingFrameKey,
       });
       if (!result) continue;
       if (frames.has(result.key)) {
@@ -141,6 +165,7 @@ export async function prepareCodePrimitiveFrames(input: {
 
   return {
     frames,
+    inputFrameKeys,
     dispose: () => {
       for (const bitmap of bitmaps) bitmap.close();
     },

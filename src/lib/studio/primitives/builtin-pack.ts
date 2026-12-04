@@ -157,6 +157,7 @@ interface ManifestInput {
   pairsWith?: string[];
   variables: PrimitiveVariable[];
   entry: string;
+  files?: string[];
   preset?: string;
   capabilities?: PrimitiveManifest['capabilities'];
   space?: PrimitiveSpace;
@@ -182,6 +183,7 @@ function manifest(input: ManifestInput): PrimitiveManifest {
     capabilities: input.capabilities ?? {},
     execution: {
       entry: input.entry,
+      ...(input.files?.length ? { files: input.files } : {}),
       ...(input.preset ? { preset: input.preset } : {}),
     },
     license: 'MIT',
@@ -1173,6 +1175,51 @@ function codeManifests(): PrimitiveManifest[] {
         colorVar('accent', 'Particle colour', '#818cf8'),
         numberVar('density', 'Particles', 120, { min: 40, max: 220, step: 10 }),
         timeVar(3000),
+      ],
+    }),
+    manifest({
+      slug: 'code-diff-reveal',
+      title: 'Before / After Reveal',
+      description:
+        'A deterministic wipe compares a bundled reference frame with the active recording frame when available.',
+      kind: 'code',
+      category: 'product-demo',
+      tags: ['code', 'diff', 'before', 'after', 'comparison', 'reveal'],
+      durationMs: 3200,
+      useWhen: 'A product update needs a clear before-and-after comparison beat.',
+      avoidWhen: 'Both sides need project-specific screenshots or a manually chosen comparison frame.',
+      pairsWith: ['qeda.core/code-device-turntable'],
+      entry: 'code/diff-reveal',
+      files: ['before.svg', 'after.svg'],
+      capabilities: { network: false, media: true, recordingAware: true },
+      space: 'screen',
+      layer: 'overlay',
+      variables: [
+        colorVar('accent', 'Wipe colour', '#22d3ee'),
+        timeVar(3200),
+      ],
+    }),
+    manifest({
+      slug: 'code-device-turntable',
+      title: 'Device Turntable',
+      description:
+        'A 3D phone model rotates in perspective with the active recording frame mapped to its screen.',
+      kind: 'code',
+      category: 'product-demo',
+      tags: ['code', 'device', 'turntable', 'phone', 'product', '3d'],
+      durationMs: 5000,
+      useWhen: 'A mobile product needs a polished device showcase beat.',
+      avoidWhen: 'The product needs a custom device model, branding, or camera path.',
+      pairsWith: ['qeda.core/code-diff-reveal'],
+      entry: 'code/device-turntable',
+      files: ['device-screen.svg'],
+      capabilities: { network: false, media: true, recordingAware: true },
+      space: 'screen',
+      layer: 'overlay',
+      variables: [
+        numberVar('speed', 'Turn speed', 0.65, { min: 0.1, max: 1.6, step: 0.05 }),
+        colorVar('accent', 'Edge colour', '#22d3ee'),
+        timeVar(5000),
       ],
     }),
   ];
