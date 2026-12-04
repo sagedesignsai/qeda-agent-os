@@ -63,7 +63,10 @@ interface StudioContentPanelProps {
   primitiveContext?: PrimitiveSelectionContext;
   activeTake?: StudioTake | null;
   onApplyRecordingSuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>;
-  onAutoComposeTake?: (intent?: string) => Promise<number>;
+  onAutoComposeTake?: (intent?: string) => Promise<{
+    count: number;
+    suggestionIds: string[];
+  }>;
 }
 
 export function StudioContentPanel({

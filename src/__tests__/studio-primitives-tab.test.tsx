@@ -36,7 +36,10 @@ function renderTab(
   selectionContext?: PrimitiveSelectionContext,
   activeTake?: StudioTake | null,
   onApplySuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>,
-  onAutoCompose?: (intent?: string) => Promise<number>,
+  onAutoCompose?: (intent?: string) => Promise<{
+    count: number;
+    suggestionIds: string[];
+  }>,
 ) {
   render(
     <TooltipProvider>
@@ -116,7 +119,7 @@ describe('StudioPrimitivesTab', () => {
       mouseEventsPath: null,
     } as unknown as StudioTake;
     const applySuggestion = jest.fn(async () => true);
-    const autoCompose = jest.fn(async () => 3);
+    const autoCompose = jest.fn(async () => ({ count: 3, suggestionIds: [] }));
     Object.defineProperty(window, 'electron', {
       configurable: true,
       value: {

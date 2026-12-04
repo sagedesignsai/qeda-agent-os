@@ -1519,7 +1519,7 @@ export default function Studio() {
 
   const handleAutoComposeTake = useCallback(
     async (intent?: string) => {
-      if (!activeTake) return 0;
+      if (!activeTake) return { count: 0, suggestionIds: [] };
       try {
         const mouseEvents = await window.electron.ipc.invoke<
           MouseTrackerEvent[]
@@ -1533,7 +1533,7 @@ export default function Studio() {
         });
         if (composed.applied.length === 0) {
           toast.info('No safe edits were found for this take');
-          return 0;
+          return { count: 0, suggestionIds: [] };
         }
         const persisted = await persistComposedTake(composed.take);
         if (persisted) {
@@ -1543,11 +1543,14 @@ export default function Studio() {
             }`,
           );
         }
-        return composed.applied.length;
+        return {
+          count: persisted ? composed.applied.length : 0,
+          suggestionIds: persisted ? composed.applied.map((item) => item.id) : [],
+        };
       } catch (error) {
         console.error('[Studio] Failed to auto-compose take.', error);
         toast.error('Could not compose this take');
-        return 0;
+        return { count: 0, suggestionIds: [] };
       }
     },
     [activeTake, persistComposedTake],

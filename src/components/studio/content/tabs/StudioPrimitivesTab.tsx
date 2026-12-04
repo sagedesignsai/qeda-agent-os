@@ -17,7 +17,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BlocksIcon,
@@ -64,7 +64,10 @@ interface StudioPrimitivesTabProps {
   selectionContext?: PrimitiveSelectionContext;
   activeTake?: StudioTake | null;
   onApplySuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>;
-  onAutoCompose?: (intent?: string) => Promise<number>;
+  onAutoCompose?: (intent?: string) => Promise<{
+    count: number;
+    suggestionIds: string[];
+  }>;
 }
 
 const CATEGORY_LABELS: Record<PrimitiveCategory, string> = {
@@ -153,6 +156,21 @@ export function StudioPrimitivesTab({
   const [suggestions, setSuggestions] = useState<RecordingSuggestion[]>([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const [composerBusy, setComposerBusy] = useState(false);
+  const appliedSuggestionIdsRef = useRef(new Map<string, Set<string>>());
+
+  const rememberAppliedSuggestions = useCallback((takeId: string, ids: readonly string[]) => {
+    const applied = appliedSuggestionIdsRef.current.get(takeId) ?? new Set<string>();
+    ids.forEach((id) => applied.add(id));
+    appliedSuggestionIdsRef.current.set(takeId, applied);
+  }, []);
+
+  const withoutAppliedSuggestions = useCallback(
+    (takeId: string, items: RecordingSuggestion[]) => {
+      const applied = appliedSuggestionIdsRef.current.get(takeId);
+      return applied ? items.filter((item) => !applied.has(item.id)) : items;
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -173,14 +191,20 @@ export function StudioPrimitivesTab({
           if (cancelled) return;
           const signals = extractRecordingSignals(activeTake, mouseEvents ?? []);
           setSuggestions(
-            suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+            withoutAppliedSuggestions(
+              activeTake.id,
+              suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+            ),
           );
         })
         .catch(() => {
           if (cancelled) return;
           const signals = extractRecordingSignals(activeTake, []);
           setSuggestions(
-            suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+            withoutAppliedSuggestions(
+              activeTake.id,
+              suggestForTake(signals, { intent: intent.trim() || undefined, limit: 8 }, registry),
+            ),
           );
         })
         .finally(() => {
@@ -192,7 +216,7 @@ export function StudioPrimitivesTab({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeTake, intent, registry]);
+  }, [activeTake, intent, registry, withoutAppliedSuggestions]);
 
   const categories = useMemo(() => registry.categories(), [registry]);
   const recommendations = useMemo(
@@ -319,8 +343,11 @@ export function StudioPrimitivesTab({
     try {
       const accepted = await onApplySuggestion(suggestion);
       if (accepted) {
+        if (activeTake) rememberAppliedSuggestions(activeTake.id, [suggestion.id]);
         setSuggestions((current) => current.filter((item) => item.id !== suggestion.id));
       }
+    } catch {
+      toast.error('Could not add this suggestion');
     } finally {
       setComposerBusy(false);
     }
@@ -330,7 +357,15 @@ export function StudioPrimitivesTab({
     if (!onAutoCompose) return;
     setComposerBusy(true);
     try {
-      await onAutoCompose(intent.trim() || undefined);
+      const result = await onAutoCompose(intent.trim() || undefined);
+      if (activeTake && result.suggestionIds.length > 0) {
+        rememberAppliedSuggestions(activeTake.id, result.suggestionIds);
+        setSuggestions((current) =>
+          current.filter((item) => !result.suggestionIds.includes(item.id)),
+        );
+      }
+    } catch {
+      toast.error('Could not compose this take');
     } finally {
       setComposerBusy(false);
     }

@@ -22,7 +22,7 @@ Currently, voiceover sessions are stored but **not easily discoverable** from th
 - `/chat` page under Chat sidebar if user navigates there
 - `ChatMenu` component filters by `projectId` when scoped
 
-## ❌ Generated Voiceover Persistence (Not Implemented)
+## 🟡 Generated Voiceover UI (Phase 1 Complete)
 
 ### Current State:
 1. **TTS assets ARE persisted** to `tts_assets` database table
@@ -36,37 +36,30 @@ Currently, voiceover sessions are stored but **not easily discoverable** from th
      - `origin` ('studio')
      - `originId` ('voiceover-copilot')
 
-2. **BUT voiceover dialog doesn't capture the asset ID**
-   - Agent tool returns `{ assetId, durationMs, script }`
-   - Dialog UI doesn't parse or store this response
-   - Generated voiceover isn't linked to timeline or project
+2. **The dialog captures successful generation results from chat messages**
+   - Agent tool returns `{ success, assetId, durationMs, script }`
+   - The dialog derives a de-duplicated asset list from persisted tool-result parts
+   - The list restores when the project voiceover session hydrates
 
 ### What's Missing:
-1. **UI doesn't capture tool response**
-   - Messages in chat show tool calls but dialog ignores the results
-   - Generated voiceovers aren't parsed from chat messages
-   - `GeneratedVoiceover` interface uses `audioBuffer` instead of `assetId`
+1. **The dialog shows captured voiceover details**
+   - Generated voiceovers are parsed from assistant tool-result parts
+   - The list shows each script, duration, and asset ID
 
 2. **No association between voiceover and project/timeline**
    - TTS assets exist but aren't linked to the voiceover session
    - No way to browse previously generated voiceovers
    - No way to reuse saved voiceovers
 
-3. **Dialog doesn't show generated assets**
-   - Only placeholder handling exists
-   - Doesn't fetch audio blob from persisted asset
+3. **Audio playback and reuse are still pending**
+   - The dialog does not yet fetch or play the persisted audio blob
 
 ## Recommended Implementation
 
-### Phase 1: Capture Generated Voiceovers in Chat (High Priority)
-```typescript
-// Parse tool responses to extract generated voiceovers
-const generatedVoiceovers = messages
-  .filter(msg => msg.role === 'assistant')
-  .flatMap(msg => msg.parts)
-  .filter(part => part.type === 'tool-result' && part.toolName === 'generateVoiceover')
-  .map(part => JSON.parse(part.result)); // Extract assetId, durationMs, script
-```
+### Phase 1: Capture Generated Voiceovers in Chat (Complete)
+- Parse successful `generateVoiceover` tool outputs from assistant messages
+- Show script, duration, and asset ID in the voiceover dialog
+- Preserve the hydrated conversation when opening the dialog
 
 ### Phase 2: Show Generated Voiceovers in Dialog (Medium Priority)
 - Display list of generated voiceovers in this session
@@ -114,18 +107,17 @@ CREATE TABLE tts_assets (
 | **Chat sessions persisted** | ✅ Complete | Scoped to project, hydrated on mount |
 | **Sessions visible in Chat sidebar** | ✅ Complete | Via ChatMenu project filtering |
 | **TTS assets persisted** | ✅ Complete | Stored in `tts_assets` table |
-| **Dialog captures generated voiceovers** | ❌ Not implemented | Tool responses not parsed |
-| **Dialog shows/plays generated audio** | ❌ Not implemented | Needs asset ID → blob fetch |
+| **Dialog captures generated voiceovers** | ✅ Complete | Derived from persisted tool-result parts |
+| **Dialog shows generated voiceover details** | ✅ Complete | Script, duration, and asset ID |
+| **Dialog plays generated audio** | ❌ Not implemented | Needs asset ID → blob fetch |
 | **Browse previous voiceovers** | ❌ Not implemented | Query `tts_assets` by origin |
 
 ## Action Items
 
 **To fully enable voiceover persistence:**
 
-1. Parse `generateVoiceover` tool results from chat messages
-2. Store `{ assetId, script, durationMs, generatedAt }` in `GeneratedVoiceover` state
-3. Update dialog to fetch audio blob from `tts_assets` using `assetId`
-4. Add "Show Generated Voiceovers" section in this session
-5. (Optional) Add project-level voiceover browser
+1. Fetch audio blob from `tts_assets` using `assetId` and add playback
+2. Add timeline placement and reuse actions
+3. (Optional) Add a project-level voiceover browser
 
 The heavy lifting (database persistence, TTS generation, session management) is already done. Just need to wire up the UI to capture and display the results.

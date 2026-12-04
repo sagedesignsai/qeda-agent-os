@@ -7,13 +7,12 @@
  * Features:
  *   - Multi-turn conversation with streaming messages (via Conversation component)
  *   - Script generation and TTS production
- *   - Audio preview playback (via AudioPlayer)
- *   - Approval and timeline placement workflow
+ *   - Generated voiceover asset capture from chat tool results
  *   - Track notes context integration
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import React, { useState, useMemo, useCallback, type FormEvent } from 'react';
+import React, { useMemo, useCallback, type FormEvent } from 'react';
 import { type UIMessage } from 'ai';
 import {
   Dialog,
@@ -22,7 +21,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
 import {
   Conversation,
   ConversationContent,
@@ -30,11 +28,9 @@ import {
 } from '@/components/ai-elements/conversation';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { PromptInput, type PromptInputMessage } from '@/components/ai-elements/prompt-input';
-import { AudioPlayer } from '@/components/ai-elements/audio-player';
-import { CheckIcon, XIcon, MicIcon } from 'lucide-react';
-import { timelineStore, useTimelineState } from '@/hooks/use-timeline-store';
+import { MicIcon } from 'lucide-react';
+import { timelineStore } from '@/hooks/use-timeline-store';
 import { useVoiceoverCopilotChat } from '@/hooks/use-voiceover-copilot-chat';
-import { toast } from 'sonner';
 
 export interface VoiceoverCopilotDialogProps {
   open: boolean;
@@ -44,9 +40,42 @@ export interface VoiceoverCopilotDialogProps {
 }
 
 interface GeneratedVoiceover {
-  audioBuffer: ArrayBuffer;
-  duration: number;
+  assetId: string;
+  durationMs: number;
   script: string;
+}
+
+function getGeneratedVoiceovers(messages: UIMessage[]): GeneratedVoiceover[] {
+  const assets = new Map<string, GeneratedVoiceover>();
+
+  for (const message of messages) {
+    if (message.role !== 'assistant') continue;
+
+    for (const rawPart of message.parts as unknown as Array<Record<string, unknown>>) {
+      if (
+        rawPart.type !== 'tool-generateVoiceover' &&
+        rawPart.toolName !== 'generateVoiceover'
+      ) continue;
+      if (rawPart.state !== 'output-available') continue;
+
+      const output = rawPart.output;
+      if (!output || typeof output !== 'object') continue;
+      const result = output as Record<string, unknown>;
+      if (
+        result.success !== true ||
+        typeof result.assetId !== 'string' ||
+        typeof result.script !== 'string'
+      ) continue;
+
+      assets.set(result.assetId, {
+        assetId: result.assetId,
+        durationMs: typeof result.durationMs === 'number' ? result.durationMs : 0,
+        script: result.script,
+      });
+    }
+  }
+
+  return [...assets.values()];
 }
 
 export function VoiceoverCopilotDialog({
@@ -62,23 +91,18 @@ export function VoiceoverCopilotDialog({
   }, [selectedTrackId]);
 
   // Chat state using copilot hook - with persistence scoped to project
-  const { messages, status, error, sendMessage, clearMessages } =
+  const { messages, status, error, sendMessage } =
     useVoiceoverCopilotChat({
       projectId,
       trackNotes,
     });
 
-  // Voiceover generation state
-  const [generatedVoiceover, setGeneratedVoiceover] =
-    useState<GeneratedVoiceover | null>(null);
-
-  // Clear messages when dialog opens
-  React.useEffect(() => {
-    if (open) {
-      clearMessages();
-      setGeneratedVoiceover(null);
-    }
-  }, [open, clearMessages]);
+  // Tool results live in the chat message parts, so this also restores assets
+  // when the persisted conversation is hydrated after reopening the dialog.
+  const generatedVoiceovers = useMemo(
+    () => getGeneratedVoiceovers(messages),
+    [messages],
+  );
 
   const handleSendMessage = useCallback(
     (promptMessage: PromptInputMessage, _event: FormEvent<HTMLFormElement>): void | Promise<void> => {
@@ -87,28 +111,6 @@ export function VoiceoverCopilotDialog({
     },
     [sendMessage],
   );
-
-  const handleApproveVoiceover = useCallback(() => {
-    if (!generatedVoiceover || !selectedTrackId) return;
-
-    try {
-      // TODO: Integrate with actual timeline store API to add audio clip
-      // For now, just show success feedback
-      toast.success('Voiceover approved! Add to timeline workflow ready.');
-      setGeneratedVoiceover(null);
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Failed to add voiceover to timeline'
-      );
-    }
-  }, [generatedVoiceover, selectedTrackId]);
-
-  const handleDiscardVoiceover = () => {
-    setGeneratedVoiceover(null);
-    toast.info('Voiceover discarded');
-  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -173,55 +175,24 @@ export function VoiceoverCopilotDialog({
           </ConversationContent>
         </Conversation>
 
-        {/* Generated Voiceover Preview */}
-        {generatedVoiceover && (
+        {/* Generated voiceovers captured from tool results in this session */}
+        {generatedVoiceovers.length > 0 && (
           <div className="border-t border-border/40 px-6 py-4 bg-secondary/20 space-y-3">
-            <div className="rounded-lg border border-border/40 p-4 space-y-3">
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-foreground">Generated Script</p>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {generatedVoiceover.script}
+            <p className="text-xs font-semibold text-foreground">Generated voiceovers</p>
+            {generatedVoiceovers.map((voiceover) => (
+              <div
+                key={voiceover.assetId}
+                className="rounded-lg border border-border/40 p-3 space-y-2"
+              >
+                <p className="text-xs text-muted-foreground leading-relaxed">{voiceover.script}</p>
+                <p className="text-xs text-muted-foreground">
+                  {voiceover.durationMs > 0
+                    ? `${(voiceover.durationMs / 1000).toFixed(1)}s · `
+                    : ''}
+                  Asset {voiceover.assetId}
                 </p>
               </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-foreground">Preview</p>
-                <AudioPlayer>
-                  <audio
-                    slot="media"
-                    src={URL.createObjectURL(
-                      new Blob([generatedVoiceover.audioBuffer], {
-                        type: 'audio/mp3',
-                      }),
-                    )}
-                    controls
-                  />
-                </AudioPlayer>
-                <p className="text-xs text-muted-foreground text-right">
-                  Duration: {generatedVoiceover.duration.toFixed(1)}s
-                </p>
-              </div>
-            </div>
-
-            {/* Voiceover Action Buttons */}
-            <div className="flex gap-2 justify-end">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleDiscardVoiceover}
-                className="gap-2"
-              >
-                <XIcon className="w-3 h-3" />
-                Discard
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleApproveVoiceover}
-                className="gap-2"
-              >
-                <CheckIcon className="w-3 h-3" />
-                Approve & Add to Timeline
-              </Button>
-            </div>
+            ))}
           </div>
         )}
 
