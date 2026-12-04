@@ -740,6 +740,46 @@ export function MotionInspector() {
                       />
                     );
                   })()}
+                {(targetNode.type === 'world.instanced-props' || targetNode.type === 'world.traffic-spline') &&
+                  (() => {
+                    const poolAssetIds = Array.isArray(targetNode.props.poolAssetIds)
+                      ? targetNode.props.poolAssetIds
+                      : [];
+                    const poolAssets = poolAssetIds
+                      .map((id) => doc.assets.find((a) => a.id === id))
+                      .filter((a) => a !== undefined);
+                    return (
+                      <div className="space-y-3 rounded-md border border-dashed border-border bg-muted/20 p-3">
+                        <div>
+                          <p className="text-[9px] font-medium text-muted-foreground">
+                            {targetNode.type === 'world.instanced-props'
+                              ? 'Model pool for instanced props'
+                              : 'Vehicle/pedestrian model pool'}
+                          </p>
+                          <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground">
+                            {poolAssets.length > 0
+                              ? `${poolAssets.length} model${poolAssets.length === 1 ? '' : 's'} in pool`
+                              : 'No models assigned yet'}
+                          </p>
+                        </div>
+                        {poolAssets.length > 0 && (
+                          <ul className="space-y-1">
+                            {poolAssets.map((asset) => (
+                              <li
+                                key={asset!.id}
+                                className="text-[9px] text-muted-foreground"
+                              >
+                                • {asset!.name}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <p className="text-[9px] italic text-muted-foreground">
+                          Pool is managed through the worldbuilder or by committing a world.swapModelPool operation.
+                        </p>
+                      </div>
+                    );
+                  })()}
               </div>
             </InspectorSection>
           )}

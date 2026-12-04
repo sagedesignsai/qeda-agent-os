@@ -5,7 +5,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { SquareIcon } from 'lucide-react';
+import { CameraIcon, MonitorIcon, SquareIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface StudioRecordingBarProps {
@@ -14,6 +14,7 @@ interface StudioRecordingBarProps {
   mode?: 'manual' | 'agent';
   /** What the agent is recording, e.g. "Qeda Builder". */
   sourceName?: string;
+  cameraActive?: boolean;
   /** Whether the frame is the whole screen, a single window, or a region. */
   captureKind?: 'display' | 'window' | 'region';
   highlightCount?: number;
@@ -36,6 +37,7 @@ export function StudioRecordingBar({
   seconds,
   mode = 'manual',
   sourceName,
+  cameraActive = false,
   captureKind = 'display',
   highlightCount,
   onStop,
@@ -72,6 +74,21 @@ export function StudioRecordingBar({
                 ? ` · ${highlightCount} highlight${highlightCount === 1 ? '' : 's'}`
                 : ''}
             </span>
+          </>
+        )}
+
+        {mode === 'manual' && (
+          <>
+            <div className="w-[1px] h-4 bg-border/60" />
+            <span className="flex max-w-[220px] items-center gap-1.5 truncate text-[10px] font-medium text-muted-foreground" title={sourceName}>
+              <MonitorIcon className="size-3.5 shrink-0" />
+              {sourceName || 'Screen capture'}
+            </span>
+            {cameraActive && (
+              <span className="flex items-center gap-1 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-medium text-emerald-300">
+                <CameraIcon className="size-3" /> Camera
+              </span>
+            )}
           </>
         )}
 

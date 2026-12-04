@@ -6,6 +6,7 @@
  */
 
 import type { LocalProjection } from './projection';
+import { distanceToPolyline2D } from './projection';
 import type { TerrainSampler } from './terrain';
 import type {
   CompiledMeshData,

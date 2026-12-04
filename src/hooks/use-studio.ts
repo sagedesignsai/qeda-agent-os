@@ -88,6 +88,8 @@ export function useStudio(
 
   // Recording state
   const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [captureFinalized, setCaptureFinalized] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   // Agent-driven capture lives in main; this is its renderer-side mirror.
   const [agentRecording, setAgentRecording] =
@@ -96,10 +98,27 @@ export function useStudio(
   const [activeRecordingTakeId, setActiveRecordingTakeId] = useState<
     string | null
   >(null);
+  const [liveScreenStream, setLiveScreenStream] = useState<MediaStream | null>(null);
+  const [liveCameraStream, setLiveCameraStream] = useState<MediaStream | null>(null);
+  const [liveCameraAssetId, setLiveCameraAssetId] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const cameraRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const recordingElapsedRef = useRef({ startedAt: 0, accumulatedMs: 0, pausedAt: 0 });
   const recordedStreamRef = useRef<MediaStream | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const liveScreenStreamRef = useRef<MediaStream | null>(null);
+  const liveCameraStreamRef = useRef<MediaStream | null>(null);
+  const liveCameraAssetIdRef = useRef<string | null>(null);
+  const captureSessionRef = useRef<{
+    takeId: string;
+    sourceId: string;
+    sourceName: string;
+    cameraAssetId: string | null;
+  } | null>(null);
+  const pendingRecordingWritesRef = useRef<Promise<unknown>[]>([]);
+  const recordingWriteErrorRef = useRef<unknown>(null);
 
   // ── Load Takes List ───────────────────────────────────────────────────────
 
@@ -279,6 +298,150 @@ export function useStudio(
     [],
   );
 
+  const prepareCaptureSource = useCallback(
+    async ({
+      sourceId,
+      sourceName,
+      cameraStream,
+      takeProjectId,
+    }: {
+      sourceId: string;
+      sourceName: string;
+      cameraStream: MediaStream | null;
+      takeProjectId?: string | null;
+    }) => {
+      try {
+        let screenStream = liveScreenStreamRef.current;
+        if (!screenStream || captureSessionRef.current?.sourceId !== sourceId) {
+          screenStream?.getTracks().forEach((track) => track.stop());
+          screenStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              // @ts-expect-error chromeMediaSource is standard in Electron Chromium
+              mandatory: {
+                chromeMediaSource: 'desktop',
+                chromeMediaSourceId: sourceId,
+                minWidth: 1280,
+                maxWidth: 3840,
+                minHeight: 720,
+                maxHeight: 2160,
+                maxFrameRate: 60,
+              },
+            },
+          });
+          liveScreenStreamRef.current = screenStream;
+          setLiveScreenStream(screenStream);
+        }
+
+        if (liveCameraStreamRef.current !== cameraStream) {
+          const previous = liveCameraStreamRef.current;
+          if (previous && previous !== cameraStream) {
+            previous.getTracks().forEach((track) => track.stop());
+          }
+          liveCameraStreamRef.current = cameraStream;
+          cameraStreamRef.current = cameraStream;
+          setLiveCameraStream(cameraStream);
+        }
+
+        const previousSession = captureSessionRef.current;
+        const takeId = previousSession?.takeId ?? nanoid();
+        const cameraAssetId = cameraStream
+          ? previousSession?.cameraAssetId ?? `camera-asset-${nanoid(8)}`
+          : null;
+        captureSessionRef.current = { takeId, sourceId, sourceName, cameraAssetId };
+        liveCameraAssetIdRef.current = cameraAssetId;
+        setLiveCameraAssetId(cameraAssetId);
+        setCaptureFinalized(false);
+
+        const existing = await window.electron.ipc.invoke<StudioTake | null>(
+          'studio:get-take',
+          { id: takeId },
+        );
+        const tracks = [...(existing?.tracks ?? [])];
+        let screenTrack = tracks.find((track) => track.id === 'track-video');
+        if (!screenTrack) {
+          screenTrack = {
+            id: 'track-video', name: 'Screen', type: 'video', locked: false,
+            visible: true, clips: [],
+          };
+          tracks.push(screenTrack);
+        }
+        const screenClipId = `screen-${takeId}`;
+        const screenClip = screenTrack.clips.find((clip) => clip.id === screenClipId);
+        screenTrack.clips = screenClip
+          ? screenTrack.clips.map((clip) => clip.id === screenClipId
+              ? { ...clip, name: sourceName }
+              : clip)
+          : [...screenTrack.clips, {
+              id: screenClipId,
+              trackId: screenTrack.id,
+              itemType: 'video',
+              name: sourceName,
+              startMs: 0,
+              durationMs: 1,
+              sourceInMs: 0,
+              sourceDurationMs: 1,
+              color: '#0ea5e9',
+              payload: {},
+            }];
+
+        const cameraTrackId = 'track-video-camera';
+        const cameraTrackIndex = tracks.findIndex((track) => track.id === cameraTrackId);
+        if (!cameraAssetId) {
+          if (cameraTrackIndex !== -1) tracks.splice(cameraTrackIndex, 1);
+        } else {
+          let cameraTrack = tracks.find((track) => track.id === cameraTrackId);
+          if (!cameraTrack) {
+            cameraTrack = {
+              id: cameraTrackId, name: 'Camera', type: 'video', locked: false,
+              visible: true, clips: [],
+            };
+            tracks.unshift(cameraTrack);
+          }
+          const cameraClipId = `clip-${cameraAssetId}`;
+          if (!cameraTrack.clips.some((clip) => clip.id === cameraClipId)) {
+            cameraTrack.clips = [{
+              id: cameraClipId,
+              trackId: cameraTrackId,
+              itemType: 'video',
+              name: 'Camera',
+              startMs: 0,
+              durationMs: 1,
+              sourceInMs: 0,
+              sourceDurationMs: 1,
+              mediaAssetId: cameraAssetId,
+              color: '#10b981',
+              payload: {
+                mediaAssetId: cameraAssetId,
+                x: 0.78,
+                y: 0.78,
+                widthPct: 0.28,
+              },
+            }];
+          }
+        }
+
+        await window.electron.ipc.invoke('studio:save-take', {
+          id: takeId,
+          projectId: takeProjectId !== undefined ? takeProjectId : projectId,
+          title: `${sourceName} Showcase`,
+          sourceType: sourceId.startsWith('screen:') ? 'screen' : 'window',
+          sourceName,
+          videoPath: '',
+          durationMs: 0,
+          styling: existing?.styling ?? DEFAULT_STUDIO_STYLING,
+          tracks,
+        });
+        await loadTake(takeId);
+        return takeId;
+      } catch (error) {
+        toast.error(`Could not preview capture source: ${(error as Error).message}`);
+        return null;
+      }
+    },
+    [loadTake, projectId],
+  );
+
   // ── Start Recording ───────────────────────────────────────────────────────
 
   const startRecording = useCallback(
@@ -286,19 +449,31 @@ export function useStudio(
       sourceId,
       sourceName,
       includeMic = true,
+      includeCamera = false,
+      cameraStream: providedCameraStream = null,
       takeProjectId,
     }: {
       sourceId: string;
       sourceName: string;
       includeMic?: boolean;
+      includeCamera?: boolean;
+      cameraStream?: MediaStream | null;
       takeProjectId?: string | null;
     }) => {
+      let cleanupTakeId: string | null = null;
+      let mouseTrackerStarted = false;
       try {
-        const takeId = nanoid();
+        const preparedSession = captureSessionRef.current;
+        const takeId = preparedSession?.takeId ?? nanoid();
+        const cameraAssetId = includeCamera
+          ? preparedSession?.cameraAssetId ?? `camera-asset-${nanoid(8)}`
+          : null;
+        cleanupTakeId = takeId;
+        captureSessionRef.current = { takeId, sourceId, sourceName, cameraAssetId };
         setActiveRecordingTakeId(takeId);
 
-        // 1. Get desktop video stream using Chrome media source constraint
-        const videoStream = await navigator.mediaDevices.getUserMedia({
+        // Reuse the preflight streams so the recorded frames match the canvas.
+        const videoStream = liveScreenStreamRef.current ?? await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             // @ts-expect-error chromeMediaSource is standard in Electron Chromium
@@ -313,6 +488,9 @@ export function useStudio(
             },
           },
         });
+        liveScreenStreamRef.current = videoStream;
+        setLiveScreenStream(videoStream);
+        recordedStreamRef.current = videoStream;
 
         // 2. Optionally get user microphone audio
         let combinedStream = videoStream;
@@ -341,12 +519,31 @@ export function useStudio(
           }
         }
 
+        let cameraStream: MediaStream | null = includeCamera
+          ? providedCameraStream ?? liveCameraStreamRef.current
+          : null;
+        if (includeCamera) {
+          cameraStream ??= await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: {
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+                frameRate: { ideal: 30, max: 60 },
+              },
+            });
+        }
+
         recordedStreamRef.current = combinedStream;
+        cameraStreamRef.current = cameraStream;
+        liveCameraStreamRef.current = cameraStream;
+        pendingRecordingWritesRef.current = [];
+        recordingWriteErrorRef.current = null;
 
         // 3. Start main process mouse telemetry tracker
         await window.electron.ipc.invoke('studio:start-mouse-tracker', {
           takeId,
         });
+        mouseTrackerStarted = true;
 
         // 4. Initialize MediaRecorder
         const mimeType = MediaRecorder.isTypeSupported(
@@ -362,47 +559,169 @@ export function useStudio(
 
         let isFirstChunk = true;
         const startTime = Date.now();
+        let screenWriteQueue = Promise.resolve();
 
-        recorder.ondataavailable = async (e) => {
+        recorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) {
-            const buffer = await e.data.arrayBuffer();
-            const bytes = new Uint8Array(buffer);
-            let binary = '';
-            for (let i = 0; i < bytes.byteLength; i++) {
-              binary += String.fromCharCode(bytes[i]);
-            }
-            const chunkBase64 = btoa(binary);
-
             const durationMs = Date.now() - startTime;
-            await window.electron.ipc.invoke('studio:save-recording-chunk', {
-              takeId,
-              chunkBase64,
-              isFirst: isFirstChunk,
-              isLast: false,
-              mimeType,
-              durationMs,
-            });
+            const first = isFirstChunk;
             isFirstChunk = false;
+            const write = screenWriteQueue.then(async () => {
+              const bytes = new Uint8Array(await e.data.arrayBuffer());
+              let binary = '';
+              for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+              }
+              return window.electron.ipc.invoke('studio:save-recording-chunk', {
+                takeId,
+                chunkBase64: btoa(binary),
+                stream: 'screen',
+                isFirst: first,
+                isLast: false,
+                mimeType,
+                durationMs,
+              });
+            });
+            screenWriteQueue = write.then(() => undefined, () => undefined);
+            pendingRecordingWritesRef.current.push(
+              write.catch((error) => {
+                recordingWriteErrorRef.current = error;
+                console.error('Failed to save screen recording chunk:', error);
+              }),
+            );
           }
         };
 
+        let cameraRecorder: MediaRecorder | null = null;
+        if (cameraStream) {
+          const cameraMimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+            ? 'video/webm;codecs=vp9'
+            : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+              ? 'video/webm;codecs=vp8'
+              : 'video/webm';
+          cameraRecorder = new MediaRecorder(cameraStream, {
+            mimeType: cameraMimeType,
+            videoBitsPerSecond: 4_000_000,
+          });
+          let isFirstCameraChunk = true;
+          let cameraWriteQueue = Promise.resolve();
+          cameraRecorder.ondataavailable = (e) => {
+            if (!e.data || e.data.size <= 0) return;
+            const first = isFirstCameraChunk;
+            isFirstCameraChunk = false;
+            const write = cameraWriteQueue.then(async () => {
+              const bytes = new Uint8Array(await e.data.arrayBuffer());
+              let binary = '';
+              for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+              }
+              return window.electron.ipc.invoke('studio:save-recording-chunk', {
+                takeId,
+                chunkBase64: btoa(binary),
+                stream: 'camera',
+                isFirst: first,
+                isLast: false,
+                mimeType: cameraMimeType,
+                durationMs: Date.now() - startTime,
+              });
+            });
+            cameraWriteQueue = write.then(() => undefined, () => undefined);
+            pendingRecordingWritesRef.current.push(
+              write.catch((error) => {
+                recordingWriteErrorRef.current = error;
+                console.error('Failed to save camera recording chunk:', error);
+              }),
+            );
+          };
+        }
+
         // Initialize empty take record
+        const draft = await window.electron.ipc.invoke<StudioTake | null>(
+          'studio:get-take',
+          { id: takeId },
+        );
+        const tracks = [...(draft?.tracks ?? [])];
+        let screenTrack = tracks.find((track) => track.id === 'track-video');
+        if (!screenTrack) {
+          screenTrack = {
+            id: 'track-video', name: 'Screen', type: 'video', locked: false,
+            visible: true, clips: [],
+          };
+          tracks.push(screenTrack);
+        }
+        const screenClipId = `screen-${takeId}`;
+        const screenClip = screenTrack.clips.find((clip) => clip.id === screenClipId);
+        screenTrack.clips = screenClip
+          ? screenTrack.clips.map((clip) => clip.id === screenClipId
+              ? { ...clip, name: sourceName, durationMs: 1, sourceDurationMs: 1 }
+              : clip)
+          : [...screenTrack.clips, {
+              id: screenClipId,
+              trackId: screenTrack.id,
+              itemType: 'video',
+              name: sourceName,
+              startMs: 0,
+              durationMs: 1,
+              sourceInMs: 0,
+              sourceDurationMs: 1,
+              color: '#0ea5e9',
+              payload: {},
+            }];
+
+        if (cameraAssetId) {
+          let cameraTrack = tracks.find((track) => track.id === 'track-video-camera');
+          if (!cameraTrack) {
+            cameraTrack = {
+              id: 'track-video-camera', name: 'Camera', type: 'video', locked: false,
+              visible: true, clips: [],
+            };
+            tracks.unshift(cameraTrack);
+          }
+          const cameraClipId = `clip-${cameraAssetId}`;
+          if (!cameraTrack.clips.some((clip) => clip.id === cameraClipId)) {
+            cameraTrack.clips = [...cameraTrack.clips, {
+              id: cameraClipId,
+              trackId: cameraTrack.id,
+              itemType: 'video',
+              name: 'Camera',
+              startMs: 0,
+              durationMs: 1,
+              sourceInMs: 0,
+              sourceDurationMs: 1,
+              mediaAssetId: cameraAssetId,
+              color: '#10b981',
+              payload: { mediaAssetId: cameraAssetId, x: 0.78, y: 0.78, widthPct: 0.28 },
+            }];
+          }
+        } else {
+          const cameraTrackIndex = tracks.findIndex((track) => track.id === 'track-video-camera');
+          if (cameraTrackIndex !== -1) tracks.splice(cameraTrackIndex, 1);
+        }
         await window.electron.ipc.invoke('studio:save-take', {
           id: takeId,
           projectId: takeProjectId !== undefined ? takeProjectId : projectId,
           title: `${sourceName} Showcase`,
-          sourceType: sourceName.toLowerCase().includes('screen')
-            ? 'screen'
-            : 'window',
+          sourceType: sourceId.startsWith('screen:') ? 'screen' : 'window',
           sourceName,
           videoPath: '',
           durationMs: 0,
-          styling: DEFAULT_STUDIO_STYLING,
+          styling: draft?.styling ?? DEFAULT_STUDIO_STYLING,
+          tracks,
         });
 
         recorder.start(1000); // 1-second chunks for resilient streaming
+        recordingElapsedRef.current = { startedAt: performance.now(), accumulatedMs: 0, pausedAt: 0 };
         mediaRecorderRef.current = recorder;
+        if (cameraRecorder && cameraStream) {
+          cameraRecorder.start(1000);
+          cameraRecorderRef.current = cameraRecorder;
+          setLiveCameraStream(cameraStream);
+          setLiveCameraAssetId(cameraAssetId);
+          liveCameraAssetIdRef.current = cameraAssetId;
+        }
+        setLiveScreenStream(videoStream);
         setIsRecording(true);
+        setIsPaused(false);
         setRecordingSeconds(0);
 
         recordingTimerRef.current = setInterval(() => {
@@ -413,6 +732,28 @@ export function useStudio(
         return takeId;
       } catch (err) {
         console.error('Failed to start recording:', err);
+        try {
+          if (mediaRecorderRef.current?.state === 'recording') {
+            mediaRecorderRef.current.stop();
+          }
+          if (cameraRecorderRef.current?.state === 'recording') {
+            cameraRecorderRef.current.stop();
+          }
+          if (cleanupTakeId && mouseTrackerStarted) {
+            await window.electron.ipc.invoke('studio:stop-mouse-tracker', {
+              takeId: cleanupTakeId,
+            });
+          }
+        } catch {
+          // The tracker may not have started yet.
+        }
+        recordedStreamRef.current = null;
+        cameraStreamRef.current = liveCameraStreamRef.current;
+        setLiveScreenStream(liveScreenStreamRef.current);
+        setLiveCameraStream(liveCameraStreamRef.current);
+        setLiveCameraAssetId(liveCameraAssetIdRef.current);
+        mediaRecorderRef.current = null;
+        cameraRecorderRef.current = null;
         toast.error('Failed to start recording: ' + (err as Error).message);
         setIsRecording(false);
         setActiveRecordingTakeId(null);
@@ -428,61 +769,219 @@ export function useStudio(
     if (!mediaRecorderRef.current || !activeRecordingTakeId) return null;
 
     const takeId = activeRecordingTakeId;
+    const elapsed = recordingElapsedRef.current;
+    const durationMs = Math.max(1, Math.round(
+      elapsed.accumulatedMs + (elapsed.pausedAt ? 0 : performance.now() - elapsed.startedAt),
+    ));
+    const cameraSettings = cameraStreamRef.current?.getVideoTracks()[0]?.getSettings();
     if (recordingTimerRef.current) {
       clearInterval(recordingTimerRef.current);
       recordingTimerRef.current = null;
     }
 
-    return new Promise<StudioTake | null>((resolve) => {
-      const recorder = mediaRecorderRef.current!;
-
-      recorder.onstop = async () => {
-        try {
-          // 1. Stop all tracks
-          recordedStreamRef.current?.getTracks().forEach((t) => t.stop());
-          recordedStreamRef.current = null;
-
-          // 2. Stop mouse tracker
-          await window.electron.ipc.invoke('studio:stop-mouse-tracker', {
-            takeId,
-          });
-
-          // 3. Mark last chunk
-          await window.electron.ipc.invoke('studio:save-recording-chunk', {
-            takeId,
-            chunkBase64: '',
-            isLast: true,
-            durationMs: recordingSeconds * 1000,
-          });
-
-          // 4. Trigger Autonomous Magic Draft
-          toast.info('Autonomous Agent is crafting Magic Draft...');
-          setIsProcessingDraft(true);
-
-          const processed = await window.electron.ipc.invoke<StudioTake>(
-            'studio:process-draft',
-            { takeId },
-          );
-
-          setActiveTake(processed);
-          await refreshTakes();
-          toast.success('Magic Draft ready!');
-          resolve(processed);
-        } catch (err) {
-          console.error('Error stopping recording take:', err);
-          toast.error('Failed to finalize recording take');
-          resolve(null);
-        } finally {
-          setIsRecording(false);
-          setActiveRecordingTakeId(null);
-          setIsProcessingDraft(false);
-          mediaRecorderRef.current = null;
+    const stopRecorder = (recorder: MediaRecorder | null) =>
+      new Promise<void>((resolve, reject) => {
+        if (!recorder || recorder.state === 'inactive') {
+          resolve();
+          return;
         }
-      };
+        recorder.addEventListener('stop', () => resolve(), { once: true });
+        try {
+          recorder.stop();
+        } catch (error) {
+          reject(error);
+        }
+      });
 
-      recorder.stop();
-    });
-  }, [activeRecordingTakeId, recordingSeconds, refreshTakes]);
+    try {
+      const cameraRecorder = cameraRecorderRef.current;
+      await Promise.all([
+        stopRecorder(mediaRecorderRef.current),
+        stopRecorder(cameraRecorder),
+      ]);
+      await Promise.all(pendingRecordingWritesRef.current);
+      if (recordingWriteErrorRef.current) throw recordingWriteErrorRef.current;
+
+      recordedStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recordedStreamRef.current = null;
+      cameraStreamRef.current = null;
+      setLiveScreenStream(null);
+      setLiveCameraStream(null);
+
+      await window.electron.ipc.invoke('studio:stop-mouse-tracker', { takeId });
+
+      await window.electron.ipc.invoke('studio:save-recording-chunk', {
+        takeId,
+        stream: 'screen',
+        chunkBase64: '',
+        isLast: true,
+        durationMs,
+      });
+      let cameraPath: string | null = null;
+      if (cameraRecorder) {
+        const cameraResult = await window.electron.ipc.invoke<{
+          ok: boolean;
+          videoPath: string;
+          durationMs: number;
+        }>('studio:save-recording-chunk', {
+          takeId,
+          stream: 'camera',
+          chunkBase64: '',
+          isLast: true,
+          durationMs,
+        });
+        cameraPath = cameraResult.videoPath;
+      }
+
+      toast.info('Autonomous Agent is crafting Magic Draft...');
+      setIsProcessingDraft(true);
+      const processed = await window.electron.ipc.invoke<StudioTake>(
+        'studio:process-draft',
+        { takeId },
+      );
+
+      const cameraAssetId = liveCameraAssetIdRef.current;
+      const tracks = (processed.tracks ?? []).map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) => {
+          if (clip.id === `screen-${takeId}`) {
+            return {
+              ...clip,
+              durationMs: processed.durationMs,
+              sourceDurationMs: processed.durationMs,
+            };
+          }
+          if (
+            cameraPath && cameraAssetId &&
+            (clip.mediaAssetId === cameraAssetId || clip.payload?.mediaAssetId === cameraAssetId)
+          ) {
+            return {
+              ...clip,
+              durationMs: processed.durationMs,
+              sourceDurationMs: processed.durationMs,
+              mediaAssetId: cameraAssetId,
+              payload: { ...clip.payload, mediaAssetId: cameraAssetId },
+            };
+          }
+          return clip;
+        }),
+      }));
+      const cameraAsset: StudioMediaAsset | null = cameraPath && cameraAssetId ? {
+        id: cameraAssetId,
+        name: 'Camera recording',
+        path: cameraPath,
+        kind: 'video',
+        durationMs: processed.durationMs,
+        width: cameraSettings?.width,
+        height: cameraSettings?.height,
+        probe: {
+          durationMs: processed.durationMs,
+          width: cameraSettings?.width ?? 0,
+          height: cameraSettings?.height ?? 0,
+          fps: cameraSettings?.frameRate ?? 0,
+          rotation: 0,
+          hasAudio: false,
+        },
+        addedAt: Date.now(),
+      } : null;
+      await window.electron.ipc.invoke('studio:save-take', {
+        id: takeId,
+        tracks,
+        ...(cameraAsset ? {
+          mediaAssets: [
+            ...(processed.mediaAssets ?? []).filter((asset) => asset.id !== cameraAsset.id),
+            cameraAsset,
+          ],
+        } : {}),
+      });
+
+      const reloaded = await loadTake(takeId);
+      await refreshTakes();
+      setCaptureFinalized(true);
+      toast.success('Magic Draft ready!');
+      return reloaded;
+    } catch (err) {
+      console.error('Error stopping recording take:', err);
+      toast.error('Failed to finalize recording take');
+      return null;
+    } finally {
+      recordedStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recordedStreamRef.current = null;
+      cameraStreamRef.current = null;
+      setLiveScreenStream(null);
+      setLiveCameraStream(null);
+      setLiveCameraAssetId(null);
+      liveScreenStreamRef.current = null;
+      liveCameraStreamRef.current = null;
+      liveCameraAssetIdRef.current = null;
+      setIsRecording(false);
+      setIsPaused(false);
+      setActiveRecordingTakeId(null);
+      setIsProcessingDraft(false);
+      mediaRecorderRef.current = null;
+      cameraRecorderRef.current = null;
+      pendingRecordingWritesRef.current = [];
+    }
+  }, [activeRecordingTakeId, refreshTakes, loadTake]);
+
+  const pauseRecording = useCallback(() => {
+    if (!isRecording || isPaused) return;
+    if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.pause();
+    if (cameraRecorderRef.current?.state === 'recording') cameraRecorderRef.current.pause();
+    recordingElapsedRef.current.accumulatedMs += performance.now() - recordingElapsedRef.current.startedAt;
+    recordingElapsedRef.current.pausedAt = performance.now();
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    setIsPaused(true);
+  }, [isPaused, isRecording]);
+
+  const resumeRecording = useCallback(() => {
+    if (!isRecording || !isPaused) return;
+    if (mediaRecorderRef.current?.state === 'paused') mediaRecorderRef.current.resume();
+    if (cameraRecorderRef.current?.state === 'paused') cameraRecorderRef.current.resume();
+    recordingElapsedRef.current.startedAt = performance.now();
+    recordingElapsedRef.current.pausedAt = 0;
+    setIsPaused(false);
+    recordingTimerRef.current = setInterval(() => {
+      setRecordingSeconds((seconds) => seconds + 1);
+    }, 1000);
+  }, [isPaused, isRecording]);
+
+  const deactivateCapture = useCallback(async () => {
+    let take: StudioTake | null = null;
+    let discardedDraft = false;
+    if (isRecording) {
+      take = await stopRecording();
+    } else if (captureSessionRef.current && !captureFinalized) {
+      await window.electron.ipc.invoke('studio:delete-take', {
+        id: captureSessionRef.current.takeId,
+      });
+      discardedDraft = true;
+    }
+
+    recordedStreamRef.current?.getTracks().forEach((track) => track.stop());
+    liveScreenStreamRef.current?.getTracks().forEach((track) => track.stop());
+    liveCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordedStreamRef.current = null;
+    liveScreenStreamRef.current = null;
+    liveCameraStreamRef.current = null;
+    cameraStreamRef.current = null;
+    liveCameraAssetIdRef.current = null;
+    captureSessionRef.current = null;
+    setLiveScreenStream(null);
+    setLiveCameraStream(null);
+    setLiveCameraAssetId(null);
+    setActiveRecordingTakeId(null);
+    setIsRecording(false);
+    setIsPaused(false);
+    setCaptureFinalized(false);
+    if (discardedDraft) setActiveTake(null);
+    return { take, discardedDraft };
+  }, [captureFinalized, isRecording, stopRecording]);
 
   // ── Stop an Agent Capture ─────────────────────────────────────────────────
   // The user can always take the wheel back, instead of waiting for the agent
@@ -978,7 +1477,12 @@ export function useStudio(
     activeTake,
     loading,
     isRecording,
+    isPaused,
+    captureFinalized,
     recordingSeconds,
+    liveScreenStream,
+    liveCameraStream,
+    liveCameraAssetId,
     agentRecording,
     agentRecordingSeconds,
     stopAgentRecording,
@@ -993,7 +1497,11 @@ export function useStudio(
     loadingMoreTakes,
     listSources,
     startRecording,
+    prepareCaptureSource,
     stopRecording,
+    pauseRecording,
+    resumeRecording,
+    deactivateCapture,
     updateStyling,
     updateZooms,
     updateCuts,

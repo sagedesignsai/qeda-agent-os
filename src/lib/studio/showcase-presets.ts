@@ -670,7 +670,7 @@ export function listShowcasePresets(): ShowcasePresetSummary[] {
 // ── Apply ────────────────────────────────────────────────────────────────────
 
 export interface ShowcasePresetRecordingInput {
-  /** Existing media-pool asset. Takes precedence over `path`. */
+  /** Existing media-pool video asset. Takes precedence over `path`. */
   assetId?: string;
   /** Video file to add to the media pool. */
   path?: string;
@@ -683,11 +683,11 @@ export interface ApplyShowcasePresetInput {
   presetId: string;
   slots?: Record<string, string>;
   /**
-   * Recordings that fill the preset's recording slots, in order. Omit to reuse
+   * Videos that fill the preset's video segments, in order. Omit to reuse
    * the project's existing video assets; a single legacy recording becomes the
    * first source automatically.
    */
-  recordings?: ShowcasePresetRecordingInput[];
+  videos?: ShowcasePresetRecordingInput[];
 }
 
 export interface AppliedShowcasePreset {
@@ -730,7 +730,7 @@ export function applyShowcasePreset(
   const resolvedSlots = resolvePresetSlots(preset, input.slots);
   if (resolvedSlots.error) return { take, error: resolvedSlots.error };
 
-  const source = resolvePresetRecordings(take, preset, input.recordings);
+  const source = resolvePresetVideos(take, preset, input.videos);
   if (source.error) return { take, error: source.error };
 
   const warnings = [...source.warnings];
@@ -770,34 +770,34 @@ export function applyShowcasePreset(
   for (const segment of preset.segments) {
     if (segment.role === 'recording') {
       const recordingIndex = segment.recordingIndex ?? nextRecording++;
-      const recording = source.recordings[recordingIndex];
-      if (!recording) {
+      const video = source.recordings[recordingIndex];
+      if (!video) {
         return {
           take,
-          error: `Preset ${preset.id} needs recording ${recordingIndex + 1}.`,
+          error: `Preset ${preset.id} needs video ${recordingIndex + 1}.`,
         };
       }
 
       const sourceInMs = segment.sourceOffsetMs ?? 0;
       const availableMs =
-        recording.durationMs > 0
-          ? recording.durationMs - sourceInMs
+        video.durationMs > 0
+          ? video.durationMs - sourceInMs
           : segment.durationMs;
-      if (recording.durationMs > 0 && availableMs <= 0) {
+      if (video.durationMs > 0 && availableMs <= 0) {
         return {
           take,
-          error: `Recording "${recording.asset.name}" is shorter than the preset's ${sourceInMs}ms source offset.`,
+          error: `Video "${video.asset.name}" is shorter than the preset's ${sourceInMs}ms source offset.`,
         };
       }
       const clipDurationMs = Math.max(
         1,
-        recording.durationMs > 0
+        video.durationMs > 0
           ? Math.min(segment.durationMs, availableMs)
           : segment.durationMs,
       );
       if (clipDurationMs < segment.durationMs) {
         warnings.push(
-          `Recording "${recording.asset.name}" is shorter than its ${segment.durationMs}ms beat; the clip was trimmed to ${clipDurationMs}ms.`,
+          `Video "${video.asset.name}" is shorter than its ${segment.durationMs}ms beat; the clip was trimmed to ${clipDurationMs}ms.`,
         );
       }
 
@@ -1031,7 +1031,7 @@ function fillTemplate(template: string, values: Record<string, string>) {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '');
 }
 
-function resolvePresetRecordings(
+function resolvePresetVideos(
   take: StudioTake,
   preset: ShowcasePreset,
   requested: ShowcasePresetRecordingInput[] | undefined,
@@ -1060,7 +1060,7 @@ function resolvePresetRecordings(
             take,
             recordings: [],
             warnings,
-            error: `Recording ${index + 1}: media asset ${item.assetId} not found.`,
+            error: `Video ${index + 1}: media asset ${item.assetId} not found.`,
           };
         }
       } else if (item.path) {
@@ -1089,7 +1089,7 @@ function resolvePresetRecordings(
           take,
           recordings: [],
           warnings,
-          error: `Recording ${index + 1} needs an assetId or a path.`,
+          error: `Video ${index + 1} needs an assetId or a path.`,
         };
       }
 
@@ -1129,12 +1129,12 @@ function resolvePresetRecordings(
       take,
       recordings: [],
       warnings,
-      error: `Preset ${preset.id} needs ${preset.requiredRecordings} recording${preset.requiredRecordings === 1 ? '' : 's'}, but ${recordings.length} ${recordings.length === 1 ? 'was' : 'were'} available. Import recordings with importRecording first, or pass their paths to applyShowcasePreset.`,
+      error: `Preset ${preset.id} needs ${preset.requiredRecordings} video${preset.requiredRecordings === 1 ? '' : 's'}, but ${recordings.length} ${recordings.length === 1 ? 'was' : 'were'} available. Import videos first or pass their paths to applyShowcasePreset.`,
     };
   }
   if (recordings.length > preset.requiredRecordings) {
     warnings.push(
-      `Using the first ${preset.requiredRecordings} of ${recordings.length} available recordings.`,
+      `Using the first ${preset.requiredRecordings} of ${recordings.length} available videos.`,
     );
   }
 

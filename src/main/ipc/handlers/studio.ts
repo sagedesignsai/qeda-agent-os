@@ -63,6 +63,14 @@ import {
   generateWaveform,
   type FilmstripMeta,
 } from '../../studio-thumbs.js';
+import {
+  listShowcasePresets,
+  applyShowcasePreset,
+  type ShowcasePresetSummary,
+  type ApplyShowcasePresetInput,
+  type AppliedShowcasePreset,
+} from '../../../lib/studio/showcase-presets.js';
+import { materializeProjectTracks } from '../../../lib/studio/editing/index.js';
 
 // ── In-memory active recording telemetry ──────────────────────────────────────
 
@@ -450,12 +458,14 @@ export function registerStudioHandlers({
       {
         takeId,
         chunkBase64,
+        stream = 'screen',
         isFirst,
         isLast,
         durationMs,
       }: {
         takeId: string;
         chunkBase64: string;
+        stream?: 'screen' | 'camera';
         isFirst?: boolean;
         isLast: boolean;
         mimeType?: string;
@@ -465,7 +475,10 @@ export function registerStudioHandlers({
       const takeDir = getStudioDir(takeId);
       await fs.mkdir(takeDir, { recursive: true });
 
-      const videoPath = path.join(takeDir, 'recording.webm');
+      const videoPath = path.join(
+        takeDir,
+        stream === 'camera' ? 'camera.webm' : 'recording.webm',
+      );
       const buffer = Buffer.from(chunkBase64, 'base64');
 
       if (isFirst) {
@@ -474,7 +487,7 @@ export function registerStudioHandlers({
         await fs.appendFile(videoPath, buffer);
       }
 
-      if (isLast) {
+      if (isLast && stream === 'screen') {
         saveStudioTake({
           id: takeId,
           videoPath,
@@ -935,6 +948,83 @@ export function registerStudioHandlers({
         return true;
       } catch {
         return false;
+      }
+    },
+  );
+
+  // ── Showcase Presets ──────────────────────────────────────────────────────
+
+  ipcMain.handle(
+    'studio:list-showcase-presets',
+    (): { success: boolean; presets: ShowcasePresetSummary[] } => {
+      try {
+        const presets = listShowcasePresets();
+        return { success: true, presets };
+      } catch (err) {
+        console.error('[studio:list-showcase-presets] Error:', err);
+        return { success: false, presets: [] };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    'studio:apply-showcase-preset',
+    async (
+      _e,
+      {
+        takeId,
+        input,
+      }: {
+        takeId: string;
+        input: ApplyShowcasePresetInput;
+      },
+    ): Promise<{
+      success: boolean;
+      takeId?: string;
+      applied?: AppliedShowcasePreset;
+      error?: string;
+    }> => {
+      try {
+        const take = getStudioTake(takeId);
+        if (!take) {
+          return { success: false, error: `Take ${takeId} not found` };
+        }
+
+        // Materialize project tracks if multi-track
+        const materializedTake = materializeProjectTracks(take);
+        const result = applyShowcasePreset(materializedTake, input);
+
+        if (result.error) {
+          return { success: false, error: result.error };
+        }
+
+        // Save the updated take
+        const saved = saveStudioTake({
+          id: take.id,
+          durationMs: result.take.durationMs,
+          tracks: result.take.tracks,
+          cuts: result.take.cuts,
+          zooms: result.take.zooms,
+          captions: result.take.captions,
+          effects: result.take.effects,
+          overlays: result.take.overlays,
+          mediaAssets: result.take.mediaAssets,
+          styling: result.take.styling,
+        });
+
+        broadcastChanged();
+
+        return {
+          success: true,
+          takeId: saved.id,
+          applied: result.applied,
+        };
+      } catch (err) {
+        console.error('[studio:apply-showcase-preset] Error:', err);
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : 'Failed to apply preset',
+        };
       }
     },
   );

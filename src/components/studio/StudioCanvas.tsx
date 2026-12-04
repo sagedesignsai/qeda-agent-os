@@ -84,6 +84,9 @@ import {
 
 interface StudioCanvasProps {
   videoUrl: string | null;
+  liveVideoStream?: MediaStream | null;
+  liveCameraStream?: MediaStream | null;
+  liveCameraAssetId?: string | null;
   styling: StudioStyling;
   zooms: StudioZoom[];
   captions: StudioCaption[];
@@ -211,7 +214,7 @@ function activeVideoAspectAtTime(
   evaluatedTimeline?: EditorTimelineFrame,
 ): number {
   const activeItems = (evaluatedTimeline ?? evaluateEditorTimeline(tracks, timeMs)).video;
-  const active = activeItems[activeItems.length - 1];
+  const active = activeItems.find((item) => item.track.id === 'track-video') ?? activeItems[0];
   if (!active) {
     return recordedVideo?.videoWidth && recordedVideo.videoHeight
       ? recordedVideo.videoWidth / recordedVideo.videoHeight
@@ -261,6 +264,9 @@ const PLAYBACK_SEEK_TOLERANCE_MS = 400;
 
 export function StudioCanvas({
   videoUrl,
+  liveVideoStream = null,
+  liveCameraStream = null,
+  liveCameraAssetId = null,
   styling,
   zooms,
   captions,
@@ -302,6 +308,7 @@ export function StudioCanvas({
   const clipInstanceVideosRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const clipInstanceSourcesRef = useRef<Map<string, string>>(new Map());
   const overlayVideoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const liveCameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const glowRef = useRef<{
     width: number;
     height: number;
@@ -328,6 +335,7 @@ export function StudioCanvas({
       : zooms,
     [tracks, cuts, zooms],
   );
+  const renderOverlays = overlays ?? [];
 
   const [videoLoaded, setVideoLoaded] = useState(false);
   const [clipAssetRevision, setClipAssetRevision] = useState(0);
@@ -339,6 +347,7 @@ export function StudioCanvas({
     const time = timelineStore.getState().currentTimeMs;
     const isTransformableClip =
       selected?.track.type === 'video' ||
+      selected?.track.type === 'overlays' ||
       (selected?.track.type === 'captions' && selected.clip.itemType === 'text');
     return Boolean(
       isTransformableClip &&
@@ -359,8 +368,8 @@ export function StudioCanvas({
   // without re-subscribing.
   const cutsRef = useRef<StudioCut[]>(cuts ?? []);
   cutsRef.current = cuts ?? [];
-  const overlaysRef = useRef<StudioOverlay[]>(overlays ?? []);
-  overlaysRef.current = overlays ?? [];
+  const overlaysRef = useRef<StudioOverlay[]>(renderOverlays);
+  overlaysRef.current = renderOverlays;
   const tracksRef = useRef<TimelineTrack[]>(tracks ?? []);
   tracksRef.current = tracks ?? [];
   const endedRef = useRef(false);
@@ -386,6 +395,7 @@ export function StudioCanvas({
     const evaluateActive = (timeMs: number) => {
       const isTransformableClip =
         selected?.track.type === 'video' ||
+        selected?.track.type === 'overlays' ||
         (selected?.track.type === 'captions' && selected.clip.itemType === 'text');
       const next = Boolean(
         isTransformableClip &&
@@ -417,7 +427,7 @@ export function StudioCanvas({
     zooms: timelineZooms,
     captions,
     effects: effects ?? [],
-    overlays: overlays ?? [],
+    overlays: renderOverlays,
     videoCrop,
   });
   renderInputsRef.current = {
@@ -425,13 +435,13 @@ export function StudioCanvas({
     zooms: timelineZooms,
     captions,
     effects: effects ?? [],
-    overlays: overlays ?? [],
+    overlays: renderOverlays,
     videoCrop,
   };
 
   // ── Overlay asset loading ──────────────────────────────────────────────────
   useEffect(() => {
-    const list = overlays ?? [];
+    const list = renderOverlays;
     const assets = overlayAssetsRef.current;
     const videos = overlayVideoRefs.current;
     const activeIds = new Set<string>();
@@ -486,7 +496,57 @@ export function StudioCanvas({
         videos.delete(id);
       }
     }
-  }, [overlays]);
+  }, [renderOverlays]);
+
+  useEffect(() => {
+    if (!liveCameraStream) {
+      const previous = liveCameraVideoRef.current;
+      previous?.pause();
+      if (previous) previous.srcObject = null;
+      liveCameraVideoRef.current = null;
+      if (liveCameraAssetId) clipAssetsRef.current.delete(liveCameraAssetId);
+      return;
+    }
+
+    const video = document.createElement('video');
+    video.muted = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.srcObject = liveCameraStream;
+    liveCameraVideoRef.current = video;
+    const updateAsset = () => {
+      if (video.videoWidth <= 0 || liveCameraVideoRef.current !== video) return;
+      if (!liveCameraAssetId) return;
+      clipAssetsRef.current.set(liveCameraAssetId, {
+        element: video,
+        width: video.videoWidth,
+        height: video.videoHeight,
+      });
+      setClipAssetRevision((revision) => revision + 1);
+    };
+    video.addEventListener('loadedmetadata', updateAsset, { once: true });
+    video.addEventListener('loadeddata', updateAsset, { once: true });
+    void video.play().then(updateAsset).catch(() => {});
+
+    return () => {
+      video.pause();
+      video.srcObject = null;
+      if (liveCameraVideoRef.current === video) liveCameraVideoRef.current = null;
+      if (liveCameraAssetId) clipAssetsRef.current.delete(liveCameraAssetId);
+    };
+  }, [liveCameraAssetId, liveCameraStream, mediaAssets]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (liveVideoStream) {
+      video.srcObject = liveVideoStream;
+      void video.play().catch(() => {});
+    } else if (video.srcObject) {
+      video.pause();
+      video.srcObject = null;
+    }
+  }, [liveVideoStream, videoUrl]);
 
   // Load the media-pool sources referenced by multi-track clips.
   useEffect(() => {
@@ -652,6 +712,7 @@ export function StudioCanvas({
       currentTimeRef.current = compMs;
       // In multi-track mode the render loop manages all media elements.
       if (isMultiTrackRef.current) return;
+      if (liveVideoStream) return;
 
       // The store seeks in composition time; the media elements need source
       // time. `sourceFromComp` also guarantees we never land inside a cut.
@@ -695,7 +756,7 @@ export function StudioCanvas({
 
     syncVideoTime(timelineStore.getState().currentTimeMs);
     return timelineStore.subscribeTime(syncVideoTime);
-  }, [videoLoaded]);
+  }, [videoLoaded, liveVideoStream]);
 
   // ── Main 60fps render loop (delegates to the compose module) ──────────────
   useEffect(() => {
@@ -1035,6 +1096,8 @@ export function StudioCanvas({
         Math.abs(cameraRef.current.panY - target.panY) > 0.0005;
       if (
         isPlayingRef.current ||
+        liveVideoStream ||
+        liveCameraStream ||
         isGenerativeBackground(style.background) ||
         cameraIsMoving
       ) {
@@ -1085,10 +1148,12 @@ export function StudioCanvas({
     effects,
     isMultiTrack,
     isPlaying,
+    liveCameraStream,
+    liveVideoStream,
     mediaAssets,
     onEnded,
     onTimeUpdate,
-    overlays,
+    renderOverlays,
     playbackDurationMs,
     playbackRate,
     styling,
@@ -1131,8 +1196,11 @@ export function StudioCanvas({
       const asset = clip.payload?.mediaAssetId
         ? clipAssetsRef.current.get(clip.payload.mediaAssetId)
         : undefined;
-      const sourceWidth = asset?.width ?? (track.id === 'track-video' ? videoRef.current?.videoWidth : 0) ?? 0;
-      const sourceHeight = asset?.height ?? (track.id === 'track-video' ? videoRef.current?.videoHeight : 0) ?? 0;
+      const overlayAsset = track.type === 'overlays'
+        ? overlayAssetsRef.current.get(clip.id)
+        : undefined;
+      const sourceWidth = asset?.width ?? overlayAsset?.width ?? (track.id === 'track-video' ? videoRef.current?.videoWidth : 0) ?? 0;
+      const sourceHeight = asset?.height ?? overlayAsset?.height ?? (track.id === 'track-video' ? videoRef.current?.videoHeight : 0) ?? 0;
       if (sourceWidth <= 0 || sourceHeight <= 0) continue;
       const geometry = studioClipCanvasGeometry(
         clip,
@@ -1164,7 +1232,7 @@ export function StudioCanvas({
         const asset = clip.payload?.mediaAssetId
           ? clipAssetsRef.current.get(clip.payload.mediaAssetId) ??
             mediaAssets.find((candidate) => candidate.id === clip.payload?.mediaAssetId)
-          : undefined;
+          : overlayAssetsRef.current.get(clip.id);
         const sourceWidth = asset?.width ?? 0;
         const sourceHeight = asset?.height ?? 0;
         if (sourceWidth <= 0 || sourceHeight <= 0) continue;
@@ -1249,7 +1317,9 @@ export function StudioCanvas({
       const asset = selected.clip.payload?.mediaAssetId
         ? clipAssetsRef.current.get(selected.clip.payload.mediaAssetId) ??
           mediaAssets.find((candidate) => candidate.id === selected.clip.payload?.mediaAssetId)
-        : undefined;
+        : selected.track.type === 'overlays'
+          ? overlayAssetsRef.current.get(selected.clip.id)
+          : undefined;
       sourceWidth = asset?.width ?? (selected.track.id === 'track-video' ? videoRef.current?.videoWidth : 0) ?? 0;
       sourceHeight = asset?.height ?? (selected.track.id === 'track-video' ? videoRef.current?.videoHeight : 0) ?? 0;
     } else if (selected.track.type === 'captions' && selected.clip.itemType === 'text') {
@@ -1334,7 +1404,7 @@ export function StudioCanvas({
     (track) => track.type === 'video' && track.clips.length > 0,
   ) ?? false;
   const showBlankPlaceholder =
-    !videoUrl && !hasVideoTrackClips && (overlays?.length ?? 0) === 0;
+    !videoUrl && !liveVideoStream && !hasVideoTrackClips && renderOverlays.length === 0;
 
   return (
     <div
@@ -1345,12 +1415,13 @@ export function StudioCanvas({
           Visually hidden rather than `display:none`: a display:none element is
           not guaranteed to produce paintable frames, which leaves the canvas
           black. `absolute` keeps it out of the layout flow. */}
-      {videoUrl && (
+      {(videoUrl || liveVideoStream) && (
         <video
           ref={attachVideoRef}
-          src={videoUrl}
+          src={liveVideoStream ? undefined : videoUrl ?? undefined}
           muted
           playsInline
+          autoPlay={Boolean(liveVideoStream)}
           className="absolute h-px w-px opacity-0 pointer-events-none"
           onLoadedMetadata={() => {
             const v = videoRef.current;

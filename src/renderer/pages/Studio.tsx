@@ -65,6 +65,7 @@ import { StudioInspector } from '@/components/studio/StudioInspector';
 import { StudioSourcePicker } from '@/components/studio/StudioSourcePicker';
 import { StudioRecordingBar } from '@/components/studio/StudioRecordingBar';
 import { StudioSocialKitModal } from '@/components/studio/StudioSocialKitModal';
+import { ShowcasePresetsModal } from '@/components/studio/ShowcasePresetsModal';
 import { StudioContentPanel } from '@/components/studio/content/StudioContentPanel';
 import type { ContentTab } from '@/components/studio/content/StudioContentPanel';
 import { StudioCopilotPanel } from '@/components/studio/copilot/StudioCopilotPanel';
@@ -181,7 +182,12 @@ export default function Studio() {
     loadingMoreTakes,
     activeTake,
     isRecording,
+    isPaused,
+    captureFinalized,
     recordingSeconds,
+    liveScreenStream,
+    liveCameraStream,
+    liveCameraAssetId,
     agentRecording,
     agentRecordingSeconds,
     stopAgentRecording,
@@ -193,7 +199,11 @@ export default function Studio() {
     loadMoreTakes,
     listSources,
     startRecording,
+    prepareCaptureSource,
     stopRecording,
+    pauseRecording,
+    resumeRecording,
+    deactivateCapture,
     updateStyling,
     updateZooms,
     updateCaptions,
@@ -334,6 +344,8 @@ export default function Studio() {
   // Modals & Copilot
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
   const [socialKitModalOpen, setSocialKitModalOpen] = useState(false);
+  const [showPresetsModalOpen, setShowPresetsModalOpen] = useState(false);
+  const [applyingPreset, setApplyingPreset] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotInitialPrompt, setCopilotInitialPrompt] = useState<
     string | null
@@ -742,21 +754,46 @@ export default function Studio() {
   );
 
 
+  const handlePreviewCapture = useCallback(async (source: {
+    sourceId: string;
+    sourceName: string;
+    cameraStream: MediaStream | null;
+  }) => {
+    const draftId = await prepareCaptureSource({
+      sourceId: source.sourceId,
+      sourceName: source.sourceName,
+      cameraStream: source.cameraStream,
+      takeProjectId: projectId,
+    });
+    if (draftId && draftId !== takeId) {
+      navigate(withScope(`/studio/${draftId}`));
+    }
+  }, [navigate, prepareCaptureSource, projectId, takeId, withScope]);
+
   const handleStartCapture = async (source: {
     sourceId: string;
     sourceName: string;
     includeMic: boolean;
+    includeCamera: boolean;
+    cameraStream: MediaStream | null;
   }) => {
     const newTakeId = await startRecording({
       sourceId: source.sourceId,
       sourceName: source.sourceName,
       includeMic: source.includeMic,
+      includeCamera: source.includeCamera,
+      cameraStream: source.cameraStream,
       takeProjectId: projectId,
     });
     if (newTakeId) {
       navigate(withScope(`/studio/${newTakeId}`));
     }
   };
+
+  const handleDeactivateCapture = useCallback(async () => {
+    const result = await deactivateCapture();
+    if (result.discardedDraft) navigate(withScope('/studio'));
+  }, [deactivateCapture, navigate, withScope]);
 
   // The timeline store owns the playhead; canvas playback does not update page
   // state at frame rate.
@@ -1083,6 +1120,47 @@ export default function Studio() {
         }
       } catch {
         toast.error('Failed to rename project');
+      }
+    },
+    [activeTake, loadTake],
+  );
+
+  const handleApplyShowcasePreset = useCallback(
+    async (input: {
+      presetId: string;
+      slots?: Record<string, string>;
+      videoMediaIds?: Array<{ assetId: string }>;
+    }) => {
+      if (!activeTake) return;
+      setApplyingPreset(true);
+      try {
+        const result = await window.electron.ipc.invoke<{
+          success: boolean;
+          takeId?: string;
+          applied?: any;
+          error?: string;
+        }>('studio:apply-showcase-preset', {
+          takeId: activeTake.id,
+          input: {
+            presetId: input.presetId,
+            slots: input.slots,
+            recordings: input.videoMediaIds?.map((m) => ({ assetId: m.assetId })),
+          },
+        });
+
+        if (!result.success) {
+          throw new Error(result.error || 'Failed to apply preset');
+        }
+
+        await loadTake(activeTake.id);
+        setShowPresetsModalOpen(false);
+        toast.success('Preset applied successfully!');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to apply preset';
+        toast.error(message);
+        throw error;
+      } finally {
+        setApplyingPreset(false);
       }
     },
     [activeTake, loadTake],
@@ -1535,11 +1613,12 @@ export default function Studio() {
   return (
     <div className="flex flex-col h-screen w-full bg-background overflow-hidden select-none">
       {/* ── Active Recording Floating Pill ─────────────────────────────────── */}
-      {(isRecording || agentRecording) && (
+      {agentRecording && (
         <StudioRecordingBar
           seconds={agentRecording ? agentRecordingSeconds : recordingSeconds}
           mode={agentRecording ? 'agent' : 'manual'}
-          sourceName={agentRecording?.sourceName}
+          sourceName={agentRecording?.sourceName ?? activeTake?.sourceName ?? undefined}
+          cameraActive={!agentRecording && Boolean(liveCameraStream)}
           captureKind={agentRecording?.capture?.kind}
           highlightCount={agentRecording?.highlightCount}
           onStop={async () => {
@@ -1846,6 +1925,11 @@ export default function Studio() {
                     label="More studio actions"
                     items={[
                       {
+                        label: 'Start from Template',
+                        icon: <SparklesIcon className="size-3.5 text-amber-500" />,
+                        onSelect: () => setShowPresetsModalOpen(true),
+                      },
+                      {
                         label: 'Record Take',
                         icon: <Circle className="size-3.5 text-rose-500 fill-rose-500" />,
                         onSelect: () => setSourcePickerOpen(true),
@@ -1938,7 +2022,10 @@ export default function Studio() {
                     <div className="relative flex-1 w-full h-full flex items-center justify-center min-h-0 overflow-hidden">
                       <StudioCanvas
                         key={activeTake.activeSceneId ?? activeTake.id}
-                        videoUrl={activeSceneHasSourceVideo ? videoUrl : null}
+                        videoUrl={liveScreenStream ? null : activeSceneHasSourceVideo ? videoUrl : null}
+                        liveVideoStream={liveScreenStream}
+                        liveCameraStream={liveCameraStream}
+                        liveCameraAssetId={liveCameraAssetId}
                         styling={activeTake.styling}
                         zooms={activeTake.zooms}
                         captions={activeTake.captions}
@@ -2118,7 +2205,16 @@ export default function Studio() {
         open={sourcePickerOpen}
         onOpenChange={setSourcePickerOpen}
         onListSources={listSources}
-        onSelectSource={handleStartCapture}
+        onPreviewSource={handlePreviewCapture}
+        onStartCapture={handleStartCapture}
+        onStopCapture={() => void stopRecording()}
+        onPauseCapture={pauseRecording}
+        onResumeCapture={resumeRecording}
+        onDeactivate={handleDeactivateCapture}
+        isRecording={isRecording}
+        isPaused={isPaused}
+        captureFinalized={captureFinalized}
+        recordingSeconds={recordingSeconds}
       />
 
       <ShowcaseProjectDialog
@@ -2144,6 +2240,18 @@ export default function Studio() {
         onOpenChange={setSocialKitModalOpen}
         socialKit={activeTake?.socialKit ?? null}
       />
+
+      {activeTake && (
+        <ShowcasePresetsModal
+          open={showPresetsModalOpen}
+          onOpenChange={setShowPresetsModalOpen}
+          videoMedia={
+            activeTake.mediaAssets?.filter((a) => a.kind === 'video') ?? []
+          }
+          onApply={handleApplyShowcasePreset}
+          isApplying={applyingPreset}
+        />
+      )}
 
       <StudioVideoCropDialog
         open={videoCropDialogOpen}

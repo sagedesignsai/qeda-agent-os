@@ -148,6 +148,11 @@ import type {
 } from '../../lib/studio-types.js';
 import { DEFAULT_STUDIO_STYLING } from '../../lib/studio-types.js';
 import type {
+  ShowcasePresetSummary,
+  ApplyShowcasePresetInput,
+  AppliedShowcasePreset,
+} from '../../lib/studio/showcase-presets.js';
+import type {
   BuilderEngine,
   McpServerSettings,
   McpServerStatus,
@@ -2022,6 +2027,8 @@ export interface IpcChannels {
     req: {
       takeId: string;
       chunkBase64: string;
+      /** Keep auxiliary camera footage in its own synchronized source file. */
+      stream?: 'screen' | 'camera';
       isFirst?: boolean;
       isLast: boolean;
       mimeType?: string;
@@ -2137,6 +2144,21 @@ export interface IpcChannels {
         sizeBytes: number;
         type: 'video' | 'audio' | 'image';
       }>;
+    };
+  };
+  /** List all built-in showcase presets with metadata. */
+  'studio:list-showcase-presets': {
+    req: void;
+    res: { success: boolean; presets: ShowcasePresetSummary[] };
+  };
+  /** Apply a showcase preset to a take, replacing its timeline with the preset layout. */
+  'studio:apply-showcase-preset': {
+    req: { takeId: string; input: ApplyShowcasePresetInput };
+    res: {
+      success: boolean;
+      takeId?: string;
+      applied?: AppliedShowcasePreset;
+      error?: string;
     };
   };
   /** Broadcast when any take changes, created, updated or deleted. */

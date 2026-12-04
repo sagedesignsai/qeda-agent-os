@@ -70,6 +70,8 @@ type WorldbuilderPreview = {
     maxZ: number;
     width: number;
     depth: number;
+    minY: number;
+    maxY: number;
   };
   stats: {
     roadCount: number;
@@ -79,7 +81,7 @@ type WorldbuilderPreview = {
   };
   datumMeters: number;
   offline?: boolean;
-  dataSource?: 'overpass' | 'demo' | 'local-file';
+  dataSource?: 'overpass' | 'demo' | 'local-file' | 'provided';
   message?: string;
   preview: {
     roads: Array<Array<[number, number]>>;

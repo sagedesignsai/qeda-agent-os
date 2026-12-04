@@ -56,6 +56,10 @@ export const worldTerrain: MotionNodeTypeDefinition = {
   animatableProperties: {},
   propertyHints: {
     assetId: { label: 'Terrain GLB', control: 'asset', assetKind: 'model', optional: true, group: 'Geometry' },
+    width: { label: 'Width (m)', control: 'number', min: 10, max: 10000, step: 10, group: 'Geometry' },
+    depth: { label: 'Depth (m)', control: 'number', min: 10, max: 10000, step: 10, group: 'Geometry' },
+    minY: { label: 'Min elevation (m)', control: 'number', min: -1000, max: 1000, step: 1, group: 'Geometry' },
+    maxY: { label: 'Max elevation (m)', control: 'number', min: -1000, max: 1000, step: 1, group: 'Geometry' },
     receiveShadow: { label: 'Receive shadows', control: 'toggle', group: 'Rendering' },
   },
 };
@@ -68,6 +72,7 @@ export const worldRoads: MotionNodeTypeDefinition = {
   defaultName: 'Roads & Sidewalks',
   propsSchema: z.object({
     assetId: z.string().optional(),
+    castShadow: z.boolean().optional(),
     receiveShadow: z.boolean(),
   }),
   defaultProps: {
@@ -76,6 +81,7 @@ export const worldRoads: MotionNodeTypeDefinition = {
   animatableProperties: {},
   propertyHints: {
     assetId: { label: 'Roads GLB', control: 'asset', assetKind: 'model', optional: true, group: 'Geometry' },
+    castShadow: { label: 'Cast shadows', control: 'toggle', group: 'Rendering' },
     receiveShadow: { label: 'Receive shadows', control: 'toggle', group: 'Rendering' },
   },
 };

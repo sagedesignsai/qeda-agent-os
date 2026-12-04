@@ -36,7 +36,7 @@ const WORLD_DRAFT_TTL_MS = 15 * 60 * 1000;
 const worldDrafts = new Map<string, {
   dataset: import('../../../lib/motion/worldbuilder/types.js').WorldOsmDataset;
   dem: import('../../../lib/motion/worldbuilder/types.js').WorldDemGrid | null;
-  dataSource: 'overpass' | 'demo' | 'local-file';
+  dataSource: 'overpass' | 'demo' | 'local-file' | 'provided';
   fallbackMessage?: string;
   createdAt: number;
 }>();
@@ -228,7 +228,7 @@ export function registerMotionWorldbuilderHandlers({
         // Fetch OSM + DEM data without storing to any project
         let dataset;
         let dem = null;
-        let dataSource: 'overpass' | 'demo' | 'local-file';
+        let dataSource: 'overpass' | 'demo' | 'local-file' | 'provided';
         let fallbackMessage: string | undefined;
         const cachedDraft = req.draftId ? worldDrafts.get(req.draftId) : undefined;
 
