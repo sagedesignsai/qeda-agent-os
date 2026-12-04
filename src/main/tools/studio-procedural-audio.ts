@@ -1,9 +1,10 @@
 /**
  * tools/studio-procedural-audio.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * Agent tool that scores a project with offline procedural audio. The rendered
- * WAV is content-addressed under the app's studio folder and lands as one
- * editable audio clip. No external audio assets are involved.
+ * Scores a take with offline procedural audio. The rendered WAV is
+ * content-addressed under the app's studio folder and lands as one editable
+ * audio clip. The agent tool and the timeline UI both call `renderScoreIntoTake`,
+ * so they produce identical results.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -16,14 +17,15 @@ import {
   SCORE_MAX_DURATION_SEC,
   renderProceduralScore,
   validateProceduralScoreRequest,
+  type ProceduralScoreRequest,
 } from '../../lib/studio/audio/procedural/score.js';
 import {
   MUSIC_MOODS,
   SFX_KINDS,
 } from '../../lib/studio/audio/procedural/synth.js';
 import { encodeWav16 } from '../../lib/studio/audio/procedural/wav.js';
-import { placeAudioAsset } from '../../lib/studio/editing/procedural-audio.js';
 import { createMediaAsset } from '../../lib/studio/editing/media.js';
+import { placeAudioAsset } from '../../lib/studio/editing/procedural-audio.js';
 import type { StudioTake } from '../../lib/studio/types.js';
 import type { StudioEditingToolContext } from './studio-editing.js';
 
@@ -31,6 +33,21 @@ export interface StudioProceduralAudioToolContext extends StudioEditingToolConte
   /** Directory for rendered scores. Files are named by content hash, so re-renders reuse them. */
   audioOutputDir: string;
 }
+
+export interface ScoreIntoTakeInput extends ProceduralScoreRequest {
+  startMs?: number;
+}
+
+export type ScoreIntoTakeResult =
+  | {
+      ok: true;
+      take: StudioTake;
+      assetId: string;
+      clipId?: string;
+      measuredLufs: number;
+      targetReached: boolean;
+    }
+  | { ok: false; error: string };
 
 const takeIdSchema = z
   .string()
@@ -46,6 +63,48 @@ function writeProceduralScoreWav(
   const file = path.join(dir, `procedural-score-${hash}.wav`);
   if (!fs.existsSync(file)) fs.writeFileSync(file, encodeWav16(samples));
   return file;
+}
+
+/** Render a score and place it on the take's audio lane. The caller persists the returned take. */
+export function renderScoreIntoTake(
+  take: StudioTake,
+  input: ScoreIntoTakeInput,
+  audioOutputDir: string,
+): ScoreIntoTakeResult {
+  const problem = validateProceduralScoreRequest(input);
+  if (problem) return { ok: false, error: problem };
+
+  const rendered = renderProceduralScore(input);
+  const file = writeProceduralScoreWav(
+    audioOutputDir,
+    rendered.hash,
+    rendered.samples,
+  );
+  const asset = createMediaAsset({
+    path: file,
+    kind: 'audio',
+    name: `Procedural score (${input.mood})`,
+    durationMs: Math.round(input.durationSec * 1000),
+  });
+
+  const withAsset: StudioTake = {
+    ...take,
+    mediaAssets: [...(take.mediaAssets ?? []), asset],
+  };
+  const placed = placeAudioAsset(withAsset, {
+    assetId: asset.id,
+    startMs: input.startMs,
+  });
+  if (placed.error) return { ok: false, error: placed.error };
+
+  return {
+    ok: true,
+    take: placed.take,
+    assetId: asset.id,
+    clipId: placed.clipId,
+    measuredLufs: rendered.measuredLufs,
+    targetReached: rendered.targetReached,
+  };
 }
 
 export function createStudioProceduralAudioTools(
@@ -103,52 +162,33 @@ export function createStudioProceduralAudioTools(
           };
         }
 
-        const request = {
-          mood,
-          durationSec: durationMs / 1000,
-          seed,
-          cues: (cues ?? []).map((cue) => ({
-            sfx: cue.sfx,
-            startSec: cue.atMs / 1000,
-            gain: cue.gain,
-          })),
-        };
-        const problem = validateProceduralScoreRequest(request);
-        if (problem) return { success: false, error: problem };
-
-        const rendered = renderProceduralScore(request);
-        const file = writeProceduralScoreWav(
+        const result = renderScoreIntoTake(
+          take,
+          {
+            mood,
+            durationSec: durationMs / 1000,
+            seed,
+            cues: (cues ?? []).map((cue) => ({
+              sfx: cue.sfx,
+              startSec: cue.atMs / 1000,
+              gain: cue.gain,
+            })),
+            startMs,
+          },
           ctx.audioOutputDir,
-          rendered.hash,
-          rendered.samples,
         );
-        const asset = createMediaAsset({
-          path: file,
-          kind: 'audio',
-          name: `Procedural score (${mood})`,
-          durationMs,
-        });
+        if (!result.ok) return { success: false, error: result.error };
 
-        const withAsset: StudioTake = {
-          ...take,
-          mediaAssets: [...(take.mediaAssets ?? []), asset],
-        };
-        const placed = placeAudioAsset(withAsset, {
-          assetId: asset.id,
-          startMs,
-        });
-        if (placed.error) return { success: false, error: placed.error };
-
-        const saved = persist(placed.take);
+        const saved = persist(result.take);
         ctx.notify();
         return {
           success: true,
           takeId: saved.id,
-          assetId: asset.id,
-          clipId: placed.clipId,
+          assetId: result.assetId,
+          clipId: result.clipId,
           cueCount: cues?.length ?? 0,
-          measuredLufs: Number(rendered.measuredLufs.toFixed(1)),
-          targetReached: rendered.targetReached,
+          measuredLufs: Number(result.measuredLufs.toFixed(1)),
+          targetReached: result.targetReached,
         };
       },
     }),

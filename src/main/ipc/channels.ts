@@ -25,7 +25,14 @@ import type {
   PrimitivePackInstallOutcome,
   PrimitivePackSummary,
 } from '../../lib/studio/primitives/packs';
-import type { SvgAnimationRequest, TraceAnimationPlan } from '../../lib/trace/animation-plan';
+import type {
+  MusicMood,
+  SfxKind,
+} from '../../lib/studio/audio/procedural/synth';
+import type {
+  SvgAnimationRequest,
+  TraceAnimationPlan,
+} from '../../lib/trace/animation-plan';
 import type {
   SurfaceGenerationProposal,
   SurfaceGenerationRequest,
@@ -43,13 +50,23 @@ import type {
 export type { TraceSurfaceSummary } from '../trace/trace-surface-store.js';
 export type { TraceOpenResult, TraceProjectSummary };
 import type { MotionAsset } from '../../lib/motion/types';
-import type { MotionAssetCommit, MotionImportError, MotionStagedAsset } from '../motion/asset-store.js';
-import type { MotionBackupSummary, MotionOpenResult, MotionProjectSummary } from '../motion/project-store.js';
-import type { WorldbuilderBuildInput, WorldbuilderBuildOutput, WorldbuilderPreviewOutput } from '../motion/worldbuilder/service.js';
-import type { GeoBBox } from '../../lib/motion/worldbuilder/types.js';
 import type {
-  MotionLocalModelEntry,
-} from '../motion/local-models.js';
+  MotionAssetCommit,
+  MotionImportError,
+  MotionStagedAsset,
+} from '../motion/asset-store.js';
+import type {
+  MotionBackupSummary,
+  MotionOpenResult,
+  MotionProjectSummary,
+} from '../motion/project-store.js';
+import type {
+  WorldbuilderBuildInput,
+  WorldbuilderBuildOutput,
+  WorldbuilderPreviewOutput,
+} from '../motion/worldbuilder/service.js';
+import type { GeoBBox } from '../../lib/motion/worldbuilder/types.js';
+import type { MotionLocalModelEntry } from '../motion/local-models.js';
 import type {
   MotionRemoteAssetHit,
   MotionRemoteAssetKind,
@@ -240,11 +257,7 @@ export type {
 };
 export type { GamificationState };
 export type { PdfDocumentRecord, PdfDocumentSummary };
-export type {
-  Contact,
-  ContactChannel,
-  ContactWithChannels,
-};
+export type { Contact, ContactChannel, ContactWithChannels };
 export type {
   PresenceActivity,
   PresenceBatch,
@@ -469,7 +482,12 @@ export type ChatContext = {
  */
 export type AgentIntent = 'chat' | 'research' | 'notebook';
 
-export type { MotionBackupSummary, MotionDocument, MotionOpenResult, MotionProjectSummary };
+export type {
+  MotionBackupSummary,
+  MotionDocument,
+  MotionOpenResult,
+  MotionProjectSummary,
+};
 export type { MotionAssetCommit, MotionImportError, MotionStagedAsset };
 export type { MotionLocalModelEntry };
 export type {
@@ -484,75 +502,259 @@ export type {
 
 export interface IpcChannels {
   // Motion project bundles and recovery
-  'motion:list-projects': { req: { includeMissing?: boolean } | void; res: { projects: MotionProjectSummary[] } };
-  'motion:create-project': { req: { name: string; templateId?: string; blank?: boolean; output?: { width: number; height: number; fps: number }; duration?: number; background?: unknown }; res: { projectId: string; path: string } };
-  'motion:save-copy': { req: { document: MotionDocument; name?: string }; res: { projectId: string; path: string } };
+  'motion:list-projects': {
+    req: { includeMissing?: boolean } | void;
+    res: { projects: MotionProjectSummary[] };
+  };
+  'motion:create-project': {
+    req: {
+      name: string;
+      templateId?: string;
+      blank?: boolean;
+      output?: { width: number; height: number; fps: number };
+      duration?: number;
+      background?: unknown;
+    };
+    res: { projectId: string; path: string };
+  };
+  'motion:save-copy': {
+    req: { document: MotionDocument; name?: string };
+    res: { projectId: string; path: string };
+  };
   'motion:open-project': { req: { projectId: string }; res: MotionOpenResult };
-  'motion:save-project': { req: { projectId: string; document: MotionDocument; expectedRevision: number; destructive?: boolean; forceBackup?: boolean }; res: { revision: number; savedAt: string; bytes: number } };
-  'motion:rename-project': { req: { projectId: string; name: string }; res: { name: string } };
-  'motion:duplicate-project': { req: { projectId: string; name?: string }; res: { projectId: string } };
-  'motion:delete-project': { req: { projectId: string }; res: { trashed: boolean } };
-  'motion:locate-project': { req: { projectId: string }; res: { path: string } | null };
-  'motion:recover-project': { req: { projectId: string; action: 'recover' | 'discard' }; res: { document: MotionDocument; path: string } };
-  'motion:list-backups': { req: { projectId: string }; res: { backups: MotionBackupSummary[] } };
-  'motion:restore-backup': { req: { projectId: string; revision: number }; res: { document: MotionDocument; path: string } };
-  'motion:duplicate-for-repair': { req: { projectId: string }; res: { projectId: string } };
-  'motion:preserve-recovery-copy': { req: { projectId: string }; res: { path: string } };
-  'motion:rescan-projects': { req: void; res: { projects: MotionProjectSummary[] } };
+  'motion:save-project': {
+    req: {
+      projectId: string;
+      document: MotionDocument;
+      expectedRevision: number;
+      destructive?: boolean;
+      forceBackup?: boolean;
+    };
+    res: { revision: number; savedAt: string; bytes: number };
+  };
+  'motion:rename-project': {
+    req: { projectId: string; name: string };
+    res: { name: string };
+  };
+  'motion:duplicate-project': {
+    req: { projectId: string; name?: string };
+    res: { projectId: string };
+  };
+  'motion:delete-project': {
+    req: { projectId: string };
+    res: { trashed: boolean };
+  };
+  'motion:locate-project': {
+    req: { projectId: string };
+    res: { path: string } | null;
+  };
+  'motion:recover-project': {
+    req: { projectId: string; action: 'recover' | 'discard' };
+    res: { document: MotionDocument; path: string };
+  };
+  'motion:list-backups': {
+    req: { projectId: string };
+    res: { backups: MotionBackupSummary[] };
+  };
+  'motion:restore-backup': {
+    req: { projectId: string; revision: number };
+    res: { document: MotionDocument; path: string };
+  };
+  'motion:duplicate-for-repair': {
+    req: { projectId: string };
+    res: { projectId: string };
+  };
+  'motion:preserve-recovery-copy': {
+    req: { projectId: string };
+    res: { path: string };
+  };
+  'motion:rescan-projects': {
+    req: void;
+    res: { projects: MotionProjectSummary[] };
+  };
   'motion:reveal-project': { req: { projectId: string }; res: void };
-  'motion:read-editor-state': { req: { projectId: string }; res: { state: unknown | null } };
-  'motion:write-editor-state': { req: { projectId: string; state: unknown }; res: void };
-  'motion:stage-assets': { req: { projectId: string; paths: string[] }; res: { items: MotionStagedAsset[]; errors: MotionImportError[] } };
-  'motion:pick-assets': { req: { projectId: string }; res: { items: MotionStagedAsset[]; errors: MotionImportError[] } };
-  'motion:commit-assets': { req: { projectId: string; items: MotionAssetCommit[] }; res: { assets: MotionAsset[]; errors: MotionImportError[] } };
-  'motion:cancel-import': { req: { projectId: string; importIds: string[] }; res: void };
-  'motion:inspect-assets': { req: { projectId: string }; res: Array<{ assetId: string; missing: boolean; hashMatches: boolean }> };
-  'motion:relink-asset': { req: { projectId: string; assetId: string }; res: { assetId: string; path: string; hash: string; byteSize: number; mimeType: string; matches: boolean } | null };
-  'motion:reveal-asset': { req: { projectId: string; assetId: string }; res: void };
-  'motion:clean-unused-assets': { req: { projectId: string }; res: { directories: number; bytes: number } };
+  'motion:read-editor-state': {
+    req: { projectId: string };
+    res: { state: unknown | null };
+  };
+  'motion:write-editor-state': {
+    req: { projectId: string; state: unknown };
+    res: void;
+  };
+  'motion:stage-assets': {
+    req: { projectId: string; paths: string[] };
+    res: { items: MotionStagedAsset[]; errors: MotionImportError[] };
+  };
+  'motion:pick-assets': {
+    req: { projectId: string };
+    res: { items: MotionStagedAsset[]; errors: MotionImportError[] };
+  };
+  'motion:commit-assets': {
+    req: { projectId: string; items: MotionAssetCommit[] };
+    res: { assets: MotionAsset[]; errors: MotionImportError[] };
+  };
+  'motion:cancel-import': {
+    req: { projectId: string; importIds: string[] };
+    res: void;
+  };
+  'motion:inspect-assets': {
+    req: { projectId: string };
+    res: Array<{ assetId: string; missing: boolean; hashMatches: boolean }>;
+  };
+  'motion:relink-asset': {
+    req: { projectId: string; assetId: string };
+    res: {
+      assetId: string;
+      path: string;
+      hash: string;
+      byteSize: number;
+      mimeType: string;
+      matches: boolean;
+    } | null;
+  };
+  'motion:reveal-asset': {
+    req: { projectId: string; assetId: string };
+    res: void;
+  };
+  'motion:clean-unused-assets': {
+    req: { projectId: string };
+    res: { directories: number; bytes: number };
+  };
   // Remote catalog: bytes are downloaded once, then staged and committed like a local import.
-  'motion:search-remote-assets': { req: { provider: MotionRemoteProviderId; query: string; kind: MotionRemoteAssetKind; limit?: number }; res: { hits: MotionRemoteAssetHit[]; total: number; providerCredit: string } };
-  'motion:remote-asset-variants': { req: { provider: MotionRemoteProviderId; assetId: string; kind: MotionRemoteAssetKind }; res: { variants: MotionRemoteVariant[]; license: string; attribution?: string; pageUrl: string; providerCredit: string } };
-  'motion:import-remote-assets': { req: { projectId: string; provider: MotionRemoteProviderId; assetId: string; kind: MotionRemoteAssetKind; variantId: string; requestId?: string }; res: MotionRemoteImportResult };
+  'motion:search-remote-assets': {
+    req: {
+      provider: MotionRemoteProviderId;
+      query: string;
+      kind: MotionRemoteAssetKind;
+      limit?: number;
+    };
+    res: {
+      hits: MotionRemoteAssetHit[];
+      total: number;
+      providerCredit: string;
+    };
+  };
+  'motion:remote-asset-variants': {
+    req: {
+      provider: MotionRemoteProviderId;
+      assetId: string;
+      kind: MotionRemoteAssetKind;
+    };
+    res: {
+      variants: MotionRemoteVariant[];
+      license: string;
+      attribution?: string;
+      pageUrl: string;
+      providerCredit: string;
+    };
+  };
+  'motion:import-remote-assets': {
+    req: {
+      projectId: string;
+      provider: MotionRemoteProviderId;
+      assetId: string;
+      kind: MotionRemoteAssetKind;
+      variantId: string;
+      requestId?: string;
+    };
+    res: MotionRemoteImportResult;
+  };
   'motion:cancel-remote-import': { req: { requestId: string }; res: void };
   'motion:remote-import-progress': { data: MotionRemoteProgress };
   // Local model library: pre-installed GLB models shipped with the app.
   'motion:list-local-models': { req: void; res: MotionLocalModelEntry[] };
-  'motion:import-local-model': { req: { projectId: string; modelId: string }; res: { items: MotionStagedAsset[]; errors: MotionImportError[] } };
-  'motion:worldbuilder-build': { req: WorldbuilderBuildInput; res: WorldbuilderBuildOutput };
-  'motion:worldbuilder-preview': { req: Omit<WorldbuilderBuildInput, 'projectId'>; res: WorldbuilderPreviewOutput };
-  'motion:worldbuilder-create-project': { req: Omit<WorldbuilderBuildInput, 'projectId'> & { name: string }; res: { projectId: string; path: string; stats: WorldbuilderBuildOutput['stats']; dataSource: WorldbuilderBuildOutput['dataSource']; fallbackMessage?: string } };
-  'motion:worldbuilder-pick-file': { req: { kind: 'geo' | 'dem' }; res: { path: string } | null };
-  'motion:worldbuilder-tile': { req: { z: number; x: number; y: number }; res: string | null };
-  'motion:worldbuilder-geocode': { req: { query: string }; res: Array<{ label: string; lat: number; lon: number; bbox?: GeoBBox }> };
+  'motion:import-local-model': {
+    req: { projectId: string; modelId: string };
+    res: { items: MotionStagedAsset[]; errors: MotionImportError[] };
+  };
+  'motion:worldbuilder-build': {
+    req: WorldbuilderBuildInput;
+    res: WorldbuilderBuildOutput;
+  };
+  'motion:worldbuilder-preview': {
+    req: Omit<WorldbuilderBuildInput, 'projectId'>;
+    res: WorldbuilderPreviewOutput;
+  };
+  'motion:worldbuilder-create-project': {
+    req: Omit<WorldbuilderBuildInput, 'projectId'> & { name: string };
+    res: {
+      projectId: string;
+      path: string;
+      stats: WorldbuilderBuildOutput['stats'];
+      dataSource: WorldbuilderBuildOutput['dataSource'];
+      fallbackMessage?: string;
+    };
+  };
+  'motion:worldbuilder-pick-file': {
+    req: { kind: 'geo' | 'dem' };
+    res: { path: string } | null;
+  };
+  'motion:worldbuilder-tile': {
+    req: { z: number; x: number; y: number };
+    res: string | null;
+  };
+  'motion:worldbuilder-geocode': {
+    req: { query: string };
+    res: Array<{ label: string; lat: number; lon: number; bbox?: GeoBBox }>;
+  };
   'motion:changed': void;
-  'motion:document-changed': { data: { projectId?: string; document: MotionDocument; baseRevision: number; persisted: boolean } };
+  'motion:document-changed': {
+    data: {
+      projectId?: string;
+      document: MotionDocument;
+      baseRevision: number;
+      persisted: boolean;
+    };
+  };
 
   // ── Nova Trace (2D vector motion) ──────────────────────────────────────────
-  'trace:list-projects': { req: { includeMissing?: boolean } | void; res: { projects: TraceProjectSummary[] } };
+  'trace:list-projects': {
+    req: { includeMissing?: boolean } | void;
+    res: { projects: TraceProjectSummary[] };
+  };
   'trace:create-project': {
     req: { name: string; templateId?: string; width?: number; height?: number };
     res: { projectId: string; path: string };
   };
   'trace:open-project': { req: { projectId: string }; res: TraceOpenResult };
-  'trace:save-project': { req: { projectId: string; project: TraceProject; expectedRevision: number }; res: { revision: number; savedAt: string } };
-  'trace:rename-project': { req: { projectId: string; name: string }; res: { name: string } };
-  'trace:delete-project': { req: { projectId: string }; res: { deleted: boolean } };
+  'trace:save-project': {
+    req: { projectId: string; project: TraceProject; expectedRevision: number };
+    res: { revision: number; savedAt: string };
+  };
+  'trace:rename-project': {
+    req: { projectId: string; name: string };
+    res: { name: string };
+  };
+  'trace:delete-project': {
+    req: { projectId: string };
+    res: { deleted: boolean };
+  };
   'trace:reveal-project': { req: { projectId: string }; res: void };
   'trace:generate-template-thumbnail': {
     req: { templateId: string };
     res: { thumbnailSvg: string | null; error?: string };
   };
   'trace-svg-animation:chat': {
-    req: { sessionId: string; messages: UIMessage[]; context: SvgAnimationRequest };
+    req: {
+      sessionId: string;
+      messages: UIMessage[];
+      context: SvgAnimationRequest;
+    };
     res: void;
   };
-  'trace-svg-animation:abort': { req: { sessionId?: string } | void; res: void };
+  'trace-svg-animation:abort': {
+    req: { sessionId?: string } | void;
+    res: void;
+  };
   'trace-svg-animation:stream-chunk': { data: string };
   'trace-svg-animation:stream-done': { data: { sessionId: string } };
-  'trace-svg-animation:stream-error': { data: { sessionId: string; error: string } };
+  'trace-svg-animation:stream-error': {
+    data: { sessionId: string; error: string };
+  };
   'trace-svg-animation:stream-fallback': { data: { sessionId: string } };
-  'trace-svg-animation:proposal': { data: { sessionId: string; plan: TraceAnimationPlan } };
+  'trace-svg-animation:proposal': {
+    data: { sessionId: string; plan: TraceAnimationPlan };
+  };
   'trace-surface-generation:chat': {
     req: {
       sessionId: string;
@@ -561,10 +763,15 @@ export interface IpcChannels {
     };
     res: void;
   };
-  'trace-surface-generation:abort': { req: { sessionId?: string } | void; res: void };
+  'trace-surface-generation:abort': {
+    req: { sessionId?: string } | void;
+    res: void;
+  };
   'trace-surface-generation:stream-chunk': { data: string };
   'trace-surface-generation:stream-done': { data: { sessionId: string } };
-  'trace-surface-generation:stream-error': { data: { sessionId: string; error: string } };
+  'trace-surface-generation:stream-error': {
+    data: { sessionId: string; error: string };
+  };
   'trace-surface-generation:stream-fallback': { data: { sessionId: string } };
   'trace-surface-generation:proposal': {
     data: { sessionId: string; proposal: SurfaceGenerationProposal };
@@ -629,7 +836,12 @@ export interface IpcChannels {
       presetId: string;
       outputPath: string;
     };
-    res: { jobId: string; outputPath: string; frameCount: number; settings: TraceExportSettings };
+    res: {
+      jobId: string;
+      outputPath: string;
+      frameCount: number;
+      settings: TraceExportSettings;
+    };
   };
   'trace:pick-export-path': {
     req: { projectName: string; presetId?: string };
@@ -645,23 +857,69 @@ export interface IpcChannels {
     res: void;
   };
   'trace:export-report': {
-    req: { jobId: string; phase: 'prepare' | 'render' | 'finalize'; frame?: number };
+    req: {
+      jobId: string;
+      phase: 'prepare' | 'render' | 'finalize';
+      frame?: number;
+    };
     res: TraceRenderProgress;
   };
-  'trace:export-complete': { req: { jobId: string }; res: { outputPath: string } };
+  'trace:export-complete': {
+    req: { jobId: string };
+    res: { outputPath: string };
+  };
   'trace:export-failed': { req: { jobId: string; message: string }; res: void };
   // Export: the editor starts/cancels; the hidden render window reports chunks.
-  'motion:export-start': { req: { projectId: string; document: MotionDocument; presetId: string; range: { start: number; end: number; sequence?: boolean }; outputPath: string; pathToken: string }; res: { jobId: string; outputPath: string; frameCount: number; settings: import('../../lib/motion/export/presets').MotionExportSettings } };
-  'motion:pick-export-path': { req: { projectName: string; presetId: string }; res: { path: string; token: string } | null };
+  'motion:export-start': {
+    req: {
+      projectId: string;
+      document: MotionDocument;
+      presetId: string;
+      range: { start: number; end: number; sequence?: boolean };
+      outputPath: string;
+      pathToken: string;
+    };
+    res: {
+      jobId: string;
+      outputPath: string;
+      frameCount: number;
+      settings: import('../../lib/motion/export/presets').MotionExportSettings;
+    };
+  };
+  'motion:pick-export-path': {
+    req: { projectName: string; presetId: string };
+    res: { path: string; token: string } | null;
+  };
   'motion:reveal-export': { req: { path: string }; res: void };
   'motion:export-cancel': { req: { jobId: string }; res: void };
-  'motion:export-progress': { data: import('../motion/render-jobs').MotionRenderProgress };
+  'motion:export-progress': {
+    data: import('../motion/render-jobs').MotionRenderProgress;
+  };
   'motion:export-cancel-requested': { data: { jobId: string } };
-  'motion:export-job': { req: { jobId: string }; res: import('../../lib/motion/export/protocol').MotionRenderJobPayload };
-  'motion:export-chunk': { req: { jobId: string; data: Uint8Array; position: number }; res: void };
-  'motion:export-report': { req: { jobId: string; phase: 'preflight' | 'prepare' | 'render' | 'finalize'; frame?: number }; res: import('../motion/render-jobs').MotionRenderProgress };
-  'motion:export-complete': { req: { jobId: string }; res: { outputPath: string } };
-  'motion:export-failed': { req: { jobId: string; message: string }; res: void };
+  'motion:export-job': {
+    req: { jobId: string };
+    res: import('../../lib/motion/export/protocol').MotionRenderJobPayload;
+  };
+  'motion:export-chunk': {
+    req: { jobId: string; data: Uint8Array; position: number };
+    res: void;
+  };
+  'motion:export-report': {
+    req: {
+      jobId: string;
+      phase: 'preflight' | 'prepare' | 'render' | 'finalize';
+      frame?: number;
+    };
+    res: import('../motion/render-jobs').MotionRenderProgress;
+  };
+  'motion:export-complete': {
+    req: { jobId: string };
+    res: { outputPath: string };
+  };
+  'motion:export-failed': {
+    req: { jobId: string; message: string };
+    res: void;
+  };
 
   // OpenCode-powered coding Builder
   /** Inspect the registered local OpenCode service without starting/stopping it. */
@@ -1038,7 +1296,12 @@ export interface IpcChannels {
       }>;
       quotaTracking: {
         groq: { used: number; limit: number; type: 'requests'; period: 'day' };
-        openrouter: { used: number; limit: number; type: 'requests'; period: 'day' };
+        openrouter: {
+          used: number;
+          limit: number;
+          type: 'requests';
+          period: 'day';
+        };
       };
     };
   };
@@ -1134,7 +1397,12 @@ export interface IpcChannels {
   /** Pull (download) a model from Ollama registry. */
   'ollama:pull-model': {
     req: { modelId: string };
-    res: { success: boolean; modelId?: string; progress?: string; error?: string };
+    res: {
+      success: boolean;
+      modelId?: string;
+      progress?: string;
+      error?: string;
+    };
   };
   /** Get currently running Ollama models. */
   'ollama:get-running': {
@@ -1628,7 +1896,12 @@ export interface IpcChannels {
       Partial<
         Pick<
           Task,
-          'description' | 'priority' | 'due_at' | 'estimate_mins' | 'status' | 'project_id'
+          | 'description'
+          | 'priority'
+          | 'due_at'
+          | 'estimate_mins'
+          | 'status'
+          | 'project_id'
         >
       >;
     res: Task;
@@ -1754,14 +2027,12 @@ export interface IpcChannels {
   };
   /** Propose (and persist) a realistic day of time blocks. */
   'tasks:plan-day': {
-    req:
-      | {
-          day?: number;
-          workStartMin?: number;
-          workEndMin?: number;
-          projectId?: string | null;
-        }
-      | void;
+    req: {
+      day?: number;
+      workStartMin?: number;
+      workEndMin?: number;
+      projectId?: string | null;
+    } | void;
     res: { blocks: TaskBlock[]; note: string };
   };
 
@@ -2115,7 +2386,8 @@ export interface IpcChannels {
   /** Stream media prep progress updates. Declared as an event. */
   'studio:media-progress': {
     takeId: string;
-    stage: 'probing' | 'optimizing' | 'filmstrip' | 'waveform' | 'ready' | 'error';
+    stage:
+      'probing' | 'optimizing' | 'filmstrip' | 'waveform' | 'ready' | 'error';
     progress: number;
     error?: string;
   };
@@ -2247,6 +2519,25 @@ export interface IpcChannels {
     req: { packId: string; version: string };
     res: PrimitivePackSummary[];
   };
+  /** Render a procedural score and place it on the open take's audio lane. */
+  'studio:procedural-score-add': {
+    req: {
+      takeId: string;
+      mood: MusicMood;
+      durationMs: number;
+      cues: { sfx: SfxKind; atMs: number; gain?: number }[];
+      startMs?: number;
+    };
+    res:
+      | {
+          success: true;
+          assetId: string;
+          clipId?: string;
+          measuredLufs: number;
+          targetReached: boolean;
+        }
+      | { success: false; error: string };
+  };
   /** List saved layer-based compositions. */
   'studio:composition-list': {
     req: { projectId?: string | null } | void;
@@ -2332,14 +2623,26 @@ export interface IpcChannels {
   'studio:primitive-packs-changed': void;
 
   // ── Computer Use (screen capture + input) ──────────────────────────────────
-  'computer-use:get-screen-size': { req: void; res: { width: number; height: number } };
-  'computer-use:get-cursor-position': { req: void; res: { x: number; y: number } };
-  'computer-use:move-mouse': { req: { x: number; y: number }; res: { ok: boolean } };
+  'computer-use:get-screen-size': {
+    req: void;
+    res: { width: number; height: number };
+  };
+  'computer-use:get-cursor-position': {
+    req: void;
+    res: { x: number; y: number };
+  };
+  'computer-use:move-mouse': {
+    req: { x: number; y: number };
+    res: { ok: boolean };
+  };
   'computer-use:click': {
     req: { x: number; y: number; button?: 'left' | 'right' | 'middle' };
     res: { ok: boolean };
   };
-  'computer-use:double-click': { req: { x: number; y: number }; res: { ok: boolean } };
+  'computer-use:double-click': {
+    req: { x: number; y: number };
+    res: { ok: boolean };
+  };
   'computer-use:type-text': { req: { text: string }; res: { ok: boolean } };
   'computer-use:press-key': {
     req: { key: string; modifiers?: string[] };
@@ -2353,7 +2656,10 @@ export interface IpcChannels {
     req: { sourceId?: string } | void;
     res: { dataUrl: string; width: number; height: number } | null;
   };
-  'computer-use:get-active-window': { req: void; res: { title: string | null } };
+  'computer-use:get-active-window': {
+    req: void;
+    res: { title: string | null };
+  };
   'computer-use:is-allowed': {
     req: void;
     res: { allowed: boolean; reason?: string; activeWindow: string | null };
@@ -2864,8 +3170,14 @@ export interface IpcChannels {
     res: { active: boolean };
   };
   // Appearance: native chrome tracking (renderer persists tokens in localStorage)
-  'theme:get': { req: void; res: { mode: 'light' | 'dark' | 'system'; background: string } | null };
-  'theme:save': { req: { mode: 'light' | 'dark' | 'system'; background: string }; res: void };
+  'theme:get': {
+    req: void;
+    res: { mode: 'light' | 'dark' | 'system'; background: string } | null;
+  };
+  'theme:save': {
+    req: { mode: 'light' | 'dark' | 'system'; background: string };
+    res: void;
+  };
 
   // ── Asset References (project file imports/context for any surface) ────────
   /** Save asset references for a context (chat, document, task, etc.) */
@@ -2882,7 +3194,12 @@ export interface IpcChannels {
         metadata?: Record<string, unknown>;
       }>;
     };
-    res: { success: boolean; count: number; contextId: string; savedAt: number };
+    res: {
+      success: boolean;
+      count: number;
+      contextId: string;
+      savedAt: number;
+    };
   };
   /** Load asset references for a context. */
   'asset-references:load': {
@@ -2910,7 +3227,12 @@ export interface IpcChannels {
   /** Export a context snapshot as JSON. */
   'asset-references:export-context': {
     req: { contextId: string; references: any[] };
-    res: { contextId: string; exportedAt: string; version: number; references: any[] };
+    res: {
+      contextId: string;
+      exportedAt: string;
+      version: number;
+      references: any[];
+    };
   };
   /** Import a context snapshot. */
   'asset-references:import-context': {
