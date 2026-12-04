@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "qeda.sample",
+  "name": "Qeda Sample Pack",
+  "version": "1.0.0",
+  "author": "Qeda",
+  "license": "MIT",
+  "primitives": ["primitives/pulse.json"]
+}

@@ -37,6 +37,7 @@ import {
   type ContentItemPayload,
 } from '../items/ContentCardItem';
 import { PrimitiveInsertDialog } from '../primitives/PrimitiveInsertDialog';
+import { PrimitivePackBrowser } from '../primitives/PrimitivePackBrowser';
 import {
   resolvePrimitiveVars,
   type PrimitiveCategory,
@@ -550,6 +551,8 @@ export function StudioPrimitivesTab({
         <span className="font-medium text-foreground">+</span> to set their
         variables before inserting — every primitive stays parameterised.
       </p>
+
+      <PrimitivePackBrowser />
 
       <PrimitiveInsertDialog
         manifest={pending}

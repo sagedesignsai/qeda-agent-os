@@ -70,6 +70,7 @@ import { registerNotificationsHandlers } from './handlers/notifications';
 import { registerDocumentsHandlers } from './handlers/documents';
 import { registerStudioHandlers } from './handlers/studio';
 import { registerStudioCompositionHandlers } from './handlers/studio-compositions';
+import { registerStudioPrimitivePackHandlers } from './handlers/studio-primitive-packs';
 import { registerComputerUseHandlers } from './handlers/computer-use';
 import { registerStudioCopilotHandlers } from './handlers/studio-copilot';
 import { registerStudioVoiceoverCopilotHandlers } from './handlers/studio-voiceover-copilot';
@@ -126,6 +127,7 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   registerDocumentsHandlers({ mainWindow });
   registerStudioHandlers({ mainWindow });
   registerStudioCompositionHandlers({ mainWindow });
+  registerStudioPrimitivePackHandlers({ mainWindow });
   registerComputerUseHandlers({ mainWindow });
   registerStudioCopilotHandlers({ mainWindow });
   registerStudioVoiceoverCopilotHandlers({ mainWindow });

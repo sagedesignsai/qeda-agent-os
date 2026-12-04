@@ -70,7 +70,10 @@ export interface PrimitiveRegistrySources {
 }
 
 function normalize(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 function entryFor(
@@ -124,7 +127,9 @@ export class PrimitiveRegistry {
    */
   get(id: string, version?: string): PrimitiveManifest | undefined {
     const candidates = this.entries.filter(
-      (entry) => entry.manifest.id === id && (!version || entry.manifest.version === version),
+      (entry) =>
+        entry.manifest.id === id &&
+        (!version || entry.manifest.version === version),
     );
     if (candidates.length === 0) return undefined;
     candidates.sort((a, b) => {
@@ -140,7 +145,9 @@ export class PrimitiveRegistry {
 
   getEntry(id: string, version?: string): PrimitiveRegistryEntry | undefined {
     const candidates = this.entries.filter(
-      (entry) => entry.manifest.id === id && (!version || entry.manifest.version === version),
+      (entry) =>
+        entry.manifest.id === id &&
+        (!version || entry.manifest.version === version),
     );
     if (candidates.length === 0) return undefined;
     candidates.sort((a, b) => {
@@ -179,7 +186,8 @@ export class PrimitiveRegistry {
       );
       if (
         byVersion > 0 ||
-        (byVersion === 0 && SOURCE_RANK[entry.source] > SOURCE_RANK[current.source])
+        (byVersion === 0 &&
+          SOURCE_RANK[entry.source] > SOURCE_RANK[current.source])
       ) {
         byId.set(entry.manifest.id, entry);
       }
@@ -197,11 +205,16 @@ export class PrimitiveRegistry {
   }
 
   /** Ranked selection for the composer — deterministic, explainable scores. */
-  suggest(context: PrimitiveSelectionContext, limit = 8): PrimitiveRecommendation[] {
+  suggest(
+    context: PrimitiveSelectionContext,
+    limit = 8,
+  ): PrimitiveRecommendation[] {
     const intentText = normalize(
       `${context.intent ?? ''} ${(context.tags ?? []).join(' ')} ${context.transcript ?? ''}`,
     );
-    const intentWords = new Set(intentText.split(' ').filter((word) => word.length > 2));
+    const intentWords = new Set(
+      intentText.split(' ').filter((word) => word.length > 2),
+    );
 
     const recommendations = this.resolveEntries().map((entry) => {
       const manifest = entry.manifest;
@@ -229,7 +242,10 @@ export class PrimitiveRegistry {
         score += 2;
         reasons.push('adapts to the capture');
       }
-      if (context.durationMs !== undefined && manifest.durationMs <= context.durationMs) {
+      if (
+        context.durationMs !== undefined &&
+        manifest.durationMs <= context.durationMs
+      ) {
         score += 1;
       }
 
@@ -242,7 +258,9 @@ export class PrimitiveRegistry {
       }
       if (intentHits > 0) {
         score += Math.min(6, intentHits * 2);
-        reasons.push(`matches intent (${intentHits} term${intentHits === 1 ? '' : 's'})`);
+        reasons.push(
+          `matches intent (${intentHits} term${intentHits === 1 ? '' : 's'})`,
+        );
       }
 
       return { entry, score, reasons };
@@ -269,7 +287,10 @@ export class PrimitiveRegistry {
   }
 }
 
-function matchesFilter(entry: PrimitiveRegistryEntry, filter: PrimitiveFilter): boolean {
+function matchesFilter(
+  entry: PrimitiveRegistryEntry,
+  filter: PrimitiveFilter,
+): boolean {
   const { manifest } = entry;
   if (filter.packId && entry.packId !== filter.packId) return false;
   if (filter.kind && manifest.kind !== filter.kind) return false;
@@ -294,7 +315,8 @@ function matchesFilter(entry: PrimitiveRegistryEntry, filter: PrimitiveFilter): 
     const haystack = normalize(
       `${manifest.title} ${manifest.description} ${manifest.tags.join(' ')} ${manifest.useWhen} ${manifest.avoidWhen} ${manifest.category} ${manifest.id}`,
     );
-    if (!query.split(' ').every((word) => haystack.includes(word))) return false;
+    if (!query.split(' ').every((word) => haystack.includes(word)))
+      return false;
   }
   return true;
 }
@@ -306,11 +328,36 @@ export function createPrimitiveRegistry(
 }
 
 let defaultRegistry: PrimitiveRegistry | null = null;
+let installedPacks: PrimitivePack[] = [];
+const registryListeners = new Set<() => void>();
 
-/** Process-wide registry built from the compiled-in packs. */
+/** Process-wide registry: compiled-in packs plus the currently enabled installed packs. */
 export function getPrimitiveRegistry(): PrimitiveRegistry {
   if (!defaultRegistry) {
-    defaultRegistry = createPrimitiveRegistry({ builtin: BUILTIN_PACKS });
+    defaultRegistry = createPrimitiveRegistry({
+      builtin: BUILTIN_PACKS,
+      packs: installedPacks,
+    });
   }
   return defaultRegistry;
+}
+
+/** Replace the installed-pack layer and notify subscribers. */
+export function setInstalledPrimitivePacks(
+  packs: readonly PrimitivePack[],
+): void {
+  installedPacks = [...packs];
+  defaultRegistry = createPrimitiveRegistry({
+    builtin: BUILTIN_PACKS,
+    packs: installedPacks,
+  });
+  registryListeners.forEach((listener) => listener());
+}
+
+/** Subscribe to registry replacements (used by `useSyncExternalStore`). */
+export function subscribePrimitiveRegistry(listener: () => void): () => void {
+  registryListeners.add(listener);
+  return () => {
+    registryListeners.delete(listener);
+  };
 }
