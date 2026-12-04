@@ -129,9 +129,25 @@ export function registerSessionsHandlers({
     'sessions:save-messages',
     (
       _e,
-      { sessionId, messages }: { sessionId: string; messages: UIMessage[] },
+      {
+        sessionId,
+        messages,
+        projectId,
+      }: {
+        sessionId: string;
+        messages: UIMessage[];
+        projectId?: string;
+      },
     ) => {
       if (!sessionId || !Array.isArray(messages)) return;
+
+      // Ensure the session exists and associate with project if provided
+      if (projectId) {
+        ensureSession(sessionId, `Voiceover - ${new Date().toLocaleString()}`, projectId);
+      } else {
+        ensureSession(sessionId);
+      }
+
       // An empty list is the renderer's explicit "conversation cleared":
       // upserts cannot express a deletion, so history would otherwise come
       // back on the next hydration.

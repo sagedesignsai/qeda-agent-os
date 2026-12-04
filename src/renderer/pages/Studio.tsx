@@ -2399,6 +2399,7 @@ export default function Studio() {
         open={voiceoverDialogOpen}
         onOpenChange={setVoiceoverDialogOpen}
         selectedTrackId={selectedClipData?.track.id}
+        projectId={projectId || undefined}
       />
 
       {activeAddon?.scope === 'clip' &&

@@ -40,6 +40,7 @@ export interface VoiceoverCopilotDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedTrackId?: string;
+  projectId?: string;
 }
 
 interface GeneratedVoiceover {
@@ -52,6 +53,7 @@ export function VoiceoverCopilotDialog({
   open,
   onOpenChange,
   selectedTrackId,
+  projectId,
 }: VoiceoverCopilotDialogProps) {
   // Get track notes for context
   const trackNotes = useMemo(() => {
@@ -59,9 +61,10 @@ export function VoiceoverCopilotDialog({
     return timelineStore.getTrackNotes(selectedTrackId) || '';
   }, [selectedTrackId]);
 
-  // Chat state using copilot hook
+  // Chat state using copilot hook - with persistence scoped to project
   const { messages, status, error, sendMessage, clearMessages } =
     useVoiceoverCopilotChat({
+      projectId,
       trackNotes,
     });
 

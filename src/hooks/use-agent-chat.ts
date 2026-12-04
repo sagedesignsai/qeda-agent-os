@@ -393,6 +393,7 @@ export function useAgentChat({
         .invoke('sessions:save-messages', {
           sessionId: activeSession,
           messages: current,
+          projectId: contextRef.current?.projectId, // Pass project context if available
         })
         .catch(() => {
           // Persistence is best-effort – never block the UI on it.
@@ -526,6 +527,7 @@ export function useAgentChat({
       .invoke('sessions:save-messages', {
         sessionId: activeSession,
         messages: [],
+        projectId: contextRef.current?.projectId, // Pass project context if available
       })
       .catch(() => {
         // Persistence is best-effort – never block the UI on it.
