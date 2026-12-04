@@ -20,6 +20,11 @@ import type {
   BuilderLiveViewport,
 } from '../../lib/builder/live';
 import type { TraceProject } from '../../lib/trace/types';
+import type {
+  InstalledPrimitivePack,
+  PrimitivePackInstallOutcome,
+  PrimitivePackSummary,
+} from '../../lib/studio/primitives/packs';
 import type { SvgAnimationRequest, TraceAnimationPlan } from '../../lib/trace/animation-plan';
 import type {
   SurfaceGenerationProposal,
@@ -2219,6 +2224,29 @@ export interface IpcChannels {
       error?: string;
     };
   };
+  /** List built-in and installed content primitive packs with their status. */
+  'studio:primitive-pack-list': {
+    req: void;
+    res: PrimitivePackSummary[];
+  };
+  /** Validated, enabled installed packs; the renderer applies these to its registry. */
+  'studio:primitive-pack-installed': {
+    req: void;
+    res: InstalledPrimitivePack[];
+  };
+  /** Pick a pack folder, validate it through the QA gate, and install it. */
+  'studio:primitive-pack-install': {
+    req: void;
+    res: PrimitivePackInstallOutcome;
+  };
+  'studio:primitive-pack-set-enabled': {
+    req: { packId: string; version: string; enabled: boolean };
+    res: PrimitivePackSummary[];
+  };
+  'studio:primitive-pack-uninstall': {
+    req: { packId: string; version: string };
+    res: PrimitivePackSummary[];
+  };
   /** List saved layer-based compositions. */
   'studio:composition-list': {
     req: { projectId?: string | null } | void;
@@ -2300,6 +2328,8 @@ export interface IpcChannels {
     res: boolean;
   };
   'studio:composition-changed': void;
+  /** Installed primitive packs changed; renderers re-sync their registry. */
+  'studio:primitive-packs-changed': void;
 
   // ── Computer Use (screen capture + input) ──────────────────────────────────
   'computer-use:get-screen-size': { req: void; res: { width: number; height: number } };

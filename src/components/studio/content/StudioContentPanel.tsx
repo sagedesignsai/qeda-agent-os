@@ -34,10 +34,8 @@ import { StudioAudioTab } from './tabs/StudioAudioTab';
 import { StudioShapesTab } from './tabs/StudioShapesTab';
 import { StudioPrimitivesTab } from './tabs/StudioPrimitivesTab';
 import type { AddClipHandler } from './items/ContentCardItem';
-import {
-  getPrimitiveRegistry,
-  type PrimitiveSelectionContext,
-} from '@/lib/studio/primitives/registry';
+import type { PrimitiveSelectionContext } from '@/lib/studio/primitives/registry';
+import { usePrimitiveRegistry } from '@/hooks/use-primitive-registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
 import type { StudioTake } from '@/lib/studio/types';
 import type { RecordingSuggestion } from '@/lib/studio/primitives/suggest';
@@ -84,6 +82,7 @@ export function StudioContentPanel({
   onAutoComposeTake,
 }: StudioContentPanelProps) {
   const [internalTab, setInternalTab] = useState<ContentTab>('media');
+  const registry = usePrimitiveRegistry();
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (tab: ContentTab) => {
     if (controlledTab === undefined) setInternalTab(tab);
@@ -272,7 +271,7 @@ export function StudioContentPanel({
         {activeTab === 'primitives' && (
           <StudioPrimitivesTab
             onAddClip={onAddClip}
-            registry={getPrimitiveRegistry()}
+            registry={registry}
             selectionContext={primitiveContext}
             activeTake={activeTake}
             onApplySuggestion={onApplyRecordingSuggestion}

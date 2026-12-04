@@ -26,6 +26,11 @@ export function getCodePrimitiveSource(entry: string): string | undefined {
   return SOURCES.get(entry);
 }
 
+export function unregisterCodePrimitiveSource(entry: string): void {
+  SOURCES.delete(entry);
+  SOURCE_FILES.delete(entry);
+}
+
 /** Resolve only files explicitly named by the manifest. */
 export function getCodePrimitiveFiles(
   entry: string,

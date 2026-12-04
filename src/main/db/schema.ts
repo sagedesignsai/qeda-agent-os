@@ -1507,6 +1507,22 @@ CREATE INDEX IF NOT EXISTS idx_session_budget_history_session
   ON session_budget_history(session_id, checkpoint_at);
 `;
 
+/** Installed content primitive packs; one row per (pack id, version). */
+export const CREATE_STUDIO_PRIMITIVE_PACKS = `
+CREATE TABLE IF NOT EXISTS studio_primitive_packs (
+  pack_id         TEXT NOT NULL,
+  version         TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  author          TEXT,
+  license         TEXT NOT NULL,
+  install_path    TEXT NOT NULL,
+  primitive_count INTEGER NOT NULL DEFAULT 0,
+  enabled         INTEGER NOT NULL DEFAULT 1,
+  installed_at    INTEGER NOT NULL,
+  PRIMARY KEY (pack_id, version)
+);
+`;
+
 /** DDL applied in order; every statement must be idempotent. */
 export const MIGRATION_STATEMENTS: readonly string[] = [
   CREATE_SESSIONS,
@@ -1538,6 +1554,7 @@ export const MIGRATION_STATEMENTS: readonly string[] = [
   CREATE_STUDIO_COMPOSITIONS,
   CREATE_STUDIO_COMPOSITION_ASSETS,
   CREATE_STUDIO_COMPOSITION_TEMPLATES,
+  CREATE_STUDIO_PRIMITIVE_PACKS,
   CREATE_SOUNDLAB_SESSIONS,
   CREATE_SOUNDLAB_TRACKS,
   CREATE_MUSIC_FOLDERS,
