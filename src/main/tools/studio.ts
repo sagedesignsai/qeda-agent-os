@@ -304,8 +304,9 @@ export function createStudioTools({
 
               // FIX: Use actual screen resolution instead of hardcoded 1920×1080
               // Otherwise zoom targets are wrong on non-1080p displays
-              const screenSize = take.sourceWidth && take.sourceHeight
-                ? { width: take.sourceWidth, height: take.sourceHeight }
+              const probe = take.probe || (take.probeJson ? JSON.parse(take.probeJson) : null);
+              const screenSize = probe && probe.width && probe.height
+                ? { width: probe.width, height: probe.height }
                 : { width: 1920, height: 1080 };  // Fallback to 1080p if unavailable
               
               const normX = Math.max(0.15, Math.min(0.85, avgX / screenSize.width));

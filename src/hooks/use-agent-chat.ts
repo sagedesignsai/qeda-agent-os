@@ -478,7 +478,6 @@ export function useAgentChat({
   // ── Answer an approval request and resume the run ─────────────────────────
 
   const respondToApproval = useCallback(
-  const respondToApproval = useCallback(
     ({ approvalId, toolCallId, approved }: RespondToApprovalArgs) => {
       // FIX: Remove the streamingRef.current guard that was silently dropping approvals
       // The approval UI only appears when streaming is paused on main's side,
