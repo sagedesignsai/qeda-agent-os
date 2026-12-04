@@ -97,7 +97,8 @@ function evaluateTransitionParticipant(
   timeMs: number,
 ): EvaluatedTimelineClip {
   const transitionDurationMs = Math.max(1, transitionClip.durationMs);
-  const transitionLocalMs = Math.max(0, timeMs - transitionClip.startMs);
+  // FIX: Clamp transitionLocalMs to transition duration to prevent overshoot
+  const transitionLocalMs = Math.max(0, Math.min(transitionDurationMs, timeMs - transitionClip.startMs));
   const halfSpeedLocalMs = transitionLocalMs / 2;
   const sourceRate = sourceRateForClip(clip);
   const localTimeMs = role === 'outgoing'
@@ -159,10 +160,13 @@ export function evaluateEditorTimeline(
     const to = videoClipsById.get(toClipId);
     if (!from?.clip || !to?.clip) continue;
     const cutMs = from.clip.startMs + from.clip.durationMs;
+    // FIX: Tolerance was 1ms (too tight for floating-point from drag operations)
+    // Now 5ms to allow for rounding from transform edits
+    const alignmentToleranceMs = 5;
     if (
       from.track.id !== to.track.id ||
-      Math.abs(to.clip.startMs - cutMs) > 1 ||
-      Math.abs(transition.clip.startMs + transition.clip.durationMs / 2 - cutMs) > 1
+      Math.abs(to.clip.startMs - cutMs) > alignmentToleranceMs ||
+      Math.abs(transition.clip.startMs + transition.clip.durationMs / 2 - cutMs) > alignmentToleranceMs
     ) continue;
 
     const type = transition.clip.payload?.transitionType ?? 'fade';
