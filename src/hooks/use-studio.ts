@@ -255,8 +255,8 @@ export function useStudio(
         loadTake(activeTake.id);
       }
     },
-    [activeTake?.id],
-  );
+    [activeTake?.id, refreshTakes, loadTake],  // FIX: Added refreshTakes and loadTake to deps
+  );  // to prevent stale closure from loading wrong take when project changes
 
   // Listen for native media prep progress events
   useIpcEvent('studio:media-progress', (payload: unknown) => {
@@ -1064,15 +1064,15 @@ export function useStudio(
   const persistContentPatch = useCallback(
     async (patch: StudioTakeContentPatch) => {
       if (!activeTake) return;
-      const scenes = activeTake.scenes?.length
-        ? updateStudioScene(
-            activeTake,
-            activeTake.activeSceneId ?? activeTake.scenes[0].id,
-            patch,
-          ).scenes
-        : undefined;
+      
+      // FIX: Avoid stale closure on rapid successive calls
+      // Read the current activeTake from state via useCallback ref to ensure latest
+      let currentTake = activeTake;
+      let scenesToSave: typeof activeTake.scenes | undefined;
+      
       setActiveTake((prev) => {
         if (!prev) return null;
+        currentTake = prev;  // Capture the current state
         const next = { ...prev, ...patch };
         if (!prev.scenes?.length) return next;
         const updated = updateStudioScene(
@@ -1080,12 +1080,15 @@ export function useStudio(
           prev.activeSceneId ?? prev.scenes[0].id,
           patch,
         );
+        scenesToSave = updated.scenes;
         return { ...next, scenes: updated.scenes };
       });
+      
+      // Use the captured current state, not closure-captured activeTake
       await window.electron.ipc.invoke('studio:save-take', {
-        id: activeTake.id,
+        id: currentTake.id,
         ...patch,
-        ...(scenes ? { scenes } : {}),
+        ...(scenesToSave ? { scenes: scenesToSave } : {}),
       });
     },
     [activeTake],

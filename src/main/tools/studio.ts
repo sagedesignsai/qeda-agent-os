@@ -108,6 +108,36 @@ export function createStudioTools({
     return latest ? getStudioTake(latest.id) : null;
   };
 
+  // FIX: Thread-local cache to prevent read-modify-write races in rapid successive tool calls
+  // Within a single agent turn, we accumulate multiple changes (addZoom, addCaption, etc)
+  // All should read the latest state from previous operations, not from DB at turn start
+  const takeCache = new Map<string, StudioTake>();
+  
+  const resolveTakeFresh = (id?: string): StudioTake | null => {
+    const target = id || resolveActiveTakeId?.() || activeTakeId;
+    if (!target) {
+      if (!defaultToLatestTake) return null;
+      const latest = listStudioTakes(null, 1, 0)[0];
+      return latest ? getStudioTake(latest.id) : null;
+    }
+    
+    // Check cache first (from previous operations in this turn)
+    if (takeCache.has(target)) {
+      return takeCache.get(target)!;
+    }
+    
+    // Otherwise read from DB and cache it
+    const take = getStudioTake(target);
+    if (take) takeCache.set(target, take);
+    return take;
+  };
+  
+  // Helper to cache-update when we save (so next tool sees fresh state)
+  const saveAndCache = (take: StudioTake) => {
+    saveStudioTake(take);
+    takeCache.set(take.id, { ...take });  // Cache the saved version
+  };
+
   /**
    * Highlights the recorder marked during capture, read back from the take's
    * directory. They are the agent's timing anchors: the label is the caption it
@@ -356,7 +386,7 @@ export function createStudioTools({
         reason,
         takeId,
       }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);  // FIX: Use fresh resolve that checks cache
         if (!take) return { success: false, error: 'Take not found' };
 
         if (endMs <= startMs) {
@@ -378,7 +408,7 @@ export function createStudioTools({
         const updatedZooms = [...take.zooms, newZoom].sort(
           (a, b) => a.startMs - b.startMs,
         );
-        saveStudioTake({
+        saveAndCache({
           ...take,
           zooms: updatedZooms,
         });
@@ -406,7 +436,7 @@ export function createStudioTools({
         takeId: z.string().optional(),
       }),
       execute: async ({ zoomId, clearAll, takeId }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);  // FIX: Use fresh resolve
         if (!take) return { success: false, error: 'Take not found' };
 
         let updatedZooms: StudioZoom[];
@@ -421,7 +451,7 @@ export function createStudioTools({
           };
         }
 
-        saveStudioTake({
+        saveAndCache({
           ...take,
           zooms: updatedZooms,
         });

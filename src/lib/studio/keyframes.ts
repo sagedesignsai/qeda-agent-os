@@ -137,12 +137,22 @@ export function easeAt(easing: StudioAnimationEasing, t: number): number {
         : (1 + Math.sqrt(1 - (2 * x - 2) ** 2)) / 2;
     case 'back.out':
       return 1 + (1.70158 + 1) * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2;
-    case 'back.in':
-      return 1.70158 * x ** 3 + (1.70158 - 2) * x;
-    case 'back.inOut':
+    case 'back.in': {
+      // FIX: Was missing cubic and quadratic terms, produced linear output
+      // Correct formula: c3*x^3 + c1*x^2 - c1*x where c1=1.70158, c3=c1+1
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return c3 * x * x * x + c1 * x * x - c1 * x;
+    }
+    case 'back.inOut': {
+      // FIX: Was linear, not cubic with overshoot
+      // Correct formula uses cubic terms and breaks at x=0.5
+      const c1 = 1.70158;
+      const c2 = c1 * 1.525;
       return x < 0.5
-        ? (2 * (1.70158 * 2) * x - (1.70158 * 2 - 2) * x) / 2
-        : (2 + (1.70158 * 2 + 1) * (2 * x - 2) - (1.70158 * 2 - 2) * (2 * x - 2) ** 2) / 2;
+        ? (Math.pow(2 * x, 2) * ((c2 + 1) * 2 * x - c2)) / 2
+        : (Math.pow(2 * x - 2, 2) * ((c2 + 1) * (2 * x - 2) + c2) + 2) / 2;
+    }
     case 'elastic.out': {
       if (x === 0) return 0;
       if (x === 1) return 1;
