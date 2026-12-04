@@ -280,6 +280,12 @@ function runCommand(
           reportedCwd = lines[lines.length - 1]?.trim();
         }
       });
+      // FIX: Add error handler for FD3 pipe (critical crash bug)
+      // Without this, unhandled errors crash the main process
+      child.stdio[3].on('error', (err) => {
+        console.debug('FD3 cwd probe failed:', err);
+        // CWD tracking unavailable; reportedCwd stays null
+      });
     }
 
     let timer: NodeJS.Timeout | null = null;

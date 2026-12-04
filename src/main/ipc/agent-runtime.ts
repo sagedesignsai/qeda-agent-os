@@ -24,6 +24,12 @@ import { type ChatContext } from './channels';
 /** One cached agent per provider/model pair, for the duration of the session. */
 const agentCache = new Map<string, ReturnType<typeof createDesktopAgent>>();
 
+/** LRU tracking for cache eviction — maintain recency of access */
+const agentAccessOrder = new Set<string>();
+
+/** Max cached agents before eviction (LRU) */
+const MAX_CACHED_AGENTS = 20;
+
 /**
  * The turn's operating mode, inferred from the user's latest message.
  *
@@ -81,6 +87,11 @@ export function getAgent(
       })();
 
   const key = cacheKey(target, mode, resolved);
+  
+  // Update LRU: remove from set and re-add to mark as most recent
+  agentAccessOrder.delete(key);
+  agentAccessOrder.add(key);
+  
   let agent = agentCache.get(key);
   if (!agent) {
     agent = createDesktopAgent({
@@ -93,12 +104,23 @@ export function getAgent(
       mode,
     });
     agentCache.set(key, agent);
+    
+    // FIX: Evict oldest agent if cache exceeds limit (memory leak fix)
+    // This prevents unbounded growth over long sessions
+    if (agentCache.size > MAX_CACHED_AGENTS) {
+      const oldest = agentAccessOrder.values().next().value;
+      if (oldest) {
+        agentCache.delete(oldest);
+        agentAccessOrder.delete(oldest);
+      }
+    }
   }
   return agent;
 }
 
 export function resetAgents() {
   agentCache.clear();
+  agentAccessOrder.clear();
 }
 
 /** Text of the user's latest message, concatenated (empty when there is none). */

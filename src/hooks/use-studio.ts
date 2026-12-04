@@ -747,11 +747,22 @@ export function useStudio(
         } catch {
           // The tracker may not have started yet.
         }
+        
+        // FIX: Ensure screen/camera streams are stopped on error (critical privacy fix)
+        // Otherwise the OS continues recording without user awareness
+        recordedStreamRef.current?.getTracks().forEach((track) => track.stop());
+        cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+        liveScreenStreamRef.current?.getTracks().forEach((track) => track.stop());
+        liveCameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+        
         recordedStreamRef.current = null;
-        cameraStreamRef.current = liveCameraStreamRef.current;
-        setLiveScreenStream(liveScreenStreamRef.current);
-        setLiveCameraStream(liveCameraStreamRef.current);
-        setLiveCameraAssetId(liveCameraAssetIdRef.current);
+        cameraStreamRef.current = null;
+        liveScreenStreamRef.current = null;
+        liveCameraStreamRef.current = null;
+        
+        setLiveScreenStream(null);
+        setLiveCameraStream(null);
+        setLiveCameraAssetId(null);
         mediaRecorderRef.current = null;
         cameraRecorderRef.current = null;
         toast.error('Failed to start recording: ' + (err as Error).message);
@@ -800,6 +811,11 @@ export function useStudio(
         stopRecorder(cameraRecorder),
       ]);
       await Promise.all(pendingRecordingWritesRef.current);
+      
+      // FIX: Clear the pending writes array after awaiting all chunks
+      // Otherwise memory grows linearly with recording duration
+      pendingRecordingWritesRef.current = [];
+      
       if (recordingWriteErrorRef.current) throw recordingWriteErrorRef.current;
 
       recordedStreamRef.current?.getTracks().forEach((track) => track.stop());

@@ -230,9 +230,13 @@ export async function indexCodeProjectFiles(input: {
       values: batch.map(({ content }) => content),
       ...(ctx.providerOptions ? { providerOptions: ctx.providerOptions } : {}),
     });
-    if (result.embeddings.length && start === 0) {
+    
+    // FIX: Check embedding dimension on EVERY batch, not just the first
+    // Otherwise mismatched dimensions in later batches silently corrupt the vector index
+    if (result.embeddings.length) {
       assertEmbeddingFits(ctx, result.embeddings[0].length);
     }
+    
     embedded.push(...result.embeddings);
   }
 

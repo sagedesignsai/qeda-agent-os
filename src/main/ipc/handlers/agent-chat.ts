@@ -118,11 +118,15 @@ export function registerAgentChatHandlers({
             }
 
             // Check context window fill before streaming
+            // FIX: Include the agent's system prompt in token estimation
+            // The prompt can be 3,000-4,000 tokens; excluding it caused false "safe" readings
+            const systemPrompt = (agent as any).instructions ?? '';
             const estimatedTokens = estimateContextTokens(
               modelMessages.map((m) => ({
                 role: m.role,
                 content: m.content,
               })),
+              systemPrompt,
             );
             const contextCheck = checkContextWindow(
               getDb(),
