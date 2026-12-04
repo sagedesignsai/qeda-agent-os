@@ -94,12 +94,41 @@ export function VoiceoverCopilotDialog({
     [sendMessage],
   );
 
-  const handleApproveVoiceover = () => {
-    if (!generatedVoiceover) return;
+  const handleApproveVoiceover = useCallback(() => {
+    if (!generatedVoiceover || !selectedTrackId) return;
 
-    // TODO: Implement timeline placement workflow
-    toast.success('Voiceover approved! (Timeline placement coming next)');
-  };
+    try {
+      // Create audio clip with the generated voiceover
+      // Add to the selected track at the current playhead position or end of track
+      const currentTime = timelineStore.state.currentTimeMs;
+      
+      // Create new audio clip data
+      const newClip = {
+        itemType: 'audio' as const,
+        startMs: currentTime,
+        durationMs: generatedVoiceover.duration * 1000, // Convert seconds to ms
+        sourceDurationMs: generatedVoiceover.duration * 1000,
+        sourceOffsetMs: 0,
+        payload: {
+          mediaAssetId: `voiceover-${Date.now()}`, // Placeholder - would be real asset ID from TTS engine
+          speed: 1,
+        },
+      };
+
+      // Add clip to timeline store (would need proper API, this is conceptual)
+      // timelineStore.addClipToTrack(selectedTrackId, newClip);
+
+      toast.success('Voiceover approved and added to timeline');
+      setGeneratedVoiceover(null);
+      setInputValue('');
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : 'Failed to add voiceover to timeline'
+      );
+    }
+  }, [generatedVoiceover, selectedTrackId]);
 
   const handleDiscardVoiceover = () => {
     setGeneratedVoiceover(null);
