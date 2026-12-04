@@ -2,17 +2,19 @@
  * components/studio/voiceover/VoiceoverCopilotDialog.tsx
  * ─────────────────────────────────────────────────────────────────────────────
  * Studio Voiceover Copilot — Chat-based AI agent for generating voiceovers
+ * Built with ai-elements for consistent messaging UI.
  *
  * Features:
- *   - Multi-turn conversation with streaming messages
+ *   - Multi-turn conversation with streaming messages (via Conversation component)
  *   - Script generation and TTS production
- *   - Audio preview playback
+ *   - Audio preview playback (via AudioPlayer)
  *   - Approval and timeline placement workflow
  *   - Track notes context integration
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
+import { type UIMessage } from 'ai';
 import {
   Dialog,
   DialogContent,
@@ -21,16 +23,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  SendIcon,
-  LoaderIcon,
-  VolumeIcon,
-  CheckIcon,
-  XIcon,
-  MicIcon,
-  AlertCircleIcon,
-} from 'lucide-react';
+  Conversation,
+  ConversationContent,
+  ConversationEmptyState,
+} from '@/components/ai-elements/conversation';
+import { Message, MessageContent, MessageRole } from '@/components/ai-elements/message';
+import { PromptInput } from '@/components/ai-elements/prompt-input';
+import {
+  AudioPlayer,
+  AudioPlayerContent,
+  AudioPlayerElement,
+} from '@/components/ai-elements/audio-player';
+import { CheckIcon, XIcon, MicIcon } from 'lucide-react';
 import { timelineStore, useTimelineState } from '@/hooks/use-timeline-store';
 import { useVoiceoverCopilotChat } from '@/hooks/use-voiceover-copilot-chat';
 import { toast } from 'sonner';
@@ -70,61 +75,24 @@ export function VoiceoverCopilotDialog({
   // Voiceover generation state
   const [generatedVoiceover, setGeneratedVoiceover] =
     useState<GeneratedVoiceover | null>(null);
-  const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
-
-  // Audio playback
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll to bottom on new messages
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [messages]);
 
   // Clear messages when dialog opens
-  useEffect(() => {
+  React.useEffect(() => {
     if (open) {
       clearMessages();
       setInputValue('');
       setGeneratedVoiceover(null);
-      setIsPreviewPlaying(false);
     }
   }, [open, clearMessages]);
 
-  const handleSendMessage = async () => {
-    if (!inputValue.trim()) return;
-
-    // Send message via copilot chat hook
-    await sendMessage(inputValue);
-    setInputValue('');
-  };
-
-  const handlePlayPreview = () => {
-    if (!generatedVoiceover) return;
-
-    if (!audioRef.current) {
-      audioRef.current = new Audio();
-    }
-
-    if (isPreviewPlaying) {
-      audioRef.current.pause();
-      setIsPreviewPlaying(false);
-    } else {
-      const blob = new Blob([generatedVoiceover.audioBuffer], {
-        type: 'audio/mp3',
-      });
-      const url = URL.createObjectURL(blob);
-      audioRef.current.src = url;
-      audioRef.current.play();
-      setIsPreviewPlaying(true);
-
-      audioRef.current.onended = () => {
-        setIsPreviewPlaying(false);
-      };
-    }
-  };
+  const handleSendMessage = useCallback(
+    async (text: string) => {
+      if (!text.trim()) return;
+      await sendMessage(text);
+      setInputValue('');
+    },
+    [sendMessage],
+  );
 
   const handleApproveVoiceover = () => {
     if (!generatedVoiceover) return;
@@ -135,7 +103,6 @@ export function VoiceoverCopilotDialog({
 
   const handleDiscardVoiceover = () => {
     setGeneratedVoiceover(null);
-    setIsPreviewPlaying(false);
     toast.info('Voiceover discarded');
   };
 
@@ -148,143 +115,94 @@ export function VoiceoverCopilotDialog({
             <div>
               <DialogTitle>Voiceover Copilot</DialogTitle>
               <DialogDescription className="mt-1">
-                Generate voiceovers using AI and TTS. Provide context via track
-                notes.
+                Generate voiceovers using AI and TTS. Provide context via track notes.
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        {/* Messages Area */}
-        <ScrollArea className="flex-1 px-6 py-4">
-          <div ref={scrollRef} className="flex flex-col gap-4">
+        {/* Conversation using ai-elements */}
+        <Conversation className="flex-1">
+          <ConversationContent>
             {messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-                <MicIcon className="w-8 h-8 text-muted-foreground/50" />
-                <div>
-                  <p className="font-medium text-sm text-foreground">
-                    Start a conversation
+              <ConversationEmptyState
+                title="Start a conversation"
+                description="Describe the voiceover you want, and the copilot will generate it"
+                icon={<MicIcon className="w-8 h-8" />}
+              >
+                {trackNotes && (
+                  <p className="text-xs text-muted-foreground italic mt-2">
+                    Using track notes for context
                   </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Describe the voiceover you want, and the copilot will
-                    generate it
-                  </p>
-                  {trackNotes && (
-                    <p className="text-xs text-muted-foreground mt-2 italic">
-                      Using track notes for context
-                    </p>
-                  )}
-                </div>
-              </div>
+                )}
+              </ConversationEmptyState>
             ) : (
-              messages.map((msg) => {
-                const content = msg.parts
-                  .map((part: any) =>
-                    part.type === 'text' ? part.text : ''
-                  )
-                  .join('');
-
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex gap-3 ${
-                      msg.role === 'user' ? 'justify-end' : 'justify-start'
-                    }`}
-                  >
-                    <div
-                      className={`max-w-xs px-3 py-2 rounded-lg text-sm ${
-                        msg.role === 'user'
-                          ? 'bg-primary text-primary-foreground rounded-br-none'
-                          : 'bg-secondary text-secondary-foreground rounded-bl-none'
-                      }`}
-                    >
-                      {content}
-                    </div>
-                  </div>
-                );
-              })
+              messages.map((msg) => (
+                <Message key={msg.id} role={msg.role}>
+                  <MessageRole>{msg.role === 'user' ? 'You' : 'Copilot'}</MessageRole>
+                  <MessageContent>
+                    {msg.parts
+                      .map((part: any) =>
+                        part.type === 'text' ? part.text : ''
+                      )
+                      .join('')}
+                  </MessageContent>
+                </Message>
+              ))
             )}
             {status === 'streaming' && (
-              <div className="flex gap-3 justify-start">
-                <div className="bg-secondary text-secondary-foreground rounded-lg rounded-bl-none px-3 py-2">
-                  <LoaderIcon className="w-4 h-4 animate-spin" />
-                </div>
-              </div>
+              <Message role="assistant">
+                <MessageRole>Copilot</MessageRole>
+                <MessageContent>
+                  <div className="flex gap-2 items-center">
+                    <div className="animate-pulse">●</div>
+                    Generating voiceover...
+                  </div>
+                </MessageContent>
+              </Message>
             )}
             {error && (
-              <div className="flex gap-3 justify-start">
-                <div className="bg-destructive/20 text-destructive rounded-lg px-3 py-2 text-sm flex gap-2 items-start">
-                  <AlertCircleIcon className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div className="flex-1">
-                    <p className="font-medium text-xs">Error</p>
-                    <p className="text-xs">{error.message}</p>
-                  </div>
-                </div>
-              </div>
+              <Message role="assistant">
+                <MessageRole>Error</MessageRole>
+                <MessageContent className="text-destructive">
+                  {error.message}
+                </MessageContent>
+              </Message>
             )}
-          </div>
-        </ScrollArea>
+          </ConversationContent>
+        </Conversation>
 
         {/* Generated Voiceover Preview */}
         {generatedVoiceover && (
-          <div className="border-t border-border/40 px-6 py-4 bg-secondary/20">
+          <div className="border-t border-border/40 px-6 py-4 bg-secondary/20 space-y-3">
             <div className="rounded-lg border border-border/40 p-4 space-y-3">
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-foreground">
-                  Generated Script
-                </p>
+                <p className="text-xs font-semibold text-foreground">Generated Script</p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {generatedVoiceover.script}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant={isPreviewPlaying ? 'default' : 'outline'}
-                  onClick={handlePlayPreview}
-                  className="gap-2"
-                >
-                  <VolumeIcon className="w-3 h-3" />
-                  {isPreviewPlaying ? 'Pause' : 'Preview'}
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  {generatedVoiceover.duration.toFixed(1)}s
-                </span>
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-foreground">Preview</p>
+                <AudioPlayer>
+                  <AudioPlayerContent>
+                    <AudioPlayerElement
+                      src={URL.createObjectURL(
+                        new Blob([generatedVoiceover.audioBuffer], {
+                          type: 'audio/mp3',
+                        }),
+                      )}
+                      controls
+                    />
+                  </AudioPlayerContent>
+                </AudioPlayer>
+                <p className="text-xs text-muted-foreground text-right">
+                  Duration: {generatedVoiceover.duration.toFixed(1)}s
+                </p>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* Input & Action Buttons */}
-        <div className="border-t border-border/40 px-6 py-4 space-y-3">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSendMessage();
-                }
-              }}
-              placeholder="Describe your voiceover... (or ask for changes)"
-              disabled={status === 'streaming'}
-              className="flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-            />
-            <Button
-              onClick={handleSendMessage}
-              disabled={status === 'streaming' || !inputValue.trim()}
-              size="sm"
-              className="gap-2"
-            >
-              <SendIcon className="w-3 h-3" />
-              Send
-            </Button>
-          </div>
-
-          {/* Voiceover Action Buttons */}
-          {generatedVoiceover && (
+            {/* Voiceover Action Buttons */}
             <div className="flex gap-2 justify-end">
               <Button
                 size="sm"
@@ -304,7 +222,18 @@ export function VoiceoverCopilotDialog({
                 Approve & Add to Timeline
               </Button>
             </div>
-          )}
+          </div>
+        )}
+
+        {/* Input using PromptInput component */}
+        <div className="border-t border-border/40 px-6 py-4">
+          <PromptInput
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            onSubmit={() => handleSendMessage(inputValue)}
+            isLoading={status === 'streaming'}
+            placeholder="Describe your voiceover... (or ask for changes)"
+          />
         </div>
       </DialogContent>
     </Dialog>
