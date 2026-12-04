@@ -41,18 +41,19 @@ import { copilotTools } from '../main/ai/task-copilot-agent';
 /**
  * Ceilings from spec §8.
  *
- * Chat is at 157 today and copilot 34. `allTools` spreads EVERY registered group —
+ * Chat is at 159 today and copilot 34. `allTools` spreads EVERY registered group —
  * filesystem, shell, clipboard, rag, web, workspace, services, repo, resources,
  * tasks (17), documents-drafter (10), computer-use (14), browser-use (7), studio
- * (35: 10 take-array verbs + 25 multi-track project verbs), planning (2), and
- * sub-agent delegation (3: focusPlan, studioEdit, correspondenceDraft) — plus
- * `indexPage`. The three sub-agent tools delegate to specialized copilot agents
- * (Focus, Studio, Correspondence) that run in isolated context and return
- * summaries. That is deliberate: chat is the orchestrator.
+ * (39: 10 take-array verbs + 25 multi-track project verbs + 4 content primitive
+ * verbs), planning (2), and sub-agent delegation (3: focusPlan, studioEdit,
+ * correspondenceDraft) — plus `indexPage`. The three sub-agent tools delegate to
+ * specialized copilot agents (Focus, Studio, Correspondence) that run in
+ * isolated context and return summaries. That is deliberate: chat is the
+ * orchestrator.
  * Do not lower it to "make room"; raise it in docs/agent-tooling-spec.md §8
  * in the same review that adds the tool.
  */
-const CEILING = { chat: 157, copilot: 50 } as const;
+const CEILING = { chat: 161, copilot: 50 } as const;
 
 // The policy reads the process-wide mode lazily. These tests pin it to the
 // default so a mode test can never leak into the classification assertions.

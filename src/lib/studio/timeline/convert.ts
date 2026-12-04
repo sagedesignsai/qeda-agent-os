@@ -628,6 +628,7 @@ function clipHasPersistableEdits(clip: TimelineClip): boolean {
     (typeof payload.volume === 'number' && payload.volume !== 1) ||
     (Array.isArray(payload.effects) && payload.effects.length > 0) ||
     (Array.isArray(payload.keyframes) && payload.keyframes.length > 0) ||
+    Boolean(payload.primitive) ||
     payload.transitionType,
   );
 }

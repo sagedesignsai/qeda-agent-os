@@ -70,6 +70,15 @@ export {
 } from './media';
 
 export {
+  insertPrimitive,
+  setPrimitiveVars,
+  type InsertPrimitiveInput,
+  type InsertPrimitiveResult,
+  type SetPrimitiveVarsInput,
+  type SetPrimitiveVarsResult,
+} from './primitives';
+
+export {
   addCaption,
   addOverlay,
   describeProject,

@@ -885,7 +885,8 @@ export type TimelineItemType =
   | 'shape'
   | 'effect'
   | 'transition'
-  | 'overlay';
+  | 'overlay'
+  | 'primitive';
 
 /**
  * The payload carried by a timeline clip. Kept as one flat, optional bag so a
@@ -1021,6 +1022,13 @@ export interface ClipEffect {
   stackOrder: number;
 }
 
+/** Native primitive reference stored on a single-clip primitive. */
+export interface PrimitiveClipPayload {
+  primitiveId: string;
+  primitiveVersion: string;
+  vars: Record<string, unknown>;
+}
+
 export interface StudioClipPayload {
   /** Media pool source used by this timeline placement. */
   mediaAssetId?: string;
@@ -1081,6 +1089,8 @@ export interface StudioClipPayload {
   // Clip-attached effects (new system; replaces global take.effects[])
   /** Visual effects attached to this individual clip. Renders in stackOrder. */
   effects?: ClipEffect[];
+  /** Native content primitive reference and variable values. */
+  primitive?: PrimitiveClipPayload;
   /** Optional GPU shape mask applied before compositing this clip. */
   mask?: {
     enabled?: boolean;
@@ -1149,6 +1159,7 @@ export interface PayloadTypeMap {
     transitionType?: StudioCompositionTransitionType;
   };
   overlay: StudioClipPayload & { kind?: StudioOverlayKind };
+  primitive: StudioClipPayload & { primitive: PrimitiveClipPayload };
 }
 
 export type PayloadFor<T extends TimelineItemType> = PayloadTypeMap[T];

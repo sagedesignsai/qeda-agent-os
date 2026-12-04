@@ -25,6 +25,19 @@ import type {
 import { inferTimelineItemType } from '@/lib/studio/timeline/item-type';
 import type { StudioMediaAsset } from '@/lib/studio/types';
 
+/**
+ * Insertion callback shared by the content tabs.
+ *
+ * Returns `false` when the timeline refused the clip (a transition with no cut,
+ * for example), so a caller inserting a multi-clip primitive can tell a partial
+ * insert from a complete one. `void` is accepted for the single-clip tabs that
+ * have nothing to report.
+ */
+export type AddClipHandler = (
+  clip: ContentItemPayload,
+  startMs?: number,
+) => void | boolean | Promise<void | boolean>;
+
 export interface ContentItemPayload {
   trackType: TrackType;
   itemType?: TimelineItemType;
@@ -41,9 +54,17 @@ interface ContentCardItemProps {
   title: string;
   subtitle?: string;
   badge?: string;
+  /** Selection guidance shown on hover (e.g. a primitive's `useWhen`). */
+  tooltip?: string;
   previewNode?: React.ReactNode;
   thumbnailUrl?: string;
   itemData: ContentItemPayload;
+  /**
+   * False for cards whose payload cannot be dropped meaningfully — a recipe
+   * primitive expands into several clips and needs its variables first, so it
+   * only ships through `onAdd`.
+   */
+  draggable?: boolean;
   onAdd: (item: ContentItemPayload) => void;
   onPreview?: () => void;
   isPlayingPreview?: boolean;
@@ -53,9 +74,11 @@ export function ContentCardItem({
   title,
   subtitle,
   badge,
+  tooltip,
   previewNode,
   thumbnailUrl,
   itemData,
+  draggable = true,
   onAdd,
   onPreview,
   isPlayingPreview = false,
@@ -73,6 +96,10 @@ export function ContentCardItem({
   };
 
   const handleDragStart = (e: React.DragEvent) => {
+    if (!draggable) {
+      e.preventDefault();
+      return;
+    }
     e.dataTransfer.setData(
       'application/x-qeda-studio-clip',
       JSON.stringify(typedItemData),
@@ -80,9 +107,10 @@ export function ContentCardItem({
     e.dataTransfer.effectAllowed = 'copy';
   };
 
-  return (
+  const card = (
     <div
-      draggable
+      draggable={draggable}
+      title={tooltip}
       onDragStart={handleDragStart}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
@@ -185,5 +213,16 @@ export function ContentCardItem({
         )}
       </div>
     </div>
+  );
+
+  return tooltip ? (
+    <Tooltip>
+      <TooltipTrigger asChild>{card}</TooltipTrigger>
+      <TooltipContent side="right" className="max-w-64 whitespace-pre-line text-left">
+        {tooltip}
+      </TooltipContent>
+    </Tooltip>
+  ) : (
+    card
   );
 }

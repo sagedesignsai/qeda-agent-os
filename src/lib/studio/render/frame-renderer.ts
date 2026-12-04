@@ -14,6 +14,7 @@
  */
 
 import type { StudioOverlayAsset } from './overlays';
+import { IDLE_CAMERA, type StudioCameraState } from './camera';
 import { drawStudioFrame, type StudioComposeInput } from './compose';
 import { isDisplayListRendererEnabled } from './display-list-flag';
 import {
@@ -52,6 +53,7 @@ function buildDimensionRegistry(
   return {
     byAssetId: dimensionMap(input.clipAssets),
     byClipId: dimensionMap(input.clipInstances),
+    primitiveAssets: dimensionMap(input.primitiveAssets),
     recordedVideo: input.video
       ? { width: input.video.videoWidth, height: input.video.videoHeight }
       : null,
@@ -63,15 +65,38 @@ function buildElementRegistry(input: StudioComposeInput): RasterAssetRegistry {
     assets: elementMap(input.clipAssets),
     clipInstances: elementMap(input.clipInstances),
     overlays: elementMap(input.overlayAssets),
+    primitiveAssets: elementMap(input.primitiveAssets),
     recordedVideo: input.videoReady ? input.video : null,
   };
+}
+
+function projectUsesPrimitives(input: StudioComposeInput): boolean {
+  if (input.evaluatedTimeline) {
+    const { overlays, effects, video, captions } = input.evaluatedTimeline;
+    if (
+      overlays.some((item) => item.itemType === 'primitive') ||
+      effects.some((item) => item.itemType === 'primitive') ||
+      video.some((item) => item.itemType === 'primitive') ||
+      captions.some((item) => item.itemType === 'primitive')
+    ) {
+      return true;
+    }
+  }
+  if (!input.tracks) return false;
+  return input.tracks.some((track) =>
+    track.clips.some(
+      (clip) => clip.itemType === 'primitive' || Boolean(clip.payload?.primitive),
+    ),
+  );
 }
 
 /**
  * Paint one Studio frame.
  *
  * The display-list path requires tracks — a legacy single-recording take has no
- * evaluated frame to describe, so it keeps using the fused renderer.
+ * evaluated frame to describe, so it keeps using the fused renderer. Projects
+ * that include native `primitive` clips automatically route through the
+ * display-list pipeline so there is only one primitive renderer.
  */
 export function renderStudioFrame(
   ctx: CanvasRenderingContext2D,
@@ -94,24 +119,30 @@ export function renderStudioFrame(
       halfSpan,
       Math.min(1 - halfSpan, canvasCamera?.panY ?? 0.5),
     );
+    const resolvedCamera: StudioCameraState = { scale, panX, panY };
 
     ctx.save();
     ctx.translate(width / 2, height / 2);
     ctx.scale(scale, scale);
     ctx.translate(-panX * width, -panY * height);
-    renderStudioFrameBody(ctx, input);
+    renderStudioFrameBody(ctx, input, resolvedCamera);
     ctx.restore();
     return;
   }
 
-  renderStudioFrameBody(ctx, input);
+  renderStudioFrameBody(ctx, input, IDLE_CAMERA);
 }
 
 function renderStudioFrameBody(
   ctx: CanvasRenderingContext2D,
   input: StudioComposeInput,
+  resolvedCanvasCamera: StudioCameraState,
 ): void {
-  if (!isDisplayListRendererEnabled() || !input.tracks) {
+  const useDisplayList =
+    Boolean(input.tracks) &&
+    (isDisplayListRendererEnabled() || projectUsesPrimitives(input));
+
+  if (!useDisplayList || !input.tracks) {
     drawStudioFrame(ctx, input);
     return;
   }
@@ -127,6 +158,7 @@ function renderStudioFrameBody(
     styling: input.styling,
     evaluatedFrame,
     camera: input.camera,
+    canvasCamera: resolvedCanvasCamera,
     videoCrop: input.videoCrop,
     assets: buildDimensionRegistry(input),
     overlays: input.overlays,

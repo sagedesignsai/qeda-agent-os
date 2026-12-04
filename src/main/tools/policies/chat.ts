@@ -206,8 +206,6 @@ export const chatToolPolicies: ToolPolicyMap = {
   getMouseTelemetry: t('read'),
   addKineticZoom: t('write-local'),
   removeKineticZoom: t('write-local'),
-  addCanvasEffect: t('write-local'),
-  removeCanvasEffect: t('write-local'),
   cutSilenceOrRange: t('write-local'),
   setCaptions: t('write-local'),
   updateStyling: t('write-local'),
@@ -248,6 +246,17 @@ export const chatToolPolicies: ToolPolicyMap = {
   removeOverlay: t('write-local'),
   importRecording: t('write-local'),
   autoCreateTracks: t('write-local'),
+
+  // ── Content primitive composer (tools/studio-primitives.ts) ────────────────
+  // Reading the shelf is observation; inserting one primitive materialises
+  // ordinary editable clips inside one project, so it is the same class as the
+  // rest of the multi-track verbs. Deliberately identical to policies/studio.ts
+  // so the same insert meets the same friction on both surfaces.
+  listPrimitives: t('read'),
+  describePrimitive: t('read'),
+  suggestPrimitivesForTake: t('read'),
+  insertPrimitive: t('write-local'),
+  setPrimitiveVars: t('write-local'),
 
   // ── Browser Use (tools/browser-use.ts) ──────────────────────────────────────
   openBrowser: t('network'),

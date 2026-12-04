@@ -599,6 +599,10 @@ export async function renderComposedStudioVideo(
   // 8. Frame-by-frame rendering loop.
   //    Composition time drives frame count, encoded timestamps and the active
   //    scene. Only media seeks are translated back to each scene's source time.
+  //    Await web font readiness so text-bearing primitives never flicker on frame 0.
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready.catch(() => {});
+  }
   const totalFrames = Math.ceil((compositionDuration / 1000) * fps);
   const frameIntervalMs = 1000 / fps;
   const keyframeInterval = fps * 2; // Keyframe every 2 seconds

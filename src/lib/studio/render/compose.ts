@@ -126,6 +126,8 @@ export interface StudioComposeInput {
   clipAssets?: ReadonlyMap<string, StudioOverlayAsset>;
   /** Independent video elements keyed by timeline clip ID. */
   clipInstances?: ReadonlyMap<string, StudioOverlayAsset>;
+  /** Preloaded assets (images, textures, etc.) keyed by asset path/id for native primitives. */
+  primitiveAssets?: ReadonlyMap<string, StudioOverlayAsset>;
   /** Composition time in ms (for animation evaluation; differs from source time when cuts exist). */
   compTimeMs?: number;
   /** Live transform preview while the canvas gizmo is being dragged. */

@@ -6,6 +6,7 @@ export function inferTimelineItemType(
   payload?: StudioClipPayload,
   sourceKind?: 'video' | 'audio' | 'image',
 ): TimelineItemType {
+  if (payload?.primitive) return 'primitive';
   switch (trackType) {
     case 'audio':
       return 'audio';

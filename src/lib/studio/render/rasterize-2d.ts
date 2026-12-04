@@ -26,10 +26,12 @@ import {
   type MediaSource,
   type MotionCardDrawOp,
   type OverlayDrawOp,
+  type PrimitiveDrawOp,
   type ShapeDrawOp,
   type TextDrawOp,
   type TextLayout,
 } from './display-list';
+import { getNativePrimitiveHandler } from '../primitives/native/registry';
 import { drawStudioBackground } from './background';
 import { drawStudioCaption } from './captions';
 import { drawStudioFreeText } from './text-style';
@@ -56,6 +58,8 @@ export interface RasterAssetRegistry {
   clipInstances?: ReadonlyMap<string, CanvasImageSource>;
   /** Overlay media keyed by overlay id. */
   overlays?: ReadonlyMap<string, CanvasImageSource>;
+  /** Preloaded assets (images, textures, etc.) for native primitives. */
+  primitiveAssets?: ReadonlyMap<string, CanvasImageSource>;
   /** The take's source recording. */
   recordedVideo?: CanvasImageSource | null;
 }
@@ -166,6 +170,9 @@ export function rasterize2D(
         break;
       case 'motion-card':
         renderMotionCardOp(ctx, op, program);
+        break;
+      case 'primitive':
+        renderPrimitiveOp(ctx, op, registry);
         break;
     }
 
@@ -457,4 +464,14 @@ function renderMotionCardOp(
     cw: program.width,
     ch: program.height,
   });
+}
+
+function renderPrimitiveOp(
+  ctx: CanvasRenderingContext2D,
+  op: PrimitiveDrawOp,
+  registry: RasterAssetRegistry,
+): void {
+  const handler = getNativePrimitiveHandler(op.entry);
+  if (!handler) return;
+  handler.paint(ctx, op, registry);
 }

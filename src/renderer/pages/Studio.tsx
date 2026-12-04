@@ -1460,7 +1460,11 @@ export default function Studio() {
     }
   };
 
-  const handleInsertClip = async (clipPayload: ContentItemPayload, startMs?: number, targetTrackId?: string) => {
+  const handleInsertClip = async (
+    clipPayload: ContentItemPayload,
+    startMs?: number,
+    targetTrackId?: string,
+  ): Promise<boolean> => {
     const transitionAnchorMs = startMs ?? timelineStore.getState().currentTimeMs;
     const preferredTransitionClipId = timelineStore.getState().selectedClipId ?? undefined;
     if (clipPayload.mediaAsset && activeTake) {
@@ -1511,7 +1515,7 @@ export default function Studio() {
 
     if (!newClip) {
       toast.error('Place a transition at a cut between adjacent clips on one video track.');
-      return;
+      return false;
     }
 
     // If it's a zoom effect, sync to activeTake.zooms
@@ -1608,6 +1612,7 @@ export default function Studio() {
     toast.success(
       `Added ${clipPayload.name} to ${clipPayload.trackType} track`,
     );
+    return true;
   };
 
   return (

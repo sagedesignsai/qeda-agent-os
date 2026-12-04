@@ -53,7 +53,14 @@ function replaceClip(
 
 export interface AddClipInput {
   trackId?: string;
-  clip: Omit<StudioClip, 'trackId'> & { trackId?: string };
+  /**
+   * Lane for the clip when no `trackId` is given. Callers that already know the
+   * lane (a recipe primitive names one per clip) should pass it rather than let
+   * `itemType` decide, so a recipe and its lane cannot disagree.
+   */
+  trackType?: StudioTrack['type'];
+  /** `id` is optional: `addClip` generates one when the caller has none. */
+  clip: Omit<StudioClip, 'trackId' | 'id'> & { id?: string; trackId?: string };
 }
 
 /**
@@ -88,7 +95,7 @@ export function addClip(
   }
 
   if (trackIndex === -1) {
-    const desiredType = trackTypeForClip(clipInput);
+    const desiredType = input.trackType ?? trackTypeForClip(clipInput);
     trackIndex = tracks.findIndex((track) => track.type === desiredType);
     if (trackIndex === -1) {
       const id = `track-${desiredType}-${nanoid(6)}`;
@@ -134,17 +141,22 @@ export function addClip(
   return { take: { ...base, tracks }, clip };
 }
 
-function trackTypeForClip(clip: Omit<StudioClip, 'trackId'>): StudioTrack['type'] {
+function trackTypeForClip(
+  clip: Omit<StudioClip, 'trackId' | 'id'>,
+): StudioTrack['type'] {
   switch (clip.itemType) {
     case 'audio':
       return 'audio';
     case 'text':
       return 'captions';
+    case 'shape':
+      return 'overlays';
     case 'effect':
       return 'effects';
     case 'transition':
       return 'transitions';
     case 'overlay':
+    case 'primitive':
       return 'overlays';
     default:
       return 'video';

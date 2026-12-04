@@ -54,9 +54,21 @@ import {
   type MediaDrawOp,
   type MotionCardDrawOp,
   type OverlayDrawOp,
+  type PrimitiveDrawOp,
   type ProgramWindowFrame,
   type TextDrawOp,
 } from './display-list';
+import { IDLE_CAMERA } from './camera';
+import {
+  resolvePrimitiveVars,
+  type PrimitiveLayer,
+} from '../primitives/manifest';
+import { getPrimitiveRegistry } from '../primitives/registry';
+import { getNativePrimitiveHandler } from '../primitives/native/registry';
+import type {
+  NativePrimitiveLayoutContext,
+  NativeRect,
+} from '../primitives/native/types';
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
 
@@ -74,6 +86,8 @@ export interface ProgramAssetRegistry {
   byAssetId: ReadonlyMap<string, ProgramAssetDimensions>;
   /** Dimensions keyed by timeline clip id (per-clip decoder instances). */
   byClipId?: ReadonlyMap<string, ProgramAssetDimensions>;
+  /** Preloaded assets for native primitives (images, textures, etc.). */
+  primitiveAssets?: ReadonlyMap<string, ProgramAssetDimensions>;
   /** The take's source recording, which is not a pool asset. */
   recordedVideo?: ProgramAssetDimensions | null;
 }
@@ -87,6 +101,8 @@ export interface BuildFrameProgramInput {
   evaluatedFrame: EditorTimelineFrame;
   /** Resolved, history-dependent camera state (see `render/camera.ts`). */
   camera: StudioCameraState;
+  /** Clamped global canvas camera transform applied by `renderStudioFrame`. */
+  canvasCamera?: StudioCameraState;
   videoCrop?: StudioVideoCrop;
   assets: ProgramAssetRegistry;
   /** Legacy overlay records that still carry overlay geometry. */
@@ -795,6 +811,188 @@ function buildTextOps(
   return ops;
 }
 
+interface LayeredPrimitiveOps {
+  background: PrimitiveDrawOp[];
+  content: PrimitiveDrawOp[];
+  overlay: PrimitiveDrawOp[];
+  foreground: PrimitiveDrawOp[];
+}
+
+function buildPrimitiveOps(
+  input: BuildFrameProgramInput,
+  frame: ProgramWindowFrame,
+): LayeredPrimitiveOps {
+  const buckets: LayeredPrimitiveOps = {
+    background: [],
+    content: [],
+    overlay: [],
+    foreground: [],
+  };
+
+  const candidates = [
+    ...input.evaluatedFrame.overlays,
+    ...input.evaluatedFrame.effects,
+    ...input.evaluatedFrame.video,
+    ...input.evaluatedFrame.captions,
+  ];
+  const primitiveItems = candidates.filter(
+    (item) => item.itemType === 'primitive' && Boolean(item.clip.payload?.primitive),
+  );
+  if (primitiveItems.length === 0) return buckets;
+
+  const registry = getPrimitiveRegistry();
+  const rawCam = input.canvasCamera ?? IDLE_CAMERA;
+  const scale = Number.isFinite(rawCam.scale) && rawCam.scale > 1.001 ? rawCam.scale : 1;
+  const halfSpan = 0.5 / scale;
+  const panX = Math.max(halfSpan, Math.min(1 - halfSpan, rawCam.panX ?? 0.5));
+  const panY = Math.max(halfSpan, Math.min(1 - halfSpan, rawCam.panY ?? 0.5));
+  const canvasCamera: StudioCameraState = { scale, panX, panY };
+  const hasCanvasCamera = scale > 1.001;
+
+  // Exact inverse of renderStudioFrame's canvas camera transform so `screen`
+  // space primitives paint in unscaled 1:1 canvas pixels.
+  const inverseCameraMatrix: Matrix2D = hasCanvasCamera
+    ? composeMatrices(
+        translationMatrix(panX * input.width, panY * input.height),
+        scaleMatrix(1 / scale, 1 / scale),
+        translationMatrix(-input.width / 2, -input.height / 2),
+      )
+    : IDENTITY_MATRIX;
+
+  for (const item of primitiveItems) {
+    const { clip, localTimeMs } = item;
+    const payload = clip.payload?.primitive;
+    if (!payload) continue;
+
+    const manifest =
+      registry.get(payload.primitiveId, payload.primitiveVersion) ??
+      registry.get(payload.primitiveId);
+    const entry = manifest?.execution.entry ?? payload.primitiveId;
+    const handler = getNativePrimitiveHandler(entry);
+    if (!handler) continue;
+
+    const vars = manifest
+      ? resolvePrimitiveVars(manifest, payload.vars).vars
+      : { ...payload.vars };
+    const layer: PrimitiveLayer = manifest?.layer ?? handler.layer;
+    const space = manifest?.space ?? handler.space;
+
+    const durationMs = Math.max(1, clip.durationMs);
+    const progress = clamp01(localTimeMs / durationMs);
+
+    const contentPoint = (nx: number, ny: number) => {
+      const cx = frame.contentX + nx * frame.contentWidth;
+      const cy = frame.contentY + ny * frame.contentHeight;
+      if (space === 'screen' && hasCanvasCamera) {
+        return {
+          x: (cx - panX * input.width) * scale + input.width / 2,
+          y: (cy - panY * input.height) * scale + input.height / 2,
+        };
+      }
+      return { x: cx, y: cy };
+    };
+
+    const contentRect = (rect: NativeRect): NativeRect => {
+      const topLeft = contentPoint(rect.x, rect.y);
+      const bottomRight = contentPoint(rect.x + rect.width, rect.y + rect.height);
+      return {
+        x: topLeft.x,
+        y: topLeft.y,
+        width: bottomRight.x - topLeft.x,
+        height: bottomRight.y - topLeft.y,
+      };
+    };
+
+    const layoutCtx: NativePrimitiveLayoutContext = {
+      frame,
+      canvasWidth: input.width,
+      canvasHeight: input.height,
+      localTimeMs,
+      durationMs,
+      compTimeMs: input.compTimeMs,
+      progress,
+      vars,
+      space,
+      layer,
+      canvasCamera,
+      inverseCameraScale: 1 / scale,
+      contentPoint,
+      contentRect,
+      assets: input.assets,
+    };
+
+    const layoutData = handler.layout(layoutCtx);
+
+    const anim = evaluateClipAtTime(
+      clip.durationMs,
+      clip.payload?.enterAnimation,
+      clip.payload?.exitAnimation,
+      localTimeMs,
+    );
+    const kf = evaluateClipKeyframeValues(clip, localTimeMs);
+    const clipTransform =
+      input.clipTransformPreview?.clipId === clip.id
+        ? input.clipTransformPreview.transform
+        : clip.payload?.transform;
+    const dx = (kf.x ?? anim.x) + (clipTransform?.position?.x ?? 0);
+    const dy = (kf.y ?? anim.y) + (clipTransform?.position?.y ?? 0);
+    const clipScale = kf.scale ?? anim.scale;
+    const scaleX = clipScale * (clipTransform?.scale?.x ?? 1);
+    const scaleY = clipScale * (clipTransform?.scale?.y ?? 1);
+    const rotationRad =
+      (((kf.rotation ?? anim.rotation ?? 0) + (clipTransform?.rotation ?? 0)) *
+        Math.PI) /
+      180;
+
+    const baseMatrix = space === 'screen' ? inverseCameraMatrix : IDENTITY_MATRIX;
+    const hasLocalTransform =
+      dx !== 0 ||
+      dy !== 0 ||
+      scaleX !== 1 ||
+      scaleY !== 1 ||
+      rotationRad !== 0;
+    const centerX = input.width / 2;
+    const centerY = input.height / 2;
+    const localMatrix = hasLocalTransform
+      ? composeMatrices(
+          translationMatrix(centerX + dx, centerY + dy),
+          scaleMatrix(scaleX, scaleY),
+          rotationMatrix(rotationRad),
+          translationMatrix(-centerX, -centerY),
+        )
+      : IDENTITY_MATRIX;
+
+    const op: PrimitiveDrawOp = {
+      id: `primitive:${clip.id}`,
+      clipId: clip.id,
+      kind: 'primitive',
+      primitiveId: payload.primitiveId,
+      primitiveVersion: payload.primitiveVersion,
+      entry,
+      layer,
+      space,
+      vars,
+      localTimeMs,
+      durationMs,
+      compTimeMs: input.compTimeMs,
+      layoutData,
+      transform: composeMatrices(baseMatrix, localMatrix),
+      opacity: (kf.opacity ?? clip.payload?.opacity ?? 1) * anim.opacity,
+      blendMode: (clip.payload?.blendMode ?? 'source-over') as any,
+      clip:
+        space === 'screen' || layer === 'background' || layer === 'foreground'
+          ? 'none'
+          : layer === 'content'
+            ? 'window'
+            : 'content',
+    };
+
+    buckets[layer].push(op);
+  }
+
+  return buckets;
+}
+
 // ── Builder ───────────────────────────────────────────────────────────────────
 
 export function buildFrameProgram(input: BuildFrameProgramInput): FrameProgram {
@@ -813,7 +1011,11 @@ export function buildFrameProgram(input: BuildFrameProgramInput): FrameProgram {
     shadow: showcaseMode,
   };
 
+  const primitiveOps = buildPrimitiveOps(input, frame);
   const ops: DrawOp[] = [];
+
+  // 0. Background-layer primitives (behind media).
+  ops.push(...primitiveOps.background);
 
   // 1. Content — bottom track first, top track last (evaluator already ordered).
   for (const item of input.evaluatedFrame.video) {
@@ -829,6 +1031,9 @@ export function buildFrameProgram(input: BuildFrameProgramInput): FrameProgram {
       ),
     );
   }
+
+  // 1.5. Content-layer primitives (with media, before overlays).
+  ops.push(...primitiveOps.content);
 
   // 2. Picture-in-picture overlays.
   for (const item of input.evaluatedFrame.overlays) {
@@ -859,6 +1064,9 @@ export function buildFrameProgram(input: BuildFrameProgramInput): FrameProgram {
   // 3. Canvas effect passes.
   ops.push(...buildEffectOps(input));
 
+  // 3.5. Overlay-layer primitives (callouts, focus dim, cursors, before chrome).
+  ops.push(...primitiveOps.overlay);
+
   // 4. Window chrome / device frame.
   if (showcaseMode) {
     const chrome: ChromeDrawOp = {
@@ -878,6 +1086,9 @@ export function buildFrameProgram(input: BuildFrameProgramInput): FrameProgram {
 
   // 5. Unclipped text.
   ops.push(...buildTextOps(input, frame));
+
+  // 5.5. Foreground-layer primitives (screen-space / persistent HUDs).
+  ops.push(...primitiveOps.foreground);
 
   // 6. Intro / outro cards — painted last, over everything.
   const includeCards = input.includeMotionCards !== false;

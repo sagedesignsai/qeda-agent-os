@@ -44,8 +44,6 @@ export const studioToolPolicies: ToolPolicyMap = {
   getMouseTelemetry: t('read'),
   addKineticZoom: t('write-local'),
   removeKineticZoom: t('write-local'),
-  addCanvasEffect: t('write-local'),
-  removeCanvasEffect: t('write-local'),
   cutSilenceOrRange: t('write-local'),
   setCaptions: t('write-local'),
   updateStyling: t('write-local'),
@@ -82,6 +80,15 @@ export const studioToolPolicies: ToolPolicyMap = {
   removeOverlay: t('write-local'),
   importRecording: t('write-local'),
   autoCreateTracks: t('write-local'),
+
+  // ── Content primitive composer (tools/studio-primitives.ts) ────────────────
+  // Classified exactly like the chat agent's copy of these four: the shelf is
+  // read-only metadata, and an insert only adds editable clips to one project.
+  listPrimitives: t('read'),
+  describePrimitive: t('read'),
+  suggestPrimitivesForTake: t('read'),
+  insertPrimitive: t('write-local'),
+  setPrimitiveVars: t('write-local'),
 
   // ── Capability discovery ───────────────────────────────────────────────────
   getStudioCapability: t('read'),

@@ -16,6 +16,7 @@ import {
   SparklesIcon,
   ImageIcon,
   ArrowLeftRightIcon,
+  BlocksIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { TimelineClip, TimelineTrack } from '@/lib/studio-types';
@@ -27,6 +28,7 @@ import {
 import { TimecodeNudgeInput, StudioPanelSection } from '../components';
 import { UniversalKeyframesSection } from './UniversalKeyframesSection';
 import { ClipEffectsSection } from './ClipEffectsSection';
+import { PrimitiveInspectorSection } from './PrimitiveInspectorSection';
 import { ClipAnimationsSection } from './clip-properties/ClipAnimationsSection';
 import { ClipTransformSection } from './clip-properties/ClipTransformSection';
 import {
@@ -53,7 +55,13 @@ export function ClipPropertiesSection({
   maxDurationMs = 3600000,
   mediaAssets = [],
 }: ClipPropertiesSectionProps) {
+  const isPrimitiveClip =
+    clip.itemType === 'primitive' || Boolean(clip.payload?.primitive);
+
   const getTrackIcon = () => {
+    if (isPrimitiveClip) {
+      return <BlocksIcon className="w-3.5 h-3.5 text-indigo-400" />;
+    }
     switch (track.type) {
       case 'effects':
         return <CameraIcon className="w-3.5 h-3.5 text-purple-400" />;
@@ -73,6 +81,7 @@ export function ClipPropertiesSection({
   };
 
   const getBadgeText = () => {
+    if (isPrimitiveClip) return 'PRIMITIVE';
     switch (track.type) {
       case 'effects': {
         const effectType = clip.payload?.effectType;
@@ -104,6 +113,7 @@ export function ClipPropertiesSection({
   // Accordion state: only one section open at a time
   // The first visible section (by render order) is open by default
   const [activeSection, setActiveSection] = useState<string | null>(() => {
+    if (isPrimitiveClip) return 'Primitive';
     if (track.type === 'effects') return 'Zoom';
     if (track.type === 'transitions') return 'Transition';
     if (track.type === 'overlays') return 'Overlay';
@@ -162,6 +172,15 @@ export function ClipPropertiesSection({
           <XIcon className="w-3 h-3" />
         </Button>
       </div>
+
+      {isPrimitiveClip && (
+        <PrimitiveInspectorSection
+          clip={clip}
+          onUpdateClip={onUpdateClip}
+          open={activeSection === 'Primitive'}
+          onOpenChange={handleSectionToggle('Primitive')}
+        />
+      )}
 
       <ClipTrackPropertiesSection
         track={track}

@@ -6,3 +6,4 @@ export { ClipEffectsSection } from './ClipEffectsSection';
 export { ClipEffectsStudioDialog } from '../ClipEffectsStudioDialog';
 export { EffectParamsEditorSection } from './EffectParamsEditorSection';
 export { EffectsPalette } from './EffectsPalette';
+export { PrimitiveInspectorSection } from './PrimitiveInspectorSection';

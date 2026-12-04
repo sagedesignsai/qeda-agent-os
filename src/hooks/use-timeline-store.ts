@@ -888,10 +888,12 @@ class TimelineStore {
   isTrackTypeCompatible = (itemType: string, trackType: TrackType): boolean => {
     if (trackType === 'video') return itemType === 'video' || itemType === 'image';
     if (trackType === 'audio') return itemType === 'audio';
-    if (trackType === 'effects') return itemType === 'effect';
+    if (trackType === 'effects') return itemType === 'effect' || itemType === 'primitive';
     if (trackType === 'transitions') return itemType === 'transition';
     if (trackType === 'captions') return itemType === 'text';
-    if (trackType === 'overlays') return itemType === 'overlay' || itemType === 'image';
+    if (trackType === 'overlays') {
+      return itemType === 'overlay' || itemType === 'image' || itemType === 'primitive';
+    }
     return true;
   };
 

@@ -10,6 +10,7 @@
 
 import React, { useState } from 'react';
 import {
+  BlocksIcon,
   FilmIcon,
   TypeIcon,
   SparklesIcon,
@@ -24,14 +25,22 @@ import { StudioTextTab } from './tabs/StudioTextTab';
 import { StudioEffectsTab } from './tabs/StudioEffectsTab';
 import { StudioAudioTab } from './tabs/StudioAudioTab';
 import { StudioShapesTab } from './tabs/StudioShapesTab';
-import type { ContentItemPayload } from './items/ContentCardItem';
+import { StudioPrimitivesTab } from './tabs/StudioPrimitivesTab';
+import type { AddClipHandler } from './items/ContentCardItem';
+import { getPrimitiveRegistry } from '@/lib/studio/primitives/registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
 
-export type ContentTab = 'media' | 'text' | 'effects' | 'shapes' | 'audio';
+export type ContentTab =
+  | 'media'
+  | 'primitives'
+  | 'text'
+  | 'effects'
+  | 'shapes'
+  | 'audio';
 
 interface StudioContentPanelProps {
   takes: StudioTakeSummary[];
-  onAddClip: (clip: ContentItemPayload) => void;
+  onAddClip: AddClipHandler;
   onNewRecording?: () => void;
   projectId?: string | null;
   isCollapsed?: boolean;
@@ -84,6 +93,18 @@ export function StudioContentPanel({
           title="Media"
         >
           <FilmIcon className="w-4 h-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => {
+            setActiveTab('primitives');
+            onToggleCollapse?.();
+          }}
+          className={`h-8 w-8 ${activeTab === 'primitives' ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`}
+          title="Primitives"
+        >
+          <BlocksIcon className="w-4 h-4" />
         </Button>
         <Button
           variant="ghost"
@@ -154,6 +175,20 @@ export function StudioContentPanel({
           >
             <FilmIcon className="w-3 h-3" />
             <span className="hidden sm:inline">Media</span>
+          </Button>
+
+          <Button
+            variant={activeTab === 'primitives' ? 'secondary' : 'ghost'}
+            size="sm"
+            onClick={() => setActiveTab('primitives')}
+            className={`h-6 px-2 text-xs gap-1 font-medium transition-all duration-200 ${
+              activeTab === 'primitives'
+                ? 'bg-primary/10 text-primary border border-primary/30'
+                : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
+            }`}
+          >
+            <BlocksIcon className="w-3 h-3" />
+            <span className="hidden sm:inline">Primitives</span>
           </Button>
 
           <Button
@@ -235,6 +270,12 @@ export function StudioContentPanel({
             onAddClip={onAddClip}
             onNewRecording={onNewRecording}
             projectId={projectId}
+          />
+        )}
+        {activeTab === 'primitives' && (
+          <StudioPrimitivesTab
+            onAddClip={onAddClip}
+            registry={getPrimitiveRegistry()}
           />
         )}
         {activeTab === 'text' && <StudioTextTab onAddClip={onAddClip} />}

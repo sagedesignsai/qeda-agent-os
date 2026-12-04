@@ -351,6 +351,8 @@ export function ClipTrackPropertiesSection({
   const playbackSpeed = getPlaybackSpeed(clip);
 
   const isVisualTrack = track.type === 'video' || track.type === 'overlays';
+  const isPrimitiveClip =
+    clip.itemType === 'primitive' || Boolean(clip.payload?.primitive);
   const shapePayload = clip.payload as
     | (NonNullable<TimelineClip['payload']> & {
         shapeKind?: StudioShapeKind;
@@ -588,7 +590,7 @@ export function ClipTrackPropertiesSection({
         </StudioPanelSection>
       )}
 
-      {track.type === 'overlays' && (
+      {track.type === 'overlays' && !isPrimitiveClip && (
         <StudioPanelSection
           title="Overlay"
           open={activeSection === 'Overlay'}

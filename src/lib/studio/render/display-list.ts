@@ -45,6 +45,7 @@ import type {
   StudioMotionCard,
   TextAnimatorMode,
 } from '../types';
+import type { PrimitiveLayer, PrimitiveSpace } from '../primitives/manifest';
 
 // ── Primitives ────────────────────────────────────────────────────────────────
 
@@ -314,6 +315,23 @@ export interface MotionCardDrawOp extends BaseDrawOp {
   timeMs: number;
 }
 
+export interface PrimitiveDrawOp<
+  TLayout = Record<string, unknown>,
+> extends BaseDrawOp {
+  kind: 'primitive';
+  primitiveId: string;
+  primitiveVersion: string;
+  entry: string;
+  layer: PrimitiveLayer;
+  space: PrimitiveSpace;
+  vars: Record<string, unknown>;
+  localTimeMs: number;
+  durationMs: number;
+  compTimeMs: number;
+  /** Pure geometry/state resolved by the primitive's `layout()` pass. */
+  layoutData: TLayout;
+}
+
 export type DrawOp =
   | VideoDrawOp
   | ImageDrawOp
@@ -322,7 +340,8 @@ export type DrawOp =
   | ShapeDrawOp
   | EffectDrawOp
   | ChromeDrawOp
-  | MotionCardDrawOp;
+  | MotionCardDrawOp
+  | PrimitiveDrawOp;
 
 // ── Programs ──────────────────────────────────────────────────────────────────
 

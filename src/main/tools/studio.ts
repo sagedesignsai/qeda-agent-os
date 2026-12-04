@@ -39,6 +39,7 @@ import { repoTools } from './repo.js';
 import { filesystemTools } from './filesystem.js';
 import { createStudioProjectPreviewTools } from './studio-project-preview.js';
 import { createStudioEditingTools } from './studio-editing.js';
+import { createStudioPrimitiveTools } from './studio-primitives.js';
 import type { StudioSignInOutcome } from '../../lib/studio/types.js';
 
 export function getStudioStorageDir(takeId?: string): string {
@@ -168,6 +169,13 @@ export function createStudioTools({
     // are the preferred tools for new edits; the legacy take-array tools below
     // remain for existing recordings and are projected onto the timeline.
     ...createStudioEditingTools({
+      resolveTake,
+      persist: (take) => saveStudioTake(take),
+      notify,
+    }),
+
+    // ─── 0b. Content Primitive Composer ──────────────────────────────────────
+    ...createStudioPrimitiveTools({
       resolveTake,
       persist: (take) => saveStudioTake(take),
       notify,
