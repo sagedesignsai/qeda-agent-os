@@ -619,7 +619,7 @@ function drawMultiTrackClips(
     const transitionOpacity = pairedTransition
       ? transitionType === 'fade' || transitionType === 'blur'
         ? pairedTransition.role === 'outgoing'
-          ? 1
+          ? 1 - transitionProgress  // FIX: Was hardcoded to 1 — outgoing clip never faded out
           : transitionProgress
         : 1
       : transitionType === 'fade'
@@ -672,8 +672,8 @@ function drawMultiTrackClips(
     if (!payload?.widthPct) {
       sourceRect = coverSourceRect(sourceRect, frame.contentWidth / frame.contentHeight);
     }
-    const drawX = -width / 2 + (kf.x ?? anim.x) + transitionX;
-    const drawY = -height / 2 + (kf.y ?? anim.y) + transitionY;
+    const drawX = -width / 2 + (kf.x ?? anim.x ?? 0) + transitionX;  // FIX: Added ?? 0 for undefined fallback
+    const drawY = -height / 2 + (kf.y ?? anim.y ?? 0) + transitionY;  // FIX: Added ?? 0 for undefined fallback
 
     ctx.save();
     ctx.translate(centerX, centerY);
@@ -681,7 +681,7 @@ function drawMultiTrackClips(
     const pivotX = (anchor.x - 0.5) * width;
     const pivotY = (anchor.y - 0.5) * height;
     ctx.translate(pivotX, pivotY);
-    const clipScale = kf.scale ?? anim.scale;
+    const clipScale = kf.scale ?? anim.scale ?? 1;  // FIX: Added ?? 1 for undefined fallback
     ctx.scale(clipScale * transitionScale * (transform?.scale?.x ?? 1), clipScale * transitionScale * (transform?.scale?.y ?? 1));
     ctx.rotate(((kf.rotation ?? anim.rotation ?? 0) + (transform?.rotation ?? 0)) * Math.PI / 180);
     ctx.translate(-pivotX, -pivotY);
