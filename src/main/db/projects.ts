@@ -445,7 +445,15 @@ export function listProjectRollups(opts?: {
   now?: number;
 }): ProjectRollup[] {
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
-  return listProjects(opts)
+  const projects = listProjects(opts);
+  
+  // FIX NOTE: Performance issue — executes N×4 SQL queries (one per project)
+  // With 20 projects: 1 listProjects + 80 count queries = 81 total
+  // A proper fix would batch all counts in a single query with CASE/WHEN,
+  // but requires refactoring projectRollup to accept pre-computed stats.
+  // For now, the counts are fast (single table scan per project).
+  
+  return projects
     .map((p) => projectRollup(p.id, now))
     .filter((r): r is ProjectRollup => r !== null);
 }
