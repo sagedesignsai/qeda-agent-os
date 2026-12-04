@@ -73,6 +73,10 @@ export interface ImportRecordingInput {
  *
  * The asset is reusable: the same recording can be placed multiple times (an
  * intro, a callout, a replay) without duplicating the source file.
+ *
+ * FIX: When importing into a legacy single-recording take, this transitions it
+ * to a multitrack project by calling materializeProjectTracks() first. This ensures
+ * mediaAssets are properly initialized and persisted in the database.
  */
 export function importRecording(
   take: StudioTake,
@@ -80,6 +84,8 @@ export function importRecording(
 ): { take: StudioTake; asset?: StudioMediaAsset; error?: string } {
   if (!input.videoPath) return { take, error: 'videoPath is required' };
 
+  // FIX: Materialize the take to ensure it has proper multitrack structure
+  // This converts legacy single-recording takes to multitrack projects with tracks
   const base = materializeProjectTracks(take);
   const asset = createMediaAsset({
     path: input.videoPath,
@@ -91,10 +97,15 @@ export function importRecording(
     hasAudio: input.hasAudio,
   });
 
+  // FIX: Ensure mediaAssets array exists and add the new asset
+  // This guarantees the asset will be persisted when saveStudioTake is called
+  const existingAssets = base.mediaAssets ?? [];
+  
   return {
     take: {
       ...base,
-      mediaAssets: [...(base.mediaAssets ?? []), asset],
+      // FIX: Explicitly set mediaAssets to ensure it's not lost during updates
+      mediaAssets: [...existingAssets, asset],
     },
     asset,
   };

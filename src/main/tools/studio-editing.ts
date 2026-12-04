@@ -3,14 +3,27 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * Multi-track Studio project editing tools.
  *
- * These are the agent's verbs for building a video from media assets rather
- * than tweaking a single recording: tracks, clips, clip properties, clip
- * effects, effect keyframes, captions, overlays, and recording import.
+ * DATA MODEL CLARIFICATION:
  *
- * Each tool resolves a take, materializes the project model once (legacy
- * recordings become real tracks), applies a pure edit from
- * `lib/studio/editing`, persists the result, and broadcasts the change so the
- * Studio canvas repaints.
+ * RECORDING: A single captured session (screen or window). Has sourceType, 
+ *   sourceName, videoPath, and uses legacy single-track fields (cuts, zooms, 
+ *   captions, effects). mediaAssets should be IGNORED for recordings.
+ *
+ * MEDIA/VIDEO: Any source file that can appear on the timeline:
+ *   - Recordings (the original screen capture)
+ *   - Imported videos (user selected from filesystem)
+ *   - Images (imported stock or custom)
+ *
+ * MEDIASSET: The reusable pool entry for any media/video. Stored in 
+ *   take.mediaAssets[] and referenced by id in clips on tracks.
+ *
+ * MULTITRACK PROJECT: A StudioTake with tracks defined. The source recording
+ *   (if any) is stored in mediaAssets. New media is imported INTO mediaAssets
+ *   and placed on tracks via clips, not in legacy fields.
+ *
+ * These tools edit multitrack projects: resolve → materialize (convert legacy
+ * recordings to tracks) → apply pure edit from lib/studio/editing → persist
+ * the result and notify the renderer.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 

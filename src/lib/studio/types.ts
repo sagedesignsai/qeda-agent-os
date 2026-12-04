@@ -604,9 +604,23 @@ export interface StudioTake {
   updatedAt: number;
 
   // ── Multi-track project fields ─────────────────────────────────────────────
-  // These fields enable the independent track model. New media, effect, and
-  // transition clips live in `tracks`; legacy take fields remain readable for
-  // existing recordings. A blank project has empty arrays and an empty path.
+  // FIX: Clear distinction between single-recording and multi-track project modes
+  // 
+  // LEGACY/SINGLE-RECORDING MODE (tracks === undefined):
+  //   - sourceType, sourceName, videoPath describe the CAPTURED RECORDING
+  //   - cuts, zooms, captions, effects are legacy single-track effects
+  //   - mediaAssets is IGNORED (single recording only, no imports)
+  //   - Used by existing screen recordings and simple edits
+  //
+  // MULTI-TRACK PROJECT MODE (tracks !== undefined):
+  //   - sourceType, sourceName, videoPath are IGNORED or describe primary source only
+  //   - mediaAssets holds the POOL of all source files (recordings, imports, images)
+  //   - Each track in tracks[] contains clips referencing mediaAssets by id
+  //   - New media, effects, and transitions live exclusively in tracks/clips
+  //   - Legacy fields (cuts, zooms, captions, effects) are IGNORED; use scenes instead
+  //
+  // NEVER mix: a multitrack project must NOT use legacy single-recording fields,
+  // and a recording must NOT define mediaAssets/tracks (even empty arrays).
 
   /** Media pool — all source recordings and imported assets for this project. */
   mediaAssets?: StudioMediaAsset[];
