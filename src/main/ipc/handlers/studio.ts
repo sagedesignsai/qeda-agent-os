@@ -71,6 +71,14 @@ import {
   type AppliedShowcasePreset,
 } from '../../../lib/studio/showcase-presets.js';
 import { materializeProjectTracks } from '../../../lib/studio/editing/index.js';
+import {
+  archiveImportedMedia,
+  prepareTakeRecordingFile,
+  type TakeRecordingTarget,
+} from '../../studio-project-media.js';
+import { scheduleLegacyStudioMediaMigration } from '../../studio-media-migration.js';
+import { deleteOrphanedStudioTakeFiles } from '../../studio-media-cleanup.js';
+import { archivePresetVideoPaths } from '../../studio-preset-media.js';
 
 // ── In-memory active recording telemetry ──────────────────────────────────────
 
@@ -89,6 +97,14 @@ const activeChunkStreams = new Map<
   { stream: WriteStream; filePath: string }
 >();
 
+/**
+ * Where each live capture stream is being written.
+ *
+ * Keyed by `takeId:stream` so repeated chunks append to one file and the
+ * screen/camera captures of the same take never share a path.
+ */
+const activeRecordingFiles = new Map<string, TakeRecordingTarget>();
+
 function getStudioDir(takeId?: string): string {
   const base = path.join(app.getPath('userData'), 'studio');
   return takeId ? path.join(base, takeId) : base;
@@ -99,6 +115,9 @@ export function registerStudioHandlers({
 }: {
   mainWindow: BrowserWindow;
 }): void {
+  // Copy legacy absolute media assets into project storage once per launch.
+  scheduleLegacyStudioMediaMigration();
+
   const broadcastChanged = () => {
     if (!mainWindow.isDestroyed()) {
       mainWindow.webContents.send('studio:changed');
@@ -364,6 +383,9 @@ export function registerStudioHandlers({
         } catch {
           // Best effort cleanup
         }
+        // Project-local files are removed only when no other take references
+        // them; shared media-pool files survive.
+        await deleteOrphanedStudioTakeFiles(take);
         broadcastChanged();
       }
       return ok;
@@ -471,32 +493,84 @@ export function registerStudioHandlers({
         mimeType?: string;
         durationMs?: number;
       },
-    ): Promise<{ ok: boolean; videoPath: string; durationMs: number }> => {
-      const takeDir = getStudioDir(takeId);
-      await fs.mkdir(takeDir, { recursive: true });
+    ): Promise<{
+      ok: boolean;
+      videoPath: string;
+      relativePath?: string;
+      projectId?: string;
+      durationMs: number;
+    }> => {
+      const key = `${takeId}:${stream}`;
+      let target = activeRecordingFiles.get(key);
+      if (!target) {
+        const take = getStudioTake(takeId);
+        target = await prepareTakeRecordingFile({
+          takeId,
+          projectId: take?.projectId ?? null,
+          stream,
+        });
+        activeRecordingFiles.set(key, target);
+      }
 
-      const videoPath = path.join(
-        takeDir,
-        stream === 'camera' ? 'camera.webm' : 'recording.webm',
-      );
       const buffer = Buffer.from(chunkBase64, 'base64');
-
-      if (isFirst) {
-        await fs.writeFile(videoPath, buffer);
+      let hasFile = false;
+      // A recorder can deliver only the final (empty) chunk for a very short
+      // capture; write in that case instead of appending to a missing file.
+      if (!isFirst) {
+        try {
+          await fs.access(target.absolutePath);
+          hasFile = true;
+        } catch {
+          hasFile = false;
+        }
+      }
+      if (isFirst || !hasFile) {
+        await fs.writeFile(target.absolutePath, buffer);
       } else {
-        await fs.appendFile(videoPath, buffer);
+        await fs.appendFile(target.absolutePath, buffer);
       }
 
       if (isLast && stream === 'screen') {
+        // The DB stores the project-relative path; readers resolve it back to
+        // an absolute path, so every consumer keeps working unchanged.
         saveStudioTake({
           id: takeId,
-          videoPath,
+          videoPath: target.storedPath,
           durationMs: durationMs || 5000,
         });
+        const take = getStudioTake(takeId);
+        if (take) {
+          const mediaAssets = take.mediaAssets ?? [];
+          if (!mediaAssets.some((asset) => asset.path === target.storedPath)) {
+            saveStudioTake({
+              id: takeId,
+              mediaAssets: [
+                ...mediaAssets,
+                {
+                  id: `asset-${takeId}`,
+                  name: take.sourceName || 'Recording',
+                  path: target.storedPath,
+                  projectId: target.projectId ?? undefined,
+                  kind: 'video',
+                  durationMs: durationMs ?? take.durationMs,
+                  addedAt: Date.now(),
+                },
+              ],
+            });
+          }
+        }
         broadcastChanged();
       }
 
-      return { ok: true, videoPath, durationMs: durationMs ?? 0 };
+      if (isLast) activeRecordingFiles.delete(key);
+
+      return {
+        ok: true,
+        videoPath: target.absolutePath,
+        relativePath: target.storedPath,
+        projectId: target.projectId ?? undefined,
+        durationMs: durationMs ?? 0,
+      };
     },
   );
 
@@ -903,17 +977,24 @@ export function registerStudioHandlers({
     'studio:import-media',
     async (
       _e,
-      req?: { types?: ('video' | 'audio' | 'image')[] },
+      req?: {
+        projectId?: string | null;
+        types?: ('video' | 'audio' | 'image')[];
+      },
     ): Promise<{
       canceled: boolean;
       files: Array<{
         name: string;
         path: string;
+        absolutePath: string;
         sizeBytes: number;
         type: 'video' | 'audio' | 'image';
+        projectId?: string;
+        webPath?: string;
       }>;
     }> => {
       const types = req?.types ?? ['video', 'audio', 'image'];
+      const projectId = req?.projectId ?? null;
       const extensions: string[] = [];
       if (types.includes('video')) extensions.push('mp4', 'webm', 'mov', 'mkv');
       if (types.includes('audio'))
@@ -945,17 +1026,40 @@ export function registerStudioHandlers({
             mediaType = 'image';
           }
 
+          // Imported files are copied into the project so transcoding and
+          // cleanup never touch the user's original.
+          const archived = await archiveImportedMedia({
+            projectId,
+            sourcePath: filePath,
+            kind: mediaType,
+          });
           return {
             name: path.basename(filePath),
-            path: filePath,
-            sizeBytes: stats.size,
+            path: archived.path,
+            absolutePath: archived.absolutePath,
+            sizeBytes: archived.sizeBytes || stats.size,
             type: mediaType,
+            projectId: archived.projectId,
+            webPath: archived.webPath,
           };
         }),
       );
 
       return { canceled: false, files };
     },
+  );
+
+  ipcMain.handle(
+    'studio:archive-media',
+    async (
+      _e,
+      req: {
+        projectId?: string | null;
+        sourcePath: string;
+        fileName?: string;
+        kind?: 'video' | 'audio' | 'image';
+      },
+    ) => archiveImportedMedia(req),
   );
 
   ipcMain.handle(
@@ -1010,7 +1114,13 @@ export function registerStudioHandlers({
 
         // Materialize project tracks if multi-track
         const materializedTake = materializeProjectTracks(take);
-        const result = applyShowcasePreset(materializedTake, input);
+        // Path-based preset videos are copied into project storage first, so
+        // presets do not reintroduce absolute external media paths.
+        const prepared = await archivePresetVideoPaths(materializedTake, input);
+        if (prepared.error) {
+          return { success: false, error: prepared.error };
+        }
+        const result = applyShowcasePreset(prepared.take, prepared.input);
 
         if (result.error) {
           return { success: false, error: result.error };

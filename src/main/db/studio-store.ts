@@ -14,6 +14,10 @@
  */
 
 import { getDb } from './client.js';
+import {
+  resolveShowcaseStoredPath,
+  toShowcaseStoredPath,
+} from '../studio-project-media.js';
 import type {
   StudioClip,
   StudioCut,
@@ -102,6 +106,52 @@ function parseJsonSafe<T>(json: string | null, fallback: T): T {
   }
 }
 
+/**
+ * DB readers resolve project-relative paths to absolute ones, and DB writers
+ * convert paths inside the project showcase back to relative.  Legacy absolute
+ * paths pass through both directions unchanged.
+ */
+function resolveStoredPath(
+  projectId: string | null | undefined,
+  value: string | null,
+): string | null {
+  return resolveShowcaseStoredPath(projectId, value) ?? value;
+}
+
+function storePath(
+  projectId: string | null | undefined,
+  value: string | null | undefined,
+): string | null {
+  return toShowcaseStoredPath(projectId, value) ?? value ?? null;
+}
+
+function resolveMediaAsset(
+  projectId: string | null | undefined,
+  asset: StudioMediaAsset,
+): StudioMediaAsset {
+  const owner = asset.projectId ?? projectId ?? undefined;
+  return {
+    ...asset,
+    projectId: owner,
+    path: resolveStoredPath(owner, asset.path) ?? asset.path,
+    webPath:
+      resolveStoredPath(owner, asset.webPath ?? null) ?? asset.webPath,
+  };
+}
+
+function storeMediaAsset(
+  projectId: string | null | undefined,
+  asset: StudioMediaAsset,
+): StudioMediaAsset {
+  const owner = asset.projectId ?? projectId ?? undefined;
+  return {
+    ...asset,
+    ...(owner ? { projectId: owner } : {}),
+    path: storePath(owner, asset.path) ?? asset.path,
+    webPath: storePath(owner, asset.webPath ?? null) ?? asset.webPath,
+  };
+}
+
 function rowToTake(row: StudioTakeRow): StudioTake {
   return {
     id: row.id,
@@ -112,9 +162,9 @@ function rowToTake(row: StudioTakeRow): StudioTake {
     sourceType: (row.source_type as 'screen' | 'window') || 'screen',
     sourceName: row.source_name,
     durationMs: row.duration_ms,
-    videoPath: row.video_path,
-    audioPath: row.audio_path,
-    mouseEventsPath: row.mouse_events_path,
+    videoPath: resolveStoredPath(row.project_id, row.video_path) ?? '',
+    audioPath: resolveStoredPath(row.project_id, row.audio_path),
+    mouseEventsPath: resolveStoredPath(row.project_id, row.mouse_events_path),
     cuts: parseJsonSafe<StudioCut[]>(row.cuts_json, []),
     zooms: parseJsonSafe<StudioZoom[]>(row.zooms_json, []),
     captions: parseJsonSafe<StudioCaption[]>(row.captions_json, []),
@@ -131,16 +181,16 @@ function rowToTake(row: StudioTakeRow): StudioTake {
     socialKit: parseJsonSafe<StudioSocialKit | null>(row.social_kit_json, null),
     probeJson: row.probe_json,
     probe: parseJsonSafe<StudioMediaProbe | null>(row.probe_json, null),
-    optimizedPath: row.optimized_path,
-    filmstripPath: row.filmstrip_path,
-    waveformPath: row.waveform_path,
+    optimizedPath: resolveStoredPath(row.project_id, row.optimized_path),
+    filmstripPath: resolveStoredPath(row.project_id, row.filmstrip_path),
+    waveformPath: resolveStoredPath(row.project_id, row.waveform_path),
     mediaReadyAt: row.media_ready_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     mediaAssets: parseJsonSafe<StudioMediaAsset[] | undefined>(
       row.media_assets_json,
       undefined,
-    ),
+    )?.map((asset) => resolveMediaAsset(row.project_id, asset)),
     tracks: parseJsonSafe<StudioTrack[] | undefined>(
       row.tracks_json,
       undefined,
@@ -171,6 +221,7 @@ export function listStudioTakes(
     : 0;
   const projection = `SELECT t.id, t.project_id, p.name AS project_name,
        t.title, t.description, t.source_type, t.source_name, t.duration_ms,
+       t.video_path,
        CASE WHEN json_valid(t.cuts_json) THEN json_array_length(t.cuts_json)
             ELSE 0 END AS cut_count,
        CASE WHEN json_valid(t.zooms_json) THEN json_array_length(t.zooms_json)
@@ -205,6 +256,7 @@ export function listStudioTakes(
     source_type: string;
     source_name: string | null;
     duration_ms: number;
+    video_path: string | null;
     cut_count: number;
     zoom_count: number;
     effect_count: number;
@@ -239,6 +291,8 @@ export function listStudioTakes(
     sourceType: (r.source_type as 'screen' | 'window') || 'screen',
     sourceName: r.source_name,
     durationMs: r.story_duration_ms ?? r.duration_ms,
+    videoPath:
+      resolveStoredPath(r.project_id, r.video_path) ?? undefined,
     cutCount: r.cut_count,
     zoomCount: r.zoom_count,
     effectCount: r.effect_count,
@@ -276,23 +330,25 @@ export function getStudioVideoPath(
 ): string | null {
   const row = getDb()
     .prepare(
-      'SELECT video_path, optimized_path, filmstrip_path FROM studio_takes WHERE id = ?',
+      `SELECT video_path, optimized_path, filmstrip_path, project_id
+         FROM studio_takes WHERE id = ?`,
     )
     .get(id) as
     | {
         video_path: string;
         optimized_path: string | null;
         filmstrip_path: string | null;
+        project_id: string | null;
       }
     | undefined;
   if (!row) return null;
   if (variant === 'optimized' && row.optimized_path) {
-    return row.optimized_path;
+    return resolveStoredPath(row.project_id, row.optimized_path);
   }
   if (variant === 'filmstrip' && row.filmstrip_path) {
-    return row.filmstrip_path;
+    return resolveStoredPath(row.project_id, row.filmstrip_path);
   }
-  return row.video_path || null;
+  return resolveStoredPath(row.project_id, row.video_path);
 }
 
 export function updateStudioTakeMediaPrep(
@@ -305,6 +361,10 @@ export function updateStudioTakeMediaPrep(
     mediaReadyAt?: number | null;
   },
 ): void {
+  const ownerRow = getDb()
+    .prepare('SELECT project_id FROM studio_takes WHERE id = ?')
+    .get(id) as { project_id: string | null } | undefined;
+  const projectId = ownerRow?.project_id ?? null;
   const sets: string[] = ['updated_at = unixepoch()'];
   const values: unknown[] = [];
   if (updates.probeJson !== undefined) {
@@ -313,15 +373,15 @@ export function updateStudioTakeMediaPrep(
   }
   if (updates.optimizedPath !== undefined) {
     sets.push('optimized_path = ?');
-    values.push(updates.optimizedPath);
+    values.push(storePath(projectId, updates.optimizedPath));
   }
   if (updates.filmstripPath !== undefined) {
     sets.push('filmstrip_path = ?');
-    values.push(updates.filmstripPath);
+    values.push(storePath(projectId, updates.filmstripPath));
   }
   if (updates.waveformPath !== undefined) {
     sets.push('waveform_path = ?');
-    values.push(updates.waveformPath);
+    values.push(storePath(projectId, updates.waveformPath));
   }
   if (updates.mediaReadyAt !== undefined) {
     sets.push('media_ready_at = ?');
@@ -361,14 +421,100 @@ export function getStudioOverlaySource(overlayId: string): string | null {
 export function getStudioMediaAssetPath(assetId: string): string | null {
   const row = getDb()
     .prepare(
-      `SELECT json_extract(asset.value, '$.path') AS path
+      `SELECT json_extract(asset.value, '$.path') AS path,
+              COALESCE(
+                json_extract(asset.value, '$.projectId'),
+                take.project_id
+              ) AS project_id
          FROM studio_takes AS take, json_each(take.media_assets_json) AS asset
         WHERE json_valid(take.media_assets_json) = 1
           AND json_extract(asset.value, '$.id') = ?
         LIMIT 1`,
     )
-    .get(assetId) as { path?: string } | undefined;
-  return typeof row?.path === 'string' ? row.path : null;
+    .get(assetId) as
+    | { path?: string; project_id?: string | null }
+    | undefined;
+  if (typeof row?.path !== 'string') return null;
+  return (
+    resolveShowcaseStoredPath(row.project_id ?? null, row.path) ?? row.path
+  );
+}
+
+/**
+ * Resolve a media-pool asset to both its source and web-safe derivative.
+ *
+ * The media protocol uses this to prefer a finished derivative while still
+ * serving the original during (or after a failed) transcode.
+ */
+export function getStudioMediaAssetSources(assetId: string): {
+  path: string;
+  webPath?: string;
+  projectId?: string | null;
+} | null {
+  const row = getDb()
+    .prepare(
+      `SELECT json_extract(asset.value, '$.path') AS path,
+              json_extract(asset.value, '$.webPath') AS web_path,
+              COALESCE(
+                json_extract(asset.value, '$.projectId'),
+                take.project_id
+              ) AS project_id
+         FROM studio_takes AS take, json_each(take.media_assets_json) AS asset
+        WHERE json_valid(take.media_assets_json) = 1
+          AND json_extract(asset.value, '$.id') = ?
+        LIMIT 1`,
+    )
+    .get(assetId) as
+    | { path?: string; web_path?: string | null; project_id?: string | null }
+    | undefined;
+  if (typeof row?.path !== 'string') return null;
+  return {
+    path: row.path,
+    webPath: row.web_path ?? undefined,
+    projectId: row.project_id ?? null,
+  };
+}
+
+/** Raw media-pool records, including assets stored with absolute paths. */
+export interface StudioMediaAssetTakeRecord {
+  takeId: string;
+  projectId: string | null;
+  assets: StudioMediaAsset[];
+}
+
+export function listStudioMediaAssetTakeRecords(): StudioMediaAssetTakeRecord[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT id, project_id, media_assets_json FROM studio_takes
+        WHERE json_valid(media_assets_json) = 1`,
+    )
+    .all() as Array<{
+    id: string;
+    project_id: string | null;
+    media_assets_json: string | null;
+  }>;
+
+  return rows.flatMap((row) => {
+    const assets = parseJsonSafe<StudioMediaAsset[]>(
+      row.media_assets_json,
+      [],
+    );
+    return assets.length > 0
+      ? [{ takeId: row.id, projectId: row.project_id, assets }]
+      : [];
+  });
+}
+
+/** Write a take's media pool without resolving paths through the read layer. */
+export function updateStudioTakeMediaAssets(
+  takeId: string,
+  assets: StudioMediaAsset[],
+): void {
+  getDb()
+    .prepare(
+      'UPDATE studio_takes SET media_assets_json = ?, updated_at = unixepoch() WHERE id = ?',
+    )
+    .run(JSON.stringify(assets), takeId);
 }
 
 export function saveStudioTake(take: {
@@ -400,8 +546,16 @@ export function saveStudioTake(take: {
   const now = Math.floor(Date.now() / 1000);
 
   const existingRow = db
-    .prepare('SELECT created_at, video_path FROM studio_takes WHERE id = ?')
-    .get(take.id) as { created_at: number; video_path: string } | undefined;
+    .prepare(
+      'SELECT created_at, video_path, project_id FROM studio_takes WHERE id = ?',
+    )
+    .get(take.id) as
+    | { created_at: number; video_path: string; project_id: string | null }
+    | undefined;
+
+  // A partial patch may not carry projectId, so the owner comes from the
+  // existing row. New takes take their owner from the request.
+  const projectOwner = take.projectId ?? existingRow?.project_id ?? null;
 
   if (existingRow) {
     const columns: Partial<Record<keyof typeof take, string>> = {
@@ -442,13 +596,22 @@ export function saveStudioTake(take: {
       'scenes',
       'sequence',
     ]);
+    const pathFields = new Set([
+      'videoPath',
+      'audioPath',
+      'mouseEventsPath',
+    ]);
     const updates = Object.entries(columns).filter(
       ([key]) =>
         Object.prototype.hasOwnProperty.call(take, key) &&
         take[key as keyof typeof take] !== undefined,
     );
+    const storedVideoPath =
+      take.videoPath !== undefined
+        ? storePath(projectOwner, take.videoPath)
+        : undefined;
     const videoPathChanged =
-      take.videoPath !== undefined && take.videoPath !== existingRow.video_path;
+      storedVideoPath !== undefined && storedVideoPath !== existingRow.video_path;
 
     if (updates.length > 0) {
       const setClauses = updates.map(([, column]) => `${column} = ?`);
@@ -463,6 +626,16 @@ export function saveStudioTake(take: {
       }
       const values = updates.map(([key]) => {
         const value = take[key as keyof typeof take];
+        if (pathFields.has(key)) {
+          return storePath(projectOwner, value as string | null);
+        }
+        if (key === 'mediaAssets') {
+          return JSON.stringify(
+            ((value as StudioMediaAsset[] | undefined) ?? []).map((asset) =>
+              storeMediaAsset(projectOwner, asset),
+            ),
+          );
+        }
         if (!jsonFields.has(key)) return value;
         return value == null && (key === 'socialKit' || key === 'videoCrop')
           ? null
@@ -482,9 +655,9 @@ export function saveStudioTake(take: {
     sourceType: take.sourceType || 'screen',
     sourceName: take.sourceName ?? null,
     durationMs: take.durationMs ?? 0,
-    videoPath: take.videoPath || '',
-    audioPath: take.audioPath ?? null,
-    mouseEventsPath: take.mouseEventsPath ?? null,
+    videoPath: storePath(take.projectId, take.videoPath) ?? '',
+    audioPath: storePath(take.projectId, take.audioPath),
+    mouseEventsPath: storePath(take.projectId, take.mouseEventsPath),
     cuts: take.cuts ?? [],
     zooms: take.zooms ?? [],
     captions: take.captions ?? [],
@@ -493,7 +666,9 @@ export function saveStudioTake(take: {
     videoCrop: take.videoCrop ?? null,
     styling: take.styling ?? DEFAULT_STUDIO_STYLING,
     socialKit: take.socialKit ?? null,
-    mediaAssets: take.mediaAssets ?? [],
+    mediaAssets: (take.mediaAssets ?? []).map((asset) =>
+      storeMediaAsset(take.projectId, asset),
+    ),
     tracks: take.tracks ?? [],
     scenes: take.scenes,
     activeSceneId: take.activeSceneId,

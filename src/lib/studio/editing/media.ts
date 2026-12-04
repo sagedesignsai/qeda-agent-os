@@ -20,9 +20,14 @@ import { addClip, type AddClipInput } from './clips';
 import { materializeProjectTracks } from './materialize';
 
 export interface CreateMediaAssetInput {
+  /** Project-relative when the asset is owned by a project, else absolute. */
   path: string;
   kind: StudioMediaAsset['kind'];
   name?: string;
+  /** Owning project for project-local storage. */
+  projectId?: string;
+  /** Project-relative web-safe derivative, when one is queued. */
+  webPath?: string;
   durationMs?: number;
   width?: number;
   height?: number;
@@ -40,6 +45,8 @@ export function createMediaAsset(
     id: `asset-${nanoid(8)}`,
     name,
     path: input.path,
+    projectId: input.projectId,
+    webPath: input.webPath,
     kind: input.kind,
     durationMs: Math.max(0, input.durationMs ?? 0),
     width: input.width,
@@ -60,7 +67,12 @@ export function createMediaAsset(
 }
 
 export interface ImportRecordingInput {
+  /** Project-relative when the caller copied the file into the project. */
   videoPath: string;
+  /** Owning project for project-local storage. */
+  projectId?: string;
+  /** Web-safe derivative queued by the caller. */
+  webPath?: string;
   title?: string;
   durationMs?: number;
   width?: number;
@@ -89,6 +101,8 @@ export function importRecording(
   const base = materializeProjectTracks(take);
   const asset = createMediaAsset({
     path: input.videoPath,
+    projectId: input.projectId,
+    webPath: input.webPath,
     kind: 'video',
     name: input.title,
     durationMs: input.durationMs ?? take.durationMs,

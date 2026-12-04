@@ -688,6 +688,8 @@ export interface ApplyShowcasePresetInput {
    * first source automatically.
    */
   videos?: ShowcasePresetRecordingInput[];
+  /** Deprecated alias for `videos`, kept for the agent tool's schema. */
+  recordings?: ShowcasePresetRecordingInput[];
 }
 
 export interface AppliedShowcasePreset {
@@ -730,7 +732,11 @@ export function applyShowcasePreset(
   const resolvedSlots = resolvePresetSlots(preset, input.slots);
   if (resolvedSlots.error) return { take, error: resolvedSlots.error };
 
-  const source = resolvePresetVideos(take, preset, input.videos);
+  const source = resolvePresetVideos(
+    take,
+    preset,
+    input.videos ?? input.recordings,
+  );
   if (source.error) return { take, error: source.error };
 
   const warnings = [...source.warnings];
@@ -802,7 +808,7 @@ export function applyShowcasePreset(
       }
 
       const placed = addClipFromAsset(next, {
-        assetId: recording.asset.id,
+        assetId: video.asset.id,
         trackId: videoTrackId,
         startMs: cursorMs,
         sourceInMs,

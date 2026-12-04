@@ -257,7 +257,7 @@ describe('applyShowcasePreset', () => {
     const missing = applyShowcasePreset(take, {
       presetId: 'product-demo-60',
     });
-    expect(missing.error).toMatch(/needs 3 recordings/);
+    expect(missing.error).toMatch(/needs 3 videos/);
     expect(JSON.stringify(missing.take)).toBe(before);
 
     const unknown = applyShowcasePreset(take, { presetId: 'nope' });

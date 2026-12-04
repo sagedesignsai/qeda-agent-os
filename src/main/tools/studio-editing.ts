@@ -63,6 +63,8 @@ import {
   applyShowcasePreset,
   listShowcasePresets as getShowcasePresets,
 } from '../../lib/studio/showcase-presets.js';
+import { archiveImportedMedia } from '../studio-project-media.js';
+import { archivePresetVideoPaths } from '../studio-preset-media.js';
 
 export interface StudioEditingToolContext {
   /** Resolve the take a call targets; null when there is no open/latest take. */
@@ -224,11 +226,16 @@ export function createStudioEditingTools(ctx: StudioEditingToolContext) {
       execute: async ({ presetId, slots, recordings, takeId }) => {
         const { take, error } = resolve(takeId);
         if (!take) return { success: false, error };
-        const result = applyShowcasePreset(materializeProjectTracks(take), {
+        const materialized = materializeProjectTracks(take);
+        const prepared = await archivePresetVideoPaths(materialized, {
           presetId,
           slots,
           recordings,
         });
+        if (prepared.error) {
+          return { success: false, error: prepared.error };
+        }
+        const result = applyShowcasePreset(prepared.take, prepared.input);
         if (result.error) return { success: false, error: result.error };
         const saved = commit(result.take);
         return {
@@ -850,7 +857,7 @@ export function createStudioEditingTools(ctx: StudioEditingToolContext) {
 
     importRecording: tool({
       description:
-        'Add a screen recording (or any video file) to the project media pool and return its assetId. Does not place it on the timeline — follow with addClipFromAsset so you control timing and reuse.',
+        'Copy a screen recording (or any video file) into the project media pool and return its assetId. The original file is left untouched. Does not place it on the timeline — follow with addClipFromAsset so you control timing and reuse.',
       inputSchema: z.object({
         videoPath: z.string().describe('Absolute path to the video file'),
         title: z.string().optional(),
@@ -871,8 +878,29 @@ export function createStudioEditingTools(ctx: StudioEditingToolContext) {
       }) => {
         const { take, error } = resolve(takeId);
         if (!take) return { success: false, error };
+        // Copy the source into the project so the media pool is portable and
+        // the original stays where the user put it.
+        let archived: Awaited<ReturnType<typeof archiveImportedMedia>>;
+        try {
+          archived = await archiveImportedMedia({
+            projectId: take.projectId,
+            sourcePath: videoPath,
+            fileName: title,
+            kind: 'video',
+          });
+        } catch (err) {
+          return {
+            success: false,
+            error:
+              err instanceof Error
+                ? `Could not copy the video into the project: ${err.message}`
+                : 'Could not copy the video into the project.',
+          };
+        }
         const result = importRecording(materializeProjectTracks(take), {
-          videoPath,
+          videoPath: archived.path,
+          projectId: archived.projectId,
+          webPath: archived.webPath,
           title,
           durationMs,
           width,

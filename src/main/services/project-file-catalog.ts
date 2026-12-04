@@ -46,6 +46,7 @@ import {
 import { listCodeProjects } from '../db/code-projects.js';
 import { getProject } from '../db/projects.js';
 import { getDb } from '../db/client.js';
+import { resolveShowcaseStoredPath } from '../studio-project-media.js';
 import {
   pickPrimarySource,
   type ProjectFileRoot,
@@ -144,6 +145,15 @@ export function resolveProjectFileRoots(
     label: 'Project assets',
     type: 'assets',
     path: assetsRoot,
+  });
+
+  // Studio keeps its own media beside the assets folder; exposing it here lets
+  // the project file browser preview/delete takes and imported media.
+  push({
+    key: 'showcase',
+    label: 'Studio takes',
+    type: 'assets',
+    path: path.join(path.dirname(assetsRoot), 'showcase'),
   });
 
   return roots;
@@ -483,9 +493,11 @@ async function collectDatabaseReferences(
         audio_path: string | null;
         filmstrip_path: string | null;
         overlays_json: string | null;
+        media_assets_json: string | null;
       }
     >(
-      `SELECT id, title, duration_ms, video_path, audio_path, filmstrip_path, overlays_json
+      `SELECT id, title, duration_ms, video_path, audio_path, filmstrip_path,
+              overlays_json, media_assets_json
          FROM studio_takes
         WHERE project_id = ?`,
     )
@@ -502,8 +514,49 @@ async function collectDatabaseReferences(
       filmstripUrl,
     };
 
-    await add(take.video_path, 'studio-take', baseMeta);
-    await add(take.audio_path, 'studio-take', { ...baseMeta, audio: true });
+    // Take paths are project-relative in new projects and absolute in legacy
+    // ones; the catalog always records an absolute path.
+    const resolvedVideoPath = resolveShowcaseStoredPath(
+      projectId,
+      take.video_path,
+    );
+    if (resolvedVideoPath) {
+      await add(resolvedVideoPath, 'studio-take', baseMeta);
+    }
+    const resolvedAudioPath = resolveShowcaseStoredPath(
+      projectId,
+      take.audio_path,
+    );
+    if (resolvedAudioPath) {
+      await add(resolvedAudioPath, 'studio-take', { ...baseMeta, audio: true });
+    }
+
+    if (take.media_assets_json) {
+      try {
+        const assets = JSON.parse(take.media_assets_json) as unknown;
+        if (Array.isArray(assets)) {
+          for (const asset of assets) {
+            if (!asset || typeof asset !== 'object') continue;
+            const record = asset as Record<string, unknown>;
+            if (typeof record.path !== 'string') continue;
+            const resolved = resolveShowcaseStoredPath(
+              typeof record.projectId === 'string'
+                ? record.projectId
+                : projectId,
+              record.path,
+            );
+            if (!resolved) continue;
+            await add(resolved, 'studio-take', {
+              ...baseMeta,
+              mediaAssetId:
+                typeof record.id === 'string' ? record.id : undefined,
+            });
+          }
+        }
+      } catch {
+        // A malformed media pool must not break the whole catalog.
+      }
+    }
 
     if (take.overlays_json) {
       try {
@@ -518,7 +571,16 @@ async function collectDatabaseReferences(
                 : typeof record.source === 'string'
                   ? record.source
                   : null;
-            await add(candidate, 'studio-take', { ...baseMeta, overlay: true });
+            const resolvedOverlay = resolveShowcaseStoredPath(
+              projectId,
+              candidate,
+            );
+            if (resolvedOverlay) {
+              await add(resolvedOverlay, 'studio-take', {
+                ...baseMeta,
+                overlay: true,
+              });
+            }
           }
         }
       } catch {

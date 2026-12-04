@@ -1271,7 +1271,7 @@ export default function Studio() {
             sizeBytes: number;
             type: 'video' | 'audio' | 'image';
           }>;
-        }>('studio:import-media', { types: ['video'] });
+        }>('studio:import-media', { ...(projectId ? { projectId } : {}), types: ['video'] });
 
         if (!result.canceled && result.files.length > 0) {
           const videoFile = result.files.find((f) => f.type === 'video') ?? result.files[0];
@@ -1618,6 +1618,7 @@ export default function Studio() {
           seconds={agentRecording ? agentRecordingSeconds : recordingSeconds}
           mode={agentRecording ? 'agent' : 'manual'}
           sourceName={agentRecording?.sourceName ?? activeTake?.sourceName ?? undefined}
+          projectName={activeTake?.projectName ?? activeTake?.title ?? undefined}
           cameraActive={!agentRecording && Boolean(liveCameraStream)}
           captureKind={agentRecording?.capture?.kind}
           highlightCount={agentRecording?.highlightCount}

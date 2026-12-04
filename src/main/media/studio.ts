@@ -12,10 +12,11 @@
 import { promises as fs } from 'node:fs';
 import { getStudioCompositionImagePath } from '../db/studio-compositions.js';
 import {
-  getStudioMediaAssetPath,
+  getStudioMediaAssetSources,
   getStudioOverlaySource,
   getStudioVideoPath,
 } from '../db/studio-store.js';
+import { resolveMediaAssetServingPath } from '../studio-project-media.js';
 import { serveFileRequest } from './http.js';
 
 type Variant = 'source' | 'optimized' | 'filmstrip';
@@ -77,7 +78,11 @@ export async function serveStudioCompositionAsset(
 export async function serveStudioMediaAsset(request: Request): Promise<Response> {
   const id = idFromUrl(request);
   if (!id) return new Response(null, { status: 404 });
-  const filePath = getStudioMediaAssetPath(id);
+  const asset = getStudioMediaAssetSources(id);
+  if (!asset) return new Response(null, { status: 404 });
+  // Prefer the finished web-safe derivative; the original keeps preview
+  // working while transcoding runs (or if it failed).
+  const filePath = await resolveMediaAssetServingPath(asset);
   if (!filePath) return new Response(null, { status: 404 });
   return serveFileRequest(request, filePath);
 }

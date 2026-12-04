@@ -14,6 +14,8 @@ interface StudioRecordingBarProps {
   mode?: 'manual' | 'agent';
   /** What the agent is recording, e.g. "Qeda Builder". */
   sourceName?: string;
+  /** Project that will own the capture's files. */
+  projectName?: string;
   cameraActive?: boolean;
   /** Whether the frame is the whole screen, a single window, or a region. */
   captureKind?: 'display' | 'window' | 'region';
@@ -37,6 +39,7 @@ export function StudioRecordingBar({
   seconds,
   mode = 'manual',
   sourceName,
+  projectName,
   cameraActive = false,
   captureKind = 'display',
   highlightCount,
@@ -87,6 +90,14 @@ export function StudioRecordingBar({
             {cameraActive && (
               <span className="flex items-center gap-1 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[10px] font-medium text-emerald-300">
                 <CameraIcon className="size-3" /> Camera
+              </span>
+            )}
+            {projectName && (
+              <span
+                className="max-w-[180px] truncate text-[10px] text-muted-foreground/70"
+                title={`Recording saves to ${projectName}`}
+              >
+                Saving to {projectName}
               </span>
             )}
           </>

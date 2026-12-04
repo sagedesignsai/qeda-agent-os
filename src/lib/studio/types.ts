@@ -283,13 +283,40 @@ export interface StudioMediaProbe {
  * that can be placed on the timeline as one or more clips.  Unlike `StudioTake`,
  * which is a single-recording record, the media pool holds *all* source files
  * for a multi-track project.
+ *
+ * WHAT "Recording", "Video", AND "Media" MEAN HERE
+ * ───────────────────────────────────────────────
+ *   - Recording: one screen/window capture.  It produces a single file in the
+ *     project's `showcase/recordings/` folder and also becomes a media asset.
+ *   - Video: any visual source — a recording, an imported file, an image.
+ *   - Media: the whole pool (`StudioTake.mediaAssets[]`) of videos available
+ *     to the project.  A clip is a placement of a media asset on a track.
+ *
+ * STORAGE AND PORTABILITY
+ * ────────────────────────
+ *   - When `projectId` is set, `path` and `webPath` are RELATIVE to
+ *     `userData/projects/<projectId>/showcase` (e.g. `media/intro.mp4`).  The
+ *     project folder is therefore self-contained and portable.
+ *   - Assets without `projectId` predate project-local storage (or point at an
+ *     external file) and keep an absolute path.  Readers must accept both.
+ *   - Imported files are copied, never moved: the user's original stays where
+ *     it was and the project owns its own copy that may be transcoded/cleaned.
+ *   - Recordings become assets automatically, owned by the project they were
+ *     captured in.
  */
 export interface StudioMediaAsset {
   id: string;
   /** Human-readable label shown in the media pool panel. */
   name: string;
-  /** Absolute path on disk. */
+  /**
+   * Location of the source file.
+   *
+   * Relative to the project's showcase folder when `projectId` is present;
+   * absolute for legacy/external assets.
+   */
   path: string;
+  /** Project that owns this source, when it uses project-local storage. */
+  projectId?: string;
   /** Asset kind determines how it can be placed on the timeline. */
   kind: 'video' | 'audio' | 'image';
   /** Duration in milliseconds (0 for images). */
@@ -299,6 +326,16 @@ export interface StudioMediaAsset {
   height?: number;
   /** Probed metadata (fps, rotation, etc.). */
   probe?: StudioMediaProbe | null;
+  /**
+   * Web-safe derivative (H.264/AAC MP4) under `showcase/transcoded/`.
+   *
+   * Relative when `projectId` is set, absolute otherwise.  Transcoding starts
+   * when the file is imported; until it finishes the protocol handler serves
+   * `path` instead, so preview never waits on ffmpeg.
+   */
+  webPath?: string;
+  /** When an absolute legacy asset was copied into project-local storage. */
+  migratedAt?: number;
   addedAt: number;
 }
 
@@ -573,6 +610,14 @@ export interface StudioTake {
   sourceType: 'screen' | 'window';
   sourceName: string | null;
   durationMs: number;
+  /**
+   * Primary recording file.
+   *
+   * Relative to the project's showcase folder when `projectId` is set (for
+   * example `recordings/recording-1699999999.webm`); absolute for legacy takes
+   * recorded before project-local storage.  DB readers resolve both forms to an
+   * absolute path.
+   */
   videoPath: string;
   audioPath: string | null;
   mouseEventsPath: string | null;
@@ -622,7 +667,13 @@ export interface StudioTake {
   // NEVER mix: a multitrack project must NOT use legacy single-recording fields,
   // and a recording must NOT define mediaAssets/tracks (even empty arrays).
 
-  /** Media pool — all source recordings and imported assets for this project. */
+  /**
+   * Media pool — all source recordings and imported assets for this project.
+   *
+   * Each asset owns its file under the project's `showcase/media/` or
+   * `showcase/recordings/` folder (`showcase/transcoded/` for derivatives),
+   * and a clip references it by id.
+   */
   mediaAssets?: StudioMediaAsset[];
   /** Named media and effect tracks holding the project's clips. */
   tracks?: StudioTrack[];

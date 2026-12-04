@@ -74,6 +74,10 @@ interface ImportedAsset {
   id: string;
   name: string;
   path: string;
+  /** Project that owns the copied file, when it uses project storage. */
+  projectId?: string;
+  /** Web-safe derivative queued by the main process. */
+  webPath?: string;
   type: 'video' | 'audio' | 'image';
   sizeBytes: number;
   durationMs: number;
@@ -98,44 +102,83 @@ export function StudioMediaTab({
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
   const [projectFilesOpen, setProjectFilesOpen] = useState(false);
 
-  const handleProjectFilesSelected = (files: ProjectFileSelection[]) => {
-    const newAssets = files.flatMap((file): ImportedAsset[] => {
-      if (
-        file.kind !== 'video' &&
-        file.kind !== 'audio' &&
-        file.kind !== 'image'
-      ) {
-        return [];
-      }
-
-      return [
-        {
-          id: crypto.randomUUID(),
-          name: file.name,
-          path: file.path,
-          type: file.kind,
-          sizeBytes: file.sizeBytes ?? 0,
-          durationMs: file.kind === 'image' ? 5000 : 15000,
-        },
-      ];
-    });
-
-    if (newAssets.length === 0) return;
-    setImportedAssets((prev) => [...newAssets, ...prev]);
-    toast.success(`Added ${newAssets.length} project media file(s)`);
+  /** Copy a selected/dropped/downloaded file into the project media folder. */
+  const archiveFile = async (file: {
+    name: string;
+    path: string;
+    kind: 'video' | 'audio' | 'image';
+    sizeBytes?: number | null;
+  }): Promise<ImportedAsset> => {
+    const archived = (await window.electron.ipc.invoke<{
+      path: string;
+      projectId?: string;
+      webPath?: string;
+      sizeBytes: number;
+    } | null>('studio:archive-media', {
+      projectId: projectId ?? null,
+      sourcePath: file.path,
+      fileName: file.name,
+      kind: file.kind,
+    })) ?? {
+      path: file.path,
+      sizeBytes: file.sizeBytes ?? 0,
+    };
+    return {
+      id: crypto.randomUUID(),
+      name: file.name,
+      path: archived.path,
+      projectId: archived.projectId,
+      webPath: archived.webPath,
+      type: file.kind,
+      sizeBytes: archived.sizeBytes || file.sizeBytes || 0,
+      durationMs: file.kind === 'image' ? 5000 : 15000,
+    };
   };
 
-  const handleAssetDownloaded = (res: DownloadResourceResult) => {
+  const handleProjectFilesSelected = async (files: ProjectFileSelection[]) => {
+    const importable = files.filter(
+      (file): file is ProjectFileSelection & {
+        kind: 'video' | 'audio' | 'image';
+      } =>
+        file.kind === 'video' ||
+        file.kind === 'audio' ||
+        file.kind === 'image',
+    );
+    if (importable.length === 0) return;
+
+    try {
+      const newAssets = await Promise.all(
+        importable.map((file) =>
+          archiveFile({
+            name: file.name,
+            path: file.path,
+            kind: file.kind,
+            sizeBytes: file.sizeBytes,
+          }),
+        ),
+      );
+      setImportedAssets((prev) => [...newAssets, ...prev]);
+      toast.success(`Added ${newAssets.length} project media file(s)`);
+    } catch (error) {
+      console.error('Failed to copy project media:', error);
+      toast.error('Failed to copy media into the project');
+    }
+  };
+
+  const handleAssetDownloaded = async (res: DownloadResourceResult) => {
     if (!res.filePath || !res.fileName) return;
-    const newAsset: ImportedAsset = {
-      id: crypto.randomUUID(),
-      name: res.fileName,
-      path: res.filePath,
-      type: 'image',
-      sizeBytes: res.sizeBytes ?? 0,
-      durationMs: 5000,
-    };
-    setImportedAssets((prev) => [newAsset, ...prev]);
+    try {
+      const newAsset = await archiveFile({
+        name: res.fileName,
+        path: res.filePath,
+        kind: 'image',
+        sizeBytes: res.sizeBytes,
+      });
+      setImportedAssets((prev) => [newAsset, ...prev]);
+    } catch (error) {
+      console.error('Failed to copy downloaded media:', error);
+      toast.error('Failed to copy downloaded media into the project');
+    }
   };
 
   const handleOpenNativePicker = async () => {
@@ -148,8 +191,11 @@ export function StudioMediaTab({
           path: string;
           sizeBytes: number;
           type: 'video' | 'audio' | 'image';
+          projectId?: string;
+          webPath?: string;
         }>;
       }>('studio:import-media', {
+        ...(projectId ? { projectId } : {}),
         types: ['video', 'audio', 'image'],
       });
 
@@ -158,6 +204,8 @@ export function StudioMediaTab({
           id: crypto.randomUUID(),
           name: f.name,
           path: f.path,
+          projectId: f.projectId,
+          webPath: f.webPath,
           type: f.type,
           sizeBytes: f.sizeBytes,
           durationMs: f.type === 'image' ? 5000 : 15000, // Default duration
@@ -173,31 +221,38 @@ export function StudioMediaTab({
     }
   };
 
-  const handleDropFiles = (e: React.DragEvent) => {
+  const handleDropFiles = async (e: React.DragEvent) => {
     e.preventDefault();
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const dropped = Array.from(e.dataTransfer.files);
-      const newAssets: ImportedAsset[] = dropped.map((f) => {
-        const ext = f.name.split('.').pop()?.toLowerCase() || '';
-        let type: 'video' | 'audio' | 'image' = 'video';
-        if (['mp3', 'wav', 'aac', 'ogg', 'm4a'].includes(ext)) {
-          type = 'audio';
-        } else if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) {
-          type = 'image';
-        }
+      try {
+        const newAssets = await Promise.all(
+          dropped.map((file) => {
+            const ext = file.name.split('.').pop()?.toLowerCase() || '';
+            let type: 'video' | 'audio' | 'image' = 'video';
+            if (['mp3', 'wav', 'aac', 'ogg', 'm4a'].includes(ext)) {
+              type = 'audio';
+            } else if (
+              ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)
+            ) {
+              type = 'image';
+            }
 
-        return {
-          id: Math.random().toString(36).slice(2, 9),
-          name: f.name,
-          path: (f as { path?: string }).path || f.name,
-          type,
-          sizeBytes: f.size,
-          durationMs: type === 'image' ? 5000 : 15000,
-        };
-      });
+            return archiveFile({
+              name: file.name,
+              path: (file as { path?: string }).path || file.name,
+              kind: type,
+              sizeBytes: file.size,
+            });
+          }),
+        );
 
-      setImportedAssets((prev) => [...newAssets, ...prev]);
-      toast.success(`Imported ${dropped.length} media asset(s)`);
+        setImportedAssets((prev) => [...newAssets, ...prev]);
+        toast.success(`Imported ${dropped.length} media asset(s)`);
+      } catch (error) {
+        console.error('Failed to import dropped media:', error);
+        toast.error('Failed to copy dropped media into the project');
+      }
     }
   };
 
@@ -243,7 +298,9 @@ export function StudioMediaTab({
               {isImporting ? 'Importing…' : 'Import Media'}
             </span>
             <span className="block truncate text-[9px] text-muted-foreground">
-              Drop files or click to browse
+              {projectId
+                ? 'Copies into this project'
+                : 'Drop files or click to browse'}
             </span>
           </div>
         </div>
@@ -316,6 +373,8 @@ export function StudioMediaTab({
                     id: asset.id,
                     name: asset.name,
                     path: asset.path,
+                    projectId: asset.projectId,
+                    webPath: asset.webPath,
                     kind: asset.type,
                     durationMs: asset.durationMs,
                     addedAt: Date.now(),
@@ -357,9 +416,12 @@ export function StudioMediaTab({
                     mediaAssetId: take.id,
                   },
                   mediaAsset: take.videoPath ? {
-                    id: take.id,
+                    // Match the asset the recording pipeline adds, so adding
+                    // the recording twice reuses one media-pool entry.
+                    id: `asset-${take.id}`,
                     name: take.title,
                     path: take.videoPath,
+                    projectId: take.projectId ?? undefined,
                     kind: 'video',
                     durationMs: take.durationMs,
                     addedAt: take.createdAt,

@@ -36,6 +36,7 @@ import { nanoid } from 'nanoid';
 import { resolveFfmpegPath, describeFfmpegFailure } from './studio-export.js';
 import { isComputerUseEnabled } from './computer-use.js';
 import { processStudioDraft } from './studio-draft.js';
+import { getRecordingsDir } from './studio-project-media.js';
 import {
   saveStudioTake,
   getStudioTake,
@@ -530,8 +531,13 @@ export interface StudioRecorderDeps {
   maxDurationMs?: number;
 }
 
-function takeDirectory(takeId: string): string {
-  return path.join(app.getPath('userData'), 'studio', takeId);
+function takeDirectory(takeId: string, projectId?: string | null): string {
+  // A project take records into the project's showcase folder so the capture
+  // belongs to the project being viewed. Unassigned takes keep the legacy
+  // global folder.
+  return projectId
+    ? getRecordingsDir(projectId)
+    : path.join(app.getPath('userData'), 'studio', takeId);
 }
 
 function broadcastStudioChanged(takeId?: string): void {
@@ -598,8 +604,13 @@ export async function startStudioRecording(
   const now = deps.now ?? Date.now;
   const takeId = nanoid();
   const sessionId = nanoid();
-  const dir = (deps.takeDir ?? takeDirectory)(takeId);
-  const videoPath = path.join(dir, 'recording.mp4');
+  const dir = (
+    deps.takeDir ?? ((id: string) => takeDirectory(id, input.projectId))
+  )(takeId);
+  const videoPath = path.join(
+    dir,
+    input.projectId ? `recording-${Date.now()}.mp4` : 'recording.mp4',
+  );
   await (
     deps.ensureDir ??
     ((target: string) => fs.mkdir(target, { recursive: true }))

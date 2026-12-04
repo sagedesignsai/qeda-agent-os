@@ -23,6 +23,8 @@ import {
   type ContentItemPayload,
 } from '../items/ContentCardItem';
 import type { ProjectFileSelection } from '@/main/ipc/channels';
+import type { StudioMediaAsset } from '@/lib/studio/types';
+import { studioMediaAssetUrl } from '@/lib/studio/media';
 import { toast } from 'sonner';
 
 const PROJECT_AUDIO_EXTENSIONS = [
@@ -185,22 +187,59 @@ export function StudioAudioTab({
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [projectFilesOpen, setProjectFilesOpen] = useState(false);
 
-  const handleProjectAudioSelected = (files: ProjectFileSelection[]) => {
-    const file = files[0];
-    if (!file || file.kind !== 'audio') return;
+  const addAudioFile = async (file: {
+    name: string;
+    path: string;
+  }): Promise<void> => {
+    // Copies the file into the project and references it by asset id, so the
+    // clip payload never needs an absolute filesystem path.
+    const archived = (await window.electron.ipc.invoke<{
+      path: string;
+      absolutePath: string;
+      projectId?: string;
+      webPath?: string;
+    } | null>('studio:archive-media', {
+      projectId: projectId ?? null,
+      sourcePath: file.path,
+      fileName: file.name,
+      kind: 'audio',
+    })) ?? { path: file.path, absolutePath: file.path };
+
+    const mediaAsset: StudioMediaAsset = {
+      id: crypto.randomUUID(),
+      name: file.name,
+      path: archived.path,
+      projectId: archived.projectId,
+      webPath: archived.webPath,
+      kind: 'audio',
+      durationMs: 10000,
+      addedAt: Date.now(),
+    };
 
     onAddClip({
       trackType: 'audio',
       name: file.name,
       durationMs: 10000,
       color: '#0f766e',
+      mediaAsset,
       payload: {
-        filePath: file.path,
-        mediaUrl: file.path,
+        mediaAssetId: mediaAsset.id,
+        mediaUrl: studioMediaAssetUrl(mediaAsset.id),
         volume: 1.0,
       },
     });
     toast.success(`Added ${file.name} to Audio track`);
+  };
+
+  const handleProjectAudioSelected = async (files: ProjectFileSelection[]) => {
+    const file = files[0];
+    if (!file || file.kind !== 'audio') return;
+    try {
+      await addAudioFile({ name: file.name, path: file.path });
+    } catch (error) {
+      console.error('Failed to copy audio into the project:', error);
+      toast.error('Failed to copy audio into the project');
+    }
   };
 
   const handlePreview = (sfx: SfxPreset) => {
@@ -218,23 +257,38 @@ export function StudioAudioTab({
         files: Array<{
           name: string;
           path: string;
+          absolutePath: string;
           sizeBytes: number;
           type: string;
+          projectId?: string;
+          webPath?: string;
         }>;
       }>('studio:import-media', {
+        ...(projectId ? { projectId } : {}),
         types: ['audio'],
       });
 
       if (!res.canceled && res.files.length > 0) {
         const file = res.files[0];
+        const mediaAsset: StudioMediaAsset = {
+          id: crypto.randomUUID(),
+          name: file.name,
+          path: file.path,
+          projectId: file.projectId,
+          webPath: file.webPath,
+          kind: 'audio',
+          durationMs: 10000,
+          addedAt: Date.now(),
+        };
         onAddClip({
           trackType: 'audio',
           name: file.name,
           durationMs: 10000,
           color: '#0f766e',
+          mediaAsset,
           payload: {
-            filePath: file.path,
-            mediaUrl: file.path,
+            mediaAssetId: mediaAsset.id,
+            mediaUrl: studioMediaAssetUrl(mediaAsset.id),
             volume: 1.0,
           },
         });

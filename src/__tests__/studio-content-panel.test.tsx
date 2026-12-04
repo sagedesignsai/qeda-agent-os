@@ -11,7 +11,7 @@
  */
 
 import '@testing-library/jest-dom';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { SidebarProvider } from '../components/ui/sidebar';
 import { TooltipProvider } from '../components/ui/tooltip';
 import { StudioContentPanel } from '../components/studio/content/StudioContentPanel';
@@ -336,10 +336,17 @@ describe('Studio Content Panel & Blank Project Flow', () => {
     fireEvent.click(await screen.findByRole('button', { name: /brand\.png/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Add media' }));
 
-    const addToTimeline = (await screen.findAllByRole('button', {
-      name: /Add to timeline at playhead/i,
-    }))[0];
-    fireEvent.click(addToTimeline);
+    // The recordings section is populated too, so target the card the test
+    // selected instead of whichever add button happens to be first.
+    const brandCard = (await screen.findByText('brand.png')).closest(
+      'div[draggable]',
+    );
+    expect(brandCard).not.toBeNull();
+    fireEvent.click(
+      within(brandCard as HTMLElement).getByRole('button', {
+        name: /Add to timeline at playhead/i,
+      }),
+    );
 
     // Images are now placed on the video track with mediaAssetId payload
     expect(onAddClip).toHaveBeenCalledWith(

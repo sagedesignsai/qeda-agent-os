@@ -2034,7 +2034,31 @@ export interface IpcChannels {
       mimeType?: string;
       durationMs?: number;
     };
-    res: { ok: boolean; videoPath: string; durationMs: number };
+    res: {
+      ok: boolean;
+      videoPath: string;
+      /** Project-relative destination, or absolute for legacy takes. */
+      relativePath?: string;
+      projectId?: string;
+      durationMs: number;
+    };
+  };
+  /** Add a showcase project (or an external asset) to the project media pool. */
+  'studio:archive-media': {
+    req: {
+      projectId?: string | null;
+      sourcePath: string;
+      fileName?: string;
+      kind?: 'video' | 'audio' | 'image';
+    };
+    res: {
+      path: string;
+      absolutePath: string;
+      projectId?: string;
+      webPath?: string;
+      copied: boolean;
+      sizeBytes: number;
+    };
   };
   /** Retrieve mouse telemetry events for a take. */
   'studio:get-mouse-events': {
@@ -2133,16 +2157,25 @@ export interface IpcChannels {
     req: { projectId?: string | null; title?: string } | void;
     res: StudioTake;
   };
-  /** Open native OS file picker to import video/audio/image assets. */
+  /** Open native OS file picker and copy the selection into the project. */
   'studio:import-media': {
-    req?: { types?: ('video' | 'audio' | 'image')[] };
+    req?: {
+      projectId?: string | null;
+      types?: ('video' | 'audio' | 'image')[];
+    };
     res: {
       canceled: boolean;
       files: Array<{
         name: string;
+        /** Project-relative when the project owns the copy, else absolute. */
         path: string;
+        /** Absolute location, for callers that still need a file path. */
+        absolutePath: string;
         sizeBytes: number;
         type: 'video' | 'audio' | 'image';
+        projectId?: string;
+        /** Web-safe derivative queued by the main process. */
+        webPath?: string;
       }>;
     };
   };

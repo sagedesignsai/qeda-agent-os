@@ -842,11 +842,16 @@ export function useStudio(
         durationMs,
       });
       let cameraPath: string | null = null;
+      // The stored path is project-relative; probing needs the absolute one.
+      let cameraStoredPath: string | null = null;
+      let cameraProjectId: string | undefined;
       let cameraDurationMs: number = durationMs;
       if (cameraRecorder) {
         const cameraResult = await window.electron.ipc.invoke<{
           ok: boolean;
           videoPath: string;
+          relativePath?: string;
+          projectId?: string;
           durationMs: number;
         }>('studio:save-recording-chunk', {
           takeId,
@@ -856,6 +861,8 @@ export function useStudio(
           durationMs,
         });
         cameraPath = cameraResult.videoPath;
+        cameraStoredPath = cameraResult.relativePath ?? cameraResult.videoPath;
+        cameraProjectId = cameraResult.projectId;
         
         // FIX: Probe the camera file to get actual duration instead of using screen duration
         // The encoded camera may have a different duration due to encoding delays
@@ -908,7 +915,8 @@ export function useStudio(
       const cameraAsset: StudioMediaAsset | null = cameraPath && cameraAssetId ? {
         id: cameraAssetId,
         name: 'Camera recording',
-        path: cameraPath,
+        path: cameraStoredPath ?? cameraPath,
+        projectId: cameraProjectId ?? projectId ?? undefined,
         kind: 'video',
         // FIX: Duration is now probed from actual encoded camera file
         durationMs: cameraDurationMs,

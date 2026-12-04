@@ -15,6 +15,7 @@
 
 import { nanoid } from 'nanoid';
 import { getDb } from './client.js';
+import { rehomeStudioTakesForProjectDisposal } from '../studio-media-rehome.js';
 import { INBOX_PROJECT_ID } from './schema.js';
 import { dayKey, startOfDay } from './focus-sessions.js';
 import { forgetPages } from './knowledge-index.js';
@@ -769,6 +770,34 @@ export function deleteProjectWithOptions(
   if (id === INBOX_PROJECT_ID) return false;
 
   const db = getDb();
+
+  // Studio media lives in per-project folders, so changing `project_id` alone
+  // would leave relative paths pointing into the deleted project. Move files
+  // and rewrite paths before the project row disappears. Default matches the
+  // other user-authored work: re-home to the Inbox.
+  const studioDisposal = opts.studioTakes ?? 'inbox';
+  if (studioDisposal === 'delete') {
+    rehomeStudioTakesForProjectDisposal({
+      fromProjectId: id,
+      deleteFiles: true,
+    });
+  } else if (studioDisposal === 'detach') {
+    rehomeStudioTakesForProjectDisposal({
+      fromProjectId: id,
+      toProjectId: null,
+    });
+  } else if (studioDisposal === 'inbox') {
+    rehomeStudioTakesForProjectDisposal({
+      fromProjectId: id,
+      toProjectId: INBOX_PROJECT_ID,
+    });
+  } else {
+    rehomeStudioTakesForProjectDisposal({
+      fromProjectId: id,
+      toProjectId: studioDisposal.migrate,
+    });
+  }
+
   const tx = db.transaction(() => {
     // User-authored work — defaults to Inbox.
     if (opts.tasks) applyDisposal(db, 'tasks', id, opts.tasks);
@@ -784,12 +813,8 @@ export function deleteProjectWithOptions(
         `UPDATE documents SET project_id = ? WHERE project_id = ?`,
       ).run(INBOX_PROJECT_ID, id);
 
-    if (opts.studioTakes)
-      applyDisposal(db, 'studio_takes', id, opts.studioTakes);
-    else
-      db.prepare(
-        `UPDATE studio_takes SET project_id = ? WHERE project_id = ?`,
-      ).run(INBOX_PROJECT_ID, id);
+    // Studio takes were already re-homed (or deleted) above, including their
+    // project-local files and stored paths.
 
     // Ephemeral associations — defaults to detach.
     if (opts.terminalSessions)
