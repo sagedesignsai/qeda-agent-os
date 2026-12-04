@@ -37,7 +37,7 @@ import type { AddClipHandler } from './items/ContentCardItem';
 import type { PrimitiveSelectionContext } from '@/lib/studio/primitives/registry';
 import { usePrimitiveRegistry } from '@/hooks/use-primitive-registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
-import type { StudioTake } from '@/lib/studio/types';
+import type { StudioMediaAsset, StudioTake } from '@/lib/studio/types';
 import type { RecordingSuggestion } from '@/lib/studio/primitives/suggest';
 
 export type ContentTab =
@@ -60,6 +60,7 @@ interface StudioContentPanelProps {
   onActiveTabChange?: (tab: ContentTab) => void;
   primitiveContext?: PrimitiveSelectionContext;
   activeTake?: StudioTake | null;
+  onImportMediaAssets?: (assets: StudioMediaAsset[]) => Promise<void>;
   onApplyRecordingSuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>;
   onAutoComposeTake?: (intent?: string) => Promise<{
     count: number;
@@ -78,6 +79,7 @@ export function StudioContentPanel({
   onActiveTabChange,
   primitiveContext,
   activeTake,
+  onImportMediaAssets,
   onApplyRecordingSuggestion,
   onAutoComposeTake,
 }: StudioContentPanelProps) {
@@ -263,7 +265,9 @@ export function StudioContentPanel({
         {activeTab === 'media' && (
           <StudioMediaTab
             takes={takes}
+            mediaAssets={activeTake?.mediaAssets}
             onAddClip={onAddClip}
+            onImportMediaAssets={onImportMediaAssets}
             onNewRecording={onNewRecording}
             projectId={projectId}
           />

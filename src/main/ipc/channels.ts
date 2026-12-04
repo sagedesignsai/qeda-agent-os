@@ -2336,6 +2336,11 @@ export interface IpcChannels {
       sizeBytes: number;
     };
   };
+  /** Copy a generated TTS asset into a Showcase project's media pool. */
+  'studio:import-tts-asset': {
+    req: { assetId: string; projectId?: string | null };
+    res: StudioMediaAsset;
+  };
   /** Retrieve mouse telemetry events for a take. */
   'studio:get-mouse-events': {
     req: { takeId: string };

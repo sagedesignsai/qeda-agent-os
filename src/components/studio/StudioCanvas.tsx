@@ -294,6 +294,7 @@ export function StudioCanvas({
     durationMs: editorDurationMs,
     isMultiTrack,
     playbackRate,
+    currentTimeMs,
   } = useTimelineState();
   const playbackDurationMs = isMultiTrack ? editorDurationMs : durationMs;
   const isMultiTrackRef = useRef(isMultiTrack);
@@ -1532,11 +1533,24 @@ export function StudioCanvas({
           ? 'aspect-[4/3] max-h-[580px]'
           : 'aspect-video max-h-[580px]';
 
-  const hasVideoTrackClips = tracks?.some(
-    (track) => track.type === 'video' && track.clips.length > 0,
+  const hasVisualTimelineContent = tracks?.some(
+    (track) =>
+      track.visible &&
+      (track.type === 'video' ||
+        track.type === 'overlays' ||
+        track.type === 'captions' ||
+        track.type === 'effects') &&
+      track.clips.some(
+        (clip) =>
+          currentTimeMs >= clip.startMs &&
+          currentTimeMs < clip.startMs + clip.durationMs,
+      ),
   ) ?? false;
   const showBlankPlaceholder =
-    !videoUrl && !liveVideoStream && !hasVideoTrackClips && renderOverlays.length === 0;
+    !videoUrl &&
+    !liveVideoStream &&
+    !hasVisualTimelineContent &&
+    renderOverlays.length === 0;
 
   return (
     <div

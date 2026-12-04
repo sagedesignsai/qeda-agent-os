@@ -110,6 +110,7 @@ import { inferTimelineItemType } from '@/lib/studio/timeline/item-type';
 import { StudioCompositionCreateDialog } from '@/components/studio/StudioCompositionCreateDialog';
 import { ShowcaseProjectDialog, type ShowcaseProjectSourceType } from '@/components/studio/ShowcaseProjectDialog';
 import type { ContentItemPayload } from '@/components/studio/content/items/ContentCardItem';
+import type { StudioMediaAsset } from '@/lib/studio/types';
 import {
   compositionDurationMs,
   extractClipsFromTracks,
@@ -2112,6 +2113,14 @@ export default function Studio() {
                   <StudioContentPanel
                     takes={takes}
                     onAddClip={handleInsertClip}
+                    onImportMediaAssets={async (assets: StudioMediaAsset[]) => {
+                      const currentAssets = activeTake?.mediaAssets ?? [];
+                      const existingIds = new Set(currentAssets.map((asset) => asset.id));
+                      await updateMediaAssets([
+                        ...currentAssets,
+                        ...assets.filter((asset) => !existingIds.has(asset.id)),
+                      ]);
+                    }}
                     onNewRecording={handleOpenNewProjectDialog}
                     projectId={projectId}
                     isCollapsed={contentPanelCollapsed}
@@ -2402,7 +2411,29 @@ export default function Studio() {
         open={voiceoverDialogOpen}
         onOpenChange={setVoiceoverDialogOpen}
         selectedTrackId={selectedClipData?.track.id}
-        projectId={projectId || undefined}
+        projectId={activeTake?.projectId ?? projectId ?? undefined}
+        mediaAssets={activeTake?.mediaAssets}
+        onInsertToTimeline={async (ttsAsset, mediaAsset) => {
+          const fallbackDuration = Math.round(
+            (ttsAsset.text.trim().split(/\s+/).filter(Boolean).length / 2.5) * 1000,
+          );
+          return handleInsertClip(
+            {
+              trackType: 'audio',
+              itemType: 'audio',
+              name: ttsAsset.label || 'Voiceover',
+              durationMs: ttsAsset.durationMs ?? fallbackDuration,
+              color: '#0f766e',
+              mediaAsset,
+              payload: {
+                mediaAssetId: mediaAsset.id,
+                mediaUrl: studioMediaAssetUrl(mediaAsset.id),
+                volume: 1,
+              },
+            },
+            timelineStore.getState().currentTimeMs,
+          );
+        }}
       />
 
       {activeAddon?.scope === 'clip' &&
