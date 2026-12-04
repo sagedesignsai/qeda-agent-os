@@ -1,17 +1,23 @@
 /**
  * components/studio/inspector/sections/PrimitiveInspectorSection.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * Generic variable inspector for native `itemType: 'primitive'` clips.
+ * Generic variable inspector for native and code `itemType: 'primitive'` clips.
  *
- * Reads `manifest.variables[]` from the primitive registry and writes changes
- * straight to `clip.payload.primitive.vars` via `onUpdateClip`, triggering the
- * timeline store's undo/redo snapshot and live display-list re-render.
+ * Variable changes go through `buildPrimitiveVarsUpdate`, the same builder the
+ * agent tools use, so validation and the stored payload stay identical across
+ * both paths. When the pinned version is unavailable, the section explains why
+ * and disables editing instead of writing against a different manifest.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import { useState } from 'react';
 import { RotateCcwIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { TimelineClip } from '@/lib/studio-types';
+import {
+  buildPrimitiveVarsUpdate,
+  describePinnedPrimitiveProblem,
+} from '@/lib/studio/editing/primitives';
 import { resolvePrimitiveVars } from '@/lib/studio/primitives/manifest';
 import { getPrimitiveRegistry } from '@/lib/studio/primitives/registry';
 import {
@@ -33,56 +39,51 @@ export function PrimitiveInspectorSection({
   open,
   onOpenChange,
 }: PrimitiveInspectorSectionProps) {
+  const [varsError, setVarsError] = useState<{
+    clipId: string;
+    message: string;
+  } | null>(null);
+
   const primitive = clip.payload?.primitive;
   if (!primitive) return null;
 
   const registry = getPrimitiveRegistry();
-  const manifest =
-    registry.get(primitive.primitiveId, primitive.primitiveVersion) ??
-    registry.get(primitive.primitiveId);
+  const resolution = registry.resolvePinned(
+    primitive.primitiveId,
+    primitive.primitiveVersion,
+  );
 
-  if (!manifest) {
+  if (resolution.status !== 'exact') {
     return (
       <StudioPanelSection
         title="Primitive"
         open={open}
         onOpenChange={onOpenChange}
       >
-        <p className="text-[11px] text-muted-foreground">
-          Unknown primitive{' '}
-          <span className="font-mono text-foreground">
-            {primitive.primitiveId}@{primitive.primitiveVersion}
-          </span>
-          .
+        <p
+          role="alert"
+          className="rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] leading-snug text-amber-200"
+        >
+          {describePinnedPrimitiveProblem(primitive, resolution)}
         </p>
       </StudioPanelSection>
     );
   }
 
-  const resolved = resolvePrimitiveVars(manifest, primitive.vars);
-  const currentVars = resolved.vars;
+  const manifest = resolution.manifest;
+  const currentVars = resolvePrimitiveVars(manifest, primitive.vars).vars;
 
-  const applyVars = (nextRaw: Record<string, unknown>, changedKey?: string) => {
-    const nextResolved = resolvePrimitiveVars(manifest, nextRaw);
-    if (nextResolved.invalid.length > 0) return;
-
-    const durationPatch =
-      changedKey === 'durationMs' &&
-      typeof nextResolved.vars.durationMs === 'number' &&
-      nextResolved.vars.durationMs >= 100
-        ? { durationMs: Math.round(nextResolved.vars.durationMs) }
-        : {};
-
-    onUpdateClip(clip.id, {
-      ...durationPatch,
-      payload: {
-        primitive: {
-          ...primitive,
-          vars: nextResolved.vars,
-        },
-      },
-    });
+  const applyChanges = (changes: Record<string, unknown>) => {
+    const update = buildPrimitiveVarsUpdate(clip.payload, changes, registry);
+    if (!update.ok) {
+      setVarsError({ clipId: clip.id, message: update.error });
+      return;
+    }
+    setVarsError(null);
+    onUpdateClip(clip.id, update.patch);
   };
+
+  const visibleError = varsError?.clipId === clip.id ? varsError.message : null;
 
   return (
     <StudioPanelSection
@@ -105,7 +106,7 @@ export function PrimitiveInspectorSection({
           size="sm"
           className="h-6 shrink-0 gap-1 px-1.5 text-[10px]"
           title="Reset variables to defaults"
-          onClick={() => applyVars(defaultPrimitiveVars(manifest))}
+          onClick={() => applyChanges(defaultPrimitiveVars(manifest))}
         >
           <RotateCcwIcon className="size-3" />
           Reset
@@ -115,10 +116,14 @@ export function PrimitiveInspectorSection({
       <PrimitiveVariableGroups
         manifest={manifest}
         values={currentVars}
-        onChange={(id, value) =>
-          applyVars({ ...currentVars, [id]: value }, id)
-        }
+        onChange={(id, value) => applyChanges({ [id]: value })}
       />
+
+      {visibleError && (
+        <p role="alert" className="text-[10px] text-destructive">
+          {visibleError}
+        </p>
+      )}
 
       <p className="rounded bg-muted/20 px-2 py-1 text-[10px] leading-snug text-muted-foreground">
         {manifest.useWhen}

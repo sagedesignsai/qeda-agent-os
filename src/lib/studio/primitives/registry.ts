@@ -6,9 +6,12 @@
  *
  * Sources, in precedence order when two sources ship the same version:
  *   project-local → installed pack → builtin.
- * Version resolution always prefers the highest semver, then the source order
- * above, so a project can pin an older primitive without a pack upgrade
- * silently replacing it.
+ * Without a version, lookups return the highest semver, with source precedence
+ * breaking ties.
+ *
+ * A placed primitive pins its own version in `payload.primitive.primitiveVersion`.
+ * Use `resolvePinned` for that pin: it reports whether the pinned version is
+ * installed, or whether only a different version remains.
  *
  * The registry is pure data + pure lookups; it never touches the filesystem.
  * Pack installation (phase 6) feeds it validated packs.
@@ -69,6 +72,22 @@ export interface PrimitiveRegistrySources {
   project?: PrimitiveManifest[];
 }
 
+/**
+ * Outcome of resolving a placed clip's pinned primitive.
+ *   exact    — the pinned version is installed.
+ *   fallback — the pin is gone but another version is installed; render with it,
+ *              but do not persist edits against it.
+ *   missing  — no version of this primitive is installed.
+ */
+export type PrimitiveResolution =
+  | { status: 'exact'; manifest: PrimitiveManifest }
+  | {
+      status: 'fallback';
+      manifest: PrimitiveManifest;
+      requestedVersion: string;
+    }
+  | { status: 'missing'; requestedVersion: string };
+
 function normalize(text: string): string {
   return text
     .toLowerCase()
@@ -82,6 +101,19 @@ function entryFor(
   source: PrimitiveSource,
 ): PrimitiveRegistryEntry {
   return { manifest, packId, source };
+}
+
+/** Orders entries by version, then by source precedence. Greater wins. */
+function compareEntries(
+  a: PrimitiveRegistryEntry,
+  b: PrimitiveRegistryEntry,
+): number {
+  const byVersion = comparePrimitiveVersions(
+    a.manifest.version,
+    b.manifest.version,
+  );
+  if (byVersion !== 0) return byVersion;
+  return SOURCE_RANK[a.source] - SOURCE_RANK[b.source];
 }
 
 export class PrimitiveRegistry {
@@ -126,39 +158,32 @@ export class PrimitiveRegistry {
    * with source precedence breaking ties.
    */
   get(id: string, version?: string): PrimitiveManifest | undefined {
-    const candidates = this.entries.filter(
-      (entry) =>
-        entry.manifest.id === id &&
-        (!version || entry.manifest.version === version),
-    );
-    if (candidates.length === 0) return undefined;
-    candidates.sort((a, b) => {
-      const byVersion = comparePrimitiveVersions(
-        a.manifest.version,
-        b.manifest.version,
-      );
-      if (byVersion !== 0) return byVersion;
-      return SOURCE_RANK[a.source] - SOURCE_RANK[b.source];
-    });
-    return candidates[candidates.length - 1].manifest;
+    return this.getEntry(id, version)?.manifest;
   }
 
   getEntry(id: string, version?: string): PrimitiveRegistryEntry | undefined {
-    const candidates = this.entries.filter(
-      (entry) =>
-        entry.manifest.id === id &&
-        (!version || entry.manifest.version === version),
-    );
-    if (candidates.length === 0) return undefined;
-    candidates.sort((a, b) => {
-      const byVersion = comparePrimitiveVersions(
-        a.manifest.version,
-        b.manifest.version,
-      );
-      if (byVersion !== 0) return byVersion;
-      return SOURCE_RANK[a.source] - SOURCE_RANK[b.source];
-    });
-    return candidates[candidates.length - 1];
+    let best: PrimitiveRegistryEntry | undefined;
+    for (const entry of this.entries) {
+      if (entry.manifest.id !== id) continue;
+      if (version && entry.manifest.version !== version) continue;
+      if (!best || compareEntries(entry, best) >= 0) best = entry;
+    }
+    return best;
+  }
+
+  /** Resolve the version a placed clip pinned, degrading to the newest installed one when needed. */
+  resolvePinned(id: string, version: string): PrimitiveResolution {
+    const exact = this.get(id, version);
+    if (exact) return { status: 'exact', manifest: exact };
+    const newest = this.get(id);
+    if (newest) {
+      return {
+        status: 'fallback',
+        manifest: newest,
+        requestedVersion: version,
+      };
+    }
+    return { status: 'missing', requestedVersion: version };
   }
 
   has(id: string, version?: string): boolean {
@@ -176,19 +201,7 @@ export class PrimitiveRegistry {
     for (const entry of this.entries) {
       if (!matchesFilter(entry, filter)) continue;
       const current = byId.get(entry.manifest.id);
-      if (!current) {
-        byId.set(entry.manifest.id, entry);
-        continue;
-      }
-      const byVersion = comparePrimitiveVersions(
-        entry.manifest.version,
-        current.manifest.version,
-      );
-      if (
-        byVersion > 0 ||
-        (byVersion === 0 &&
-          SOURCE_RANK[entry.source] > SOURCE_RANK[current.source])
-      ) {
+      if (!current || compareEntries(entry, current) > 0) {
         byId.set(entry.manifest.id, entry);
       }
     }
