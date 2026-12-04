@@ -92,6 +92,7 @@ export const studioToolPolicies: ToolPolicyMap = {
   setPrimitiveVars: t('write-local'),
   applyPrimitiveSuggestion: t('write-local'),
   autoComposeTake: t('write-local'),
+  addProceduralScore: t('write-local'),
 
   // ── Capability discovery ───────────────────────────────────────────────────
   getStudioCapability: t('read'),
