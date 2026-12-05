@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { PaletteIcon } from 'lucide-react';
+import { PaletteIcon, XIcon } from 'lucide-react';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -98,29 +99,48 @@ export function StudioCanvasBackgroundAddonDialog({
     });
   };
 
-  const canApply =
-    mode === 'generative' || classicBackground.trim().length > 0;
+  const canApply = mode === 'generative' || classicBackground.trim().length > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] w-[min(920px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0">
-        <DialogHeader className="shrink-0 border-b border-border/60 px-5 py-3.5">
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <PaletteIcon className="size-4 text-primary" />
-            Background Studio
-            <Badge variant="secondary" className="text-[10px] font-medium">
-              Animated &amp; Generative
-            </Badge>
-          </DialogTitle>
-          <DialogDescription className="text-xs">
-            Generate animated Bauhaus tiles, flowing waves, WebGL plasma
-            shaders, dot terrain, orbital rings, or silk light trails.
-          </DialogDescription>
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-[94vh] max-h-[70rem] w-[min(96vw,90rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden rounded-xl border border-border/50 bg-popover p-0 shadow-2xl sm:max-w-[90rem]"
+      >
+        <DialogHeader className="shrink-0 flex-row items-center gap-3 border-b border-border/50 px-5 py-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <PaletteIcon className="size-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="text-sm font-semibold tracking-tight">
+              Background Studio
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 truncate text-[11px]">
+              Shape the canvas with animated treatments, color, and motion.
+            </DialogDescription>
+          </div>
+          <Badge
+            variant="secondary"
+            className="hidden text-[10px] font-medium sm:inline-flex"
+          >
+            Canvas
+          </Badge>
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 text-muted-foreground hover:text-foreground"
+              aria-label="Close Background Studio"
+            >
+              <XIcon className="size-4" />
+            </Button>
+          </DialogClose>
         </DialogHeader>
 
         <TooltipProvider delayDuration={250}>
-          <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[1fr_290px] md:overflow-hidden">
-            <div className="flex shrink-0 flex-col gap-3 p-4 md:min-h-0 md:overflow-y-auto">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(15rem,40vh)] lg:grid-cols-[minmax(0,1fr)_23rem] lg:grid-rows-1">
+            <section className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background/20 p-5 md:px-6">
               <BackgroundPreviewStage
                 open={open}
                 mode={mode}
@@ -148,7 +168,7 @@ export function StudioCanvasBackgroundAddonDialog({
                   setGenConfig((current) => randomizeGenerativeConfig(current))
                 }
               />
-            </div>
+            </section>
 
             <BackgroundInspectorSidebar
               mode={mode}
@@ -163,7 +183,7 @@ export function StudioCanvasBackgroundAddonDialog({
           </div>
         </TooltipProvider>
 
-        <DialogFooter className="shrink-0 border-t border-border/60 bg-muted/20 px-5 py-3">
+        <DialogFooter className="shrink-0 border-t border-border/50 bg-card/20 px-5 py-3">
           <Button
             type="button"
             variant="outline"
@@ -171,7 +191,12 @@ export function StudioCanvasBackgroundAddonDialog({
           >
             Cancel
           </Button>
-          <Button type="button" onClick={handleApply} disabled={!canApply}>
+          <Button
+            type="button"
+            onClick={handleApply}
+            disabled={!canApply}
+            className="min-w-36 shadow-sm"
+          >
             Apply background
           </Button>
         </DialogFooter>

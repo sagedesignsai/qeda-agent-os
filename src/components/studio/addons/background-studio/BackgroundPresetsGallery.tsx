@@ -42,18 +42,22 @@ export function BackgroundPresetsGallery({
   return (
     <Tabs
       value={mode}
-      onValueChange={(value) =>
-        onModeChange(value as 'generative' | 'classic')
-      }
+      onValueChange={(value) => onModeChange(value as 'generative' | 'classic')}
       className="flex min-h-0 flex-col gap-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <TabsList className="h-8">
-          <TabsTrigger value="generative" className="gap-1.5 text-xs">
+        <TabsList className="h-9 bg-secondary/60 p-1">
+          <TabsTrigger
+            value="generative"
+            className="h-7 gap-1.5 px-3 text-xs data-[state=active]:shadow-sm"
+          >
             <WavesIcon className="size-3.5" />
             Generator
           </TabsTrigger>
-          <TabsTrigger value="classic" className="text-xs">
+          <TabsTrigger
+            value="classic"
+            className="h-7 px-3 text-xs data-[state=active]:shadow-sm"
+          >
             Gradients &amp; Solids
           </TabsTrigger>
         </TabsList>
@@ -81,10 +85,10 @@ export function BackgroundPresetsGallery({
                   size="sm"
                   variant="secondary"
                   onClick={onRandomize}
-                  className="h-7 px-2.5 text-xs"
+                  className="h-8 gap-1.5 px-3 text-xs"
                 >
-                  <DicesIcon className="mr-1 size-3.5" />
-                  Generate
+                  <DicesIcon className="size-3.5" />
+                  Shuffle
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -97,14 +101,14 @@ export function BackgroundPresetsGallery({
 
       <TabsContent value="generative" className="mt-0">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Animated Presets
+          <span className="text-[11px] font-medium text-foreground/80">
+            Choose a treatment
           </span>
-          <span className="text-[10px] text-muted-foreground">
-            Exports frame-accurately
+          <span className="hidden text-[10px] text-muted-foreground sm:inline">
+            Preview stays true to export
           </span>
         </div>
-        <ScrollArea className="h-[172px] pr-2">
+        <ScrollArea className="h-[170px] pr-2">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {GENERATIVE_BACKGROUND_PRESETS.map((preset) => {
               const presetValue = serializeGenerativeBackground(preset.config);
@@ -122,14 +126,14 @@ export function BackgroundPresetsGallery({
                       colors: [...preset.config.colors],
                     })
                   }
-                  className={`group flex cursor-pointer flex-col gap-1.5 rounded-lg border p-1.5 text-left transition-all ${
+                  className={`group flex cursor-pointer flex-col gap-2 rounded-lg border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                     isSelected
                       ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
-                      : 'border-border/60 bg-card/40 hover:border-primary/50'
+                      : 'border-border/50 bg-card/25 hover:border-border hover:bg-card/60'
                   }`}
                 >
                   <div
-                    className="relative h-8 w-full overflow-hidden rounded border border-white/10"
+                    className="relative h-11 w-full overflow-hidden rounded-md border border-white/10"
                     style={{
                       background: getBackgroundPreviewCss(presetValue),
                     }}
@@ -144,12 +148,17 @@ export function BackgroundPresetsGallery({
                       ))}
                     </div>
                     {isSelected && (
-                      <CheckIcon className="absolute right-1 top-1 size-3.5 text-white drop-shadow" />
+                      <CheckIcon className="absolute right-1.5 top-1.5 size-3.5 text-white drop-shadow" />
                     )}
                   </div>
-                  <span className="truncate text-[11px] font-medium text-foreground">
-                    {preset.name}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="block truncate text-[11px] font-medium text-foreground">
+                      {preset.name}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                      {preset.config.animated ? 'Animated' : 'Static'} treatment
+                    </span>
+                  </div>
                 </button>
               );
             })}
@@ -159,14 +168,14 @@ export function BackgroundPresetsGallery({
 
       <TabsContent value="classic" className="mt-0">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Classic Gradients &amp; Solids
+          <span className="text-[11px] font-medium text-foreground/80">
+            Choose a color
           </span>
-          <span className="text-[10px] text-muted-foreground">
-            Static CSS or hex
+          <span className="hidden text-[10px] text-muted-foreground sm:inline">
+            Solid color or gradient
           </span>
         </div>
-        <ScrollArea className="h-[172px] pr-2">
+        <ScrollArea className="h-[170px] pr-2">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {CLASSIC_BACKGROUND_PRESETS.map((preset) => {
               const isSelected = classicBackground === preset.value;
@@ -178,23 +187,28 @@ export function BackgroundPresetsGallery({
                   aria-label={preset.name}
                   aria-pressed={isSelected}
                   onClick={() => onSelectClassicPreset(preset.value)}
-                  className={`group flex cursor-pointer flex-col gap-1.5 rounded-lg border p-1.5 text-left transition-all ${
+                  className={`group flex cursor-pointer flex-col gap-2 rounded-lg border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
                     isSelected
                       ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
-                      : 'border-border/60 bg-card/40 hover:border-primary/50'
+                      : 'border-border/50 bg-card/25 hover:border-border hover:bg-card/60'
                   }`}
                 >
                   <div
-                    className="relative h-8 w-full rounded border border-white/10"
+                    className="relative h-11 w-full rounded-md border border-white/10"
                     style={{ background: preset.value }}
                   >
                     {isSelected && (
                       <CheckIcon className="absolute inset-0 m-auto size-4 text-white drop-shadow" />
                     )}
                   </div>
-                  <span className="truncate text-[11px] font-medium text-foreground">
-                    {preset.name}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="block truncate text-[11px] font-medium text-foreground">
+                      {preset.name}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                      Static color
+                    </span>
+                  </div>
                 </button>
               );
             })}

@@ -194,9 +194,11 @@ describe('Showcase Studio addons', () => {
       />,
     );
 
+    expect(screen.getByText('Adjust background')).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Generator/i }));
     fireEvent.click(screen.getByRole('tab', { name: /Generator/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Neon Plasma' }));
+    expect(screen.getByText('Plasma shader')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
 
     expect(onApply).toHaveBeenCalledTimes(1);

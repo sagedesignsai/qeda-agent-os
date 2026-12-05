@@ -70,7 +70,9 @@ export interface BackgroundInspectorSidebarProps {
   classicBackground: string;
   classicColorValue: string;
   onUpdateGenConfig: (
-    updater: (current: GenerativeBackgroundConfig) => GenerativeBackgroundConfig,
+    updater: (
+      current: GenerativeBackgroundConfig,
+    ) => GenerativeBackgroundConfig,
   ) => void;
   onApplyPalette: (paletteId: string) => void;
   onUpdatePaletteColor: (index: number, hex: string) => void;
@@ -88,12 +90,20 @@ export function BackgroundInspectorSidebar({
   onClassicChange,
 }: BackgroundInspectorSidebarProps) {
   return (
-    <ScrollArea className="border-t border-border/60 bg-card/30 md:max-h-[calc(88vh-132px)] md:border-l md:border-t-0">
-      <div className="p-4">
+    <ScrollArea className="min-h-0 border-t border-border/50 bg-card/25 lg:border-l lg:border-t-0">
+      <div className="p-5">
+        <div className="mb-5">
+          <h2 className="text-xs font-semibold tracking-tight text-foreground">
+            Adjust background
+          </h2>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            Fine-tune the look before applying it to your canvas.
+          </p>
+        </div>
         {mode === 'generative' ? (
-          <FieldGroup className="gap-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Shape &amp; Style
+          <FieldGroup className="gap-4">
+            <div className="text-[11px] font-medium text-foreground/80">
+              Style
             </div>
 
             <Field>
@@ -165,15 +175,13 @@ export function BackgroundInspectorSidebar({
 
             <Separator />
 
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Layout &amp; Motion
+            <div className="text-[11px] font-medium text-foreground/80">
+              Layout and motion
             </div>
 
             <Field>
               <div className="flex items-center justify-between">
-                <FieldLabel>
-                  {densityLabelForStyle(genConfig.style)}
-                </FieldLabel>
+                <FieldLabel>{densityLabelForStyle(genConfig.style)}</FieldLabel>
                 <span className="font-mono text-xs text-muted-foreground">
                   {genConfig.density}
                 </span>
@@ -217,12 +225,10 @@ export function BackgroundInspectorSidebar({
 
             {genConfig.style === 'plasma' && (
               <Field>
-                <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
-                  <FieldLabel className="cursor-pointer">
-                    Audio-Reactive Modulation
-                  </FieldLabel>
+                <FieldLabel className="w-full cursor-pointer items-center justify-between gap-2 text-xs">
+                  React to audio
                   <Checkbox
-                    aria-label="Audio-Reactive Modulation"
+                    aria-label="React to audio"
                     checked={Boolean(genConfig.audioReactive)}
                     onCheckedChange={(checked) =>
                       onUpdateGenConfig((current) => ({
@@ -231,12 +237,11 @@ export function BackgroundInspectorSidebar({
                       }))
                     }
                   />
-                </label>
+                </FieldLabel>
               </Field>
             )}
 
-            {(genConfig.style === 'waves' ||
-              genConfig.style === 'trails') && (
+            {(genConfig.style === 'waves' || genConfig.style === 'trails') && (
               <Field>
                 <div className="flex items-center justify-between">
                   <FieldLabel>
@@ -288,7 +293,7 @@ export function BackgroundInspectorSidebar({
 
             <Separator />
 
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="text-[11px] font-medium text-foreground/80">
               Palette
             </div>
 
@@ -296,7 +301,10 @@ export function BackgroundInspectorSidebar({
               <FieldLabel htmlFor="studio-addon-bg-palette">
                 Color palette
               </FieldLabel>
-              <Select value={genConfig.paletteId} onValueChange={onApplyPalette}>
+              <Select
+                value={genConfig.paletteId}
+                onValueChange={onApplyPalette}
+              >
                 <SelectTrigger
                   id="studio-addon-bg-palette"
                   className="h-8 w-full text-xs"
@@ -360,9 +368,9 @@ export function BackgroundInspectorSidebar({
             </Field>
           </FieldGroup>
         ) : (
-          <FieldGroup className="gap-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Classic Color &amp; CSS
+          <FieldGroup className="gap-4">
+            <div className="text-[11px] font-medium text-foreground/80">
+              Color and gradient
             </div>
             <Field>
               <FieldLabel htmlFor="studio-addon-canvas-background-color">
