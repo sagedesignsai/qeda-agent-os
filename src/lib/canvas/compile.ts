@@ -1,0 +1,434 @@
+/**
+ * lib/canvas/compile.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Compiles one page of a canvas document (`schema.ts`) into a single complete,
+ * self-contained HTML document string.
+ *
+ * The HTML is a RENDER TARGET ONLY. It is regenerated from the document on
+ * every load, never parsed back, never stored as the source of truth. That is
+ * what keeps a composition diffable, mergeable and LLM-editable.
+ *
+ * ── FOUR INVARIANTS THIS FILE EXISTS TO HOLD ────────────────────────────────
+ *
+ *  1. NO CLASS NAMES, EVER. Inline `style` attributes plus one generated
+ *     `<style>` block, nothing else. Tailwind is deliberately not an option:
+ *     v4 purges classes it cannot see in a registered `@source` directory, and
+ *     classes produced at *runtime* — which is exactly what a compiler emits —
+ *     are dropped with ZERO DIAGNOSTICS. A single class-based rule would
+ *     silently vanish and the export would be unstyled, in production, with a
+ *     clean build. Inline styles cannot be purged, so they cannot vanish. The
+ *     `no class attributes` test is the guard rail. LOAD-BEARING: do not add
+ *     one.
+ *
+ *  2. ALL GEOMETRY COMES FROM `nodeStyle()`. The emitter stringifies that
+ *     object and adds no geometry of its own. A second geometry path here
+ *     would be a second source of truth, and the editor and the export would
+ *     drift — invisibly, and permanently. The one exception is the group
+ *     wrapper, whose box is `groupStyle()`'s (still this module's `style.ts`).
+ *
+ *  3. EVERYTHING INTERPOLATED IS ESCAPED. Text content AND attribute values AND
+ *     values interpolated into the `<style>` block, via `escape.ts`. A document
+ *     carries author- and LLM-supplied strings; none may close a tag, an
+ *     attribute or the style element.
+ *
+ *  4. SELF-CONTAINED, AND DETERMINISTIC. No network, no webfonts, no external
+ *     anything — see the CSP constant below. Same document in, byte-identical
+ *     string out, forever, or exports are not reproducible.
+ *
+ * ⚠️ SCOPE OF THE DETERMINISM GUARANTEE: it covers THIS STRING ONLY. It does
+ * not extend to PNG or PDF bytes. Rasterization is not deterministic — GPU,
+ * antialiasing and the font rasterizer all vary — so a pixel-equality test would
+ * be flaky by construction. Do not write one.
+ *
+ * MULTI-PAGE IS NOT HERE. `compilePage` emits exactly one page. Assembling a
+ * multi-page document (`break-after: page`, a title, page count) is Phase 3's
+ * job and belongs in a separate `compileDocument` that wraps this one.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+
+import { cssSafe, escapeAttr, escapeText } from './escape';
+import {
+  type CanvasGroup,
+  type CanvasNode,
+  type Doc,
+  type Page,
+} from './schema';
+import {
+  FONT_STACK,
+  FONT_VAR,
+  TOKEN_COLORS,
+  TOKEN_NAMES,
+  tokenVarName,
+} from './tokens';
+import {
+  groupBounds,
+  groupStyle,
+  membersOf,
+  nodeStyle,
+  num,
+  ownerGroup,
+  px,
+} from './style';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Policy
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The narrowest policy a composition can live under.
+ *
+ * WHY THERE IS NO `file:` HERE, EVEN THOUGH `studio/` HAS ONE. `file:` was an
+ * existence-oracle channel: with it granted, a document could probe the user's
+ * disk and learn *whether* a path exists from the difference between a
+ * rendered image and a broken one. And a granted capability silently widens
+ * later — once `file:` is in the policy, a later "just for local dev" addition
+ * to it is invisible in review, because the capability is already there. So v1
+ * starts with no filesystem access at all and treats any need for it as a
+ * deliberate schema change. The practical consequence is that images MUST be
+ * resolved to `data:` URIs before compilation — which is what `assets` in
+ * `CompileOptions` is for.
+ *
+ * `font-src data:` is retained even though v1 ships no webfonts: it costs
+ * nothing and it means a future embedded font is a policy that is already
+ * correct rather than one that has to be edited into a shipped string.
+ */
+export const CSP =
+  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
+
+/**
+ * A 1×1 fully transparent PNG, as a `data:` URI.
+ *
+ * The stand-in for an asset the compiler was not given the bytes for. It exists
+ * so that an unresolved image is *visibly empty* rather than a broken-image
+ * glyph or, worse, a `file://` URL that would fail the CSP and the
+ * no-remote-URLs invariant at once.
+ */
+export const TRANSPARENT_PIXEL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Animation
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Entry animations, as `preset → { keyframes, declaration }`.
+ *
+ * ⚠️ READ THIS BEFORE USING IT. The frozen schema has **no animation field on
+ * a node**, so nothing in a schema-valid `Doc` can currently be animated, and
+ * `compilePage` emits no `@keyframes` at all. The machinery is here and tested
+ * because (a) the emitter is the only place it can live, (b) P2 adds
+ * measurement and P3 adds motion, and (c) the "no keyframes when unanimated"
+ * invariant is only meaningful if the animated path is real. Wiring it up means
+ * adding an `enter` field to the schema — a deliberate schema change, not an
+ * edit to this file.
+ *
+ * Only opacity and transform are animated: both are the only two properties
+ * that stay off the layout path, so an animation here can never reflow the
+ * page it is animating.
+ */
+export const ANIMATIONS = {
+  none: { keyframes: '', declaration: '' },
+  'fade-in': {
+    keyframes: '@keyframes canvas-fade-in{from{opacity:0}to{opacity:1}}',
+    declaration:
+      'animation:canvas-fade-in 420ms cubic-bezier(0.22,1,0.36,1) both',
+  },
+  'rise-in': {
+    keyframes:
+      '@keyframes canvas-rise-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}',
+    declaration:
+      'animation:canvas-rise-in 520ms cubic-bezier(0.22,1,0.36,1) both',
+  },
+  'scale-in': {
+    keyframes:
+      '@keyframes canvas-scale-in{from{opacity:0;transform:scale(0.94)}to{opacity:1;transform:none}}',
+    declaration:
+      'animation:canvas-scale-in 460ms cubic-bezier(0.22,1,0.36,1) both',
+  },
+} as const;
+
+export type AnimationPreset = keyof typeof ANIMATIONS;
+
+/** The `style` declaration for an entry animation; `''` for `'none'`. */
+export function animationStyle(preset: AnimationPreset | undefined): string {
+  if (!preset) return '';
+  return ANIMATIONS[preset].declaration;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Options
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CompileOptions {
+  /**
+   * Clip to the page box. Defaults to `true` — an export must not show
+   * anything outside the frame. Pass `false` for the editor stage, where
+   * off-page content SHOULD be visible so the author can see what they are
+   * dragging back in.
+   */
+  clip?: boolean;
+  /**
+   * Asset id → a `data:image/…;base64,…` URI. Resolving bytes is a privileged,
+   * I/O-bearing job and this module is pure, so the caller supplies the map.
+   * Anything absent becomes `TRANSPARENT_PIXEL`; nothing here can produce a
+   * `file:`, `http:` or `https:` URL, which is what keeps the compiled output
+   * self-contained by construction rather than by convention.
+   */
+  assets?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The `src` for an image node. Only a validated `data:image/…` URI passes
+ * through; everything else becomes the transparent pixel. The allow-list is
+ * what makes "no remote URL in the output" an invariant of this function
+ * rather than a promise about its callers.
+ */
+function imageSrc(node: CanvasNode, assets: CompileOptions['assets']): string {
+  if (node.kind !== 'image') return TRANSPARENT_PIXEL;
+  const candidate = assets?.[node.src.assetId];
+  if (
+    typeof candidate === 'string' &&
+    /^data:image\/[a-z0-9.+-]+;/i.test(candidate)
+  ) {
+    return candidate;
+  }
+  return TRANSPARENT_PIXEL;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Emitting
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Serialise a `nodeStyle()` object into a `style` attribute body.
+ *
+ * This is the "the emitter adds no geometry of its own" invariant, and it is
+ * why the function is a total function of the style object: the output is the
+ * object's own entries, joined. It does not add `height`, does not default
+ * `overflow`, does not fix up a missing `width`. If something is missing from
+ * the output, it is missing in `style.ts` — which is the correct place for the
+ * conversation to happen.
+ */
+function styleAttr(style: Record<string, string>): string {
+  const css = Object.entries(style)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(';');
+  return ` style="${escapeAttr(cssSafe(css))}"`;
+}
+
+function compileNode(
+  node: CanvasNode,
+  opts: CompileOptions,
+  depth: number,
+): string {
+  const pad = '  '.repeat(depth);
+  const style = styleAttr(nodeStyle(node));
+
+  switch (node.kind) {
+    case 'text':
+      return `${pad}<div${style}>${escapeText(node.content)}</div>`;
+    case 'shape':
+      return `${pad}<div${style}></div>`;
+    case 'image':
+      return `${pad}<img${style} src="${escapeAttr(cssSafe(imageSrc(node, opts.assets)))}" alt="">`;
+  }
+}
+
+/**
+ * Emit a group as a pure transform container.
+ *
+ * The wrapper covers the page and rotates the *plane* about the group's
+ * derived centre. Members keep their own page-absolute coordinates, so
+ * wrapping a group never re-coordinates a single child — which is the property
+ * that lets `Group` have no stored box while still pivoting correctly.
+ */
+function compileGroup(
+  group: CanvasGroup,
+  doc: Doc,
+  page: Page,
+  opts: CompileOptions,
+  depth: number,
+): string {
+  const members = membersOf(page, group);
+  const bounds = groupBounds(members);
+  const pad = '  '.repeat(depth);
+
+  // A group with no resolvable members has no centre to rotate about, so there
+  // is nothing to emit. Emitting an empty page-sized div would be a silent
+  // no-op that only shows up as a stray box in devtools.
+  if (bounds === null) return '';
+
+  const body = members.map((m) => compileNode(m, opts, depth + 1)).join('\n');
+  const style = styleAttr(groupStyle(doc.width, doc.height, group, bounds));
+  return `${pad}<div${style}>\n${body}\n${pad}</div>`;
+}
+
+/**
+ * Emit a page's nodes in paint order, hoisting group members into their group
+ * wrapper.
+ *
+ * A group's wrapper is emitted at the position of its EARLIEST member, so a
+ * group keeps its place in the paint order instead of being lifted to the top.
+ * Later members are then skipped, because they were already emitted inside the
+ * wrapper. This is the only structural rewriting the emitter does, and it
+ * changes nesting without changing a single coordinate.
+ */
+function compileNodes(
+  doc: Doc,
+  page: Page,
+  opts: CompileOptions,
+  depth: number,
+): string {
+  const done = new Set<CanvasGroup>();
+  const out: string[] = [];
+
+  for (const node of page.nodes) {
+    if (node.visible === false) continue;
+    const owner = ownerGroup(page.groups, node.id);
+    if (owner) {
+      if (done.has(owner)) continue;
+      done.add(owner);
+      const wrapper = compileGroup(owner, doc, page, opts, depth);
+      if (wrapper) out.push(wrapper);
+      continue;
+    }
+    out.push(compileNode(node, opts, depth));
+  }
+  return out.join('\n');
+}
+
+/**
+ * The single generated `<style>` block: tokens, font stacks, and the two
+ * resets. Keyframes would be appended here, driven by whatever the schema
+ * grows in P3 — see `ANIMATIONS`.
+ */
+function styleBlock(): string {
+  const vars = TOKEN_NAMES.map(
+    (name) => `  ${tokenVarName(name)}:${TOKEN_COLORS[name]};`,
+  );
+  return [
+    ':root {',
+    `  ${FONT_VAR}: ${FONT_STACK};`,
+    ...vars,
+    '}',
+    'html,body { margin:0; padding:0; background:transparent; }',
+    'body { -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }',
+    'img { border:0; }',
+  ].join('\n');
+}
+
+/**
+ * Compile one page to a complete, self-contained HTML document.
+ *
+ * DETERMINISTIC: the same `(doc, page, opts)` always yields byte-identical
+ * output. The `Doc` is expected to be already normalized and parsed — this
+ * function performs no coercion, so it has no way to introduce a timestamp, a
+ * random id or a map-ordering difference.
+ */
+export function compilePage(
+  doc: Doc,
+  page: Page,
+  opts: CompileOptions = {},
+): string {
+  const clip = opts.clip ?? true;
+  const background = page.background ?? doc.background;
+
+  // The root frame. `position:relative` makes it the containing block for the
+  // absolutely-positioned nodes, so a node's `x`/`y` are page coordinates and
+  // nothing else has to know that.
+  const root = [
+    'position:relative',
+    `width:${px(doc.width)}`,
+    `height:${px(doc.height)}`,
+    `overflow:${clip ? 'hidden' : 'visible'}`,
+    `background:${cssSafe(background)}`,
+  ].join(';');
+
+  const body = compileNodes(doc, page, opts, 2);
+  const lines = [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(CSP)}">`,
+    '<style>',
+    styleBlock(),
+    '</style>',
+    '</head>',
+    '<body>',
+    `  <div style="${escapeAttr(cssSafe(root))}">`,
+  ];
+  // A page with nothing visible emits no blank line, so the output stays
+  // byte-identical for an empty page and for a page whose nodes are all hidden.
+  if (body) lines.push(body);
+  lines.push('  </div>', '</body>', '</html>');
+
+  return `${lines.join('\n')}\n`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Outline
+// ─────────────────────────────────────────────────────────────────────────────
+
+const OUTLINE_MAX_CONTENT = 80;
+
+function oneLine(value: string): string {
+  const flat = value.replace(/\s+/g, ' ').trim();
+  return flat.length > OUTLINE_MAX_CONTENT
+    ? `${flat.slice(0, OUTLINE_MAX_CONTENT - 1)}…`
+    : flat;
+}
+
+function nodeLabel(node: CanvasNode): string {
+  switch (node.kind) {
+    case 'text':
+      return `text "${oneLine(node.content)}" (${num(node.fontSize)}px/${node.fontWeight}${node.align ? `, ${node.align}` : ''}${node.h === undefined ? ', height: auto' : `, h ${num(node.h)}`})`;
+    case 'shape':
+      return `shape ${node.shape} (${num(node.w)}×${num(node.h)}, fill ${node.fill})`;
+    case 'image':
+      return `image (${num(node.w)}×${num(node.h)}, fit ${node.fit ?? 'cover'}, asset ${node.src.assetId})`;
+  }
+}
+
+/**
+ * A plain-text tree of a document, for debugging and for the LLM path.
+ *
+ * A VIEW ONLY. It is lossy by construction (content is truncated, colour is
+ * elided) and it is not a parse target: nothing reads this back into a `Doc`.
+ * If you find yourself wanting to, add the field you need to the schema.
+ */
+export function docOutline(doc: Doc): string {
+  const out: string[] = [
+    `doc "${doc.name}" (${num(doc.width)}×${num(doc.height)}, bg ${doc.background})`,
+  ];
+  for (const page of doc.pages) {
+    out.push(
+      `  page ${page.id}${page.name ? ` "${page.name}"` : ''} — ${page.nodes.length} node(s), ${page.groups.length} group(s)`,
+    );
+    for (const group of page.groups) {
+      const bits = [
+        group.rotate !== undefined ? `rotate ${num(group.rotate)}°` : '',
+        group.scale !== undefined ? `scale ${num(group.scale)}` : '',
+        `${group.nodeIds?.length ?? 0} member(s)`,
+      ].filter(Boolean);
+      out.push(
+        `    group ${group.id}${group.label ? ` "${group.label}"` : ''} (${bits.join(', ')})`,
+      );
+    }
+    for (const node of page.nodes) {
+      const marks = [
+        node.name ? `"${node.name}"` : '',
+        node.visible === false ? 'hidden' : '',
+        node.locked ? 'locked' : '',
+        node.rotate !== undefined ? `rotate ${num(node.rotate)}°` : '',
+        node.opacity !== undefined ? `opacity ${num(node.opacity)}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      out.push(
+        `      ${node.id}${marks ? ` [${marks}]` : ''}: ${nodeLabel(node)} @ ${num(node.x)},${num(node.y)} ${num(node.w)}w`,
+      );
+    }
+  }
+  return out.join('\n');
+}

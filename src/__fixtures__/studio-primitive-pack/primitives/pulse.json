@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "qeda.sample/pulse",
+  "version": "1.0.0",
+  "kind": "code",
+  "category": "motion",
+  "title": "Sample Pulse",
+  "description": "An accent disc breathes on a fixed cycle beneath a label. Every frame comes from seek(t) alone.",
+  "tags": ["sample", "pulse", "accent", "code"],
+  "durationMs": 2500,
+  "useWhen": "A single accent beat should punctuate a claim without a photo or video.",
+  "avoidWhen": "The frame already carries a caption, or motion would compete with product UI.",
+  "pairsWith": [],
+  "capabilities": { "network": false },
+  "space": "screen",
+  "layer": "overlay",
+  "execution": { "entry": "code/qeda.sample/pulse/1.0.0" },
+  "variables": [
+    { "id": "label", "label": "Label", "type": "text", "default": "Sample" },
+    { "id": "accent", "label": "Accent", "type": "color", "default": "#f59e0b" }
+  ],
+  "license": "MIT",
+  "author": "Qeda"
+}
