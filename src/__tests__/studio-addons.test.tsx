@@ -160,12 +160,16 @@ describe('Showcase Studio addons', () => {
     render(
       <addon.Dialog
         open
-        styling={DEFAULT_STUDIO_STYLING}
+        styling={{ ...DEFAULT_STUDIO_STYLING, background: '#09090b' }}
         onApply={onApply}
         onOpenChange={onOpenChange}
       />,
     );
 
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Background style' }),
+    );
+    fireEvent.click(screen.getByRole('option', { name: 'Gradient' }));
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.click(screen.getByRole('button', { name: 'Emerald Aurora' }));
@@ -203,21 +207,20 @@ describe('Showcase Studio addons', () => {
       ),
     ).not.toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /Generator/i }));
-    fireEvent.click(screen.getByRole('tab', { name: /Generator/i }));
-
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Adjust' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Adjust' }));
     fireEvent.click(
-      screen.getByRole('combobox', { name: 'Generator style' }),
+      screen.getByRole('combobox', { name: 'Background style' }),
     );
     fireEvent.click(screen.getByRole('option', { name: 'Plasma Shader' }));
     expect(screen.getByText('Plasma shader')).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
+    expect(
+      screen.getByRole('list', { name: 'Procedural treatments' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('list', { name: 'Gradient and solid treatments' }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Neon Plasma' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
 

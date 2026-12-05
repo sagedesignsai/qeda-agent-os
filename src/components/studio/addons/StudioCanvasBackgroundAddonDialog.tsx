@@ -23,8 +23,9 @@ import {
 } from '@/lib/studio/render/background-generator';
 import type { StudioCanvasAddonDialogProps } from './StudioAddonRegistry';
 import { BackgroundInspectorSidebar } from './background-studio/BackgroundInspectorSidebar';
-import { BackgroundPresetsGallery } from './background-studio/BackgroundPresetsGallery';
+import { BackgroundTreatmentList } from './background-studio/BackgroundTreatmentList';
 import { BackgroundPreviewStage } from './background-studio/BackgroundPreviewStage';
+import type { BackgroundTreatmentStyle } from './background-studio/types';
 
 type BackgroundEditorMode = 'generative' | 'classic';
 
@@ -62,6 +63,41 @@ export function StudioCanvasBackgroundAddonDialog({
     : '#1e1b4b';
   const currentSerializedGen = serializeGenerativeBackground(genConfig);
   const activeClassicCss = classicBackground.trim() || '#090a0f';
+  const selectedStyle: BackgroundTreatmentStyle =
+    mode === 'generative'
+      ? genConfig.style
+      : /gradient\s*\(/i.test(classicBackground)
+        ? 'gradient'
+        : 'solid';
+
+  const handleSelectStyle = (style: BackgroundTreatmentStyle) => {
+    if (style === 'gradient' || style === 'solid') {
+      setMode('classic');
+      setClassicBackground((current) => {
+        const currentIsGradient = /gradient\s*\(/i.test(current);
+        const wantsGradient = style === 'gradient';
+        if (currentIsGradient === wantsGradient) return current;
+        return (
+          CLASSIC_BACKGROUND_PRESETS.find((preset) =>
+            wantsGradient
+              ? /gradient\s*\(/i.test(preset.value)
+              : !/gradient\s*\(/i.test(preset.value),
+          )?.value ?? current
+        );
+      });
+      return;
+    }
+
+    setMode('generative');
+    setGenConfig((current) => ({
+      ...current,
+      style,
+      density:
+        style === 'plasma' || style === 'terrain'
+          ? Math.max(8, current.density)
+          : Math.min(8, current.density),
+    }));
+  };
 
   const handleApply = () => {
     if (mode === 'generative') {
@@ -151,6 +187,7 @@ export function StudioCanvasBackgroundAddonDialog({
 
             <BackgroundInspectorSidebar
               mode={mode}
+              style={selectedStyle}
               genConfig={genConfig}
               classicBackground={classicBackground}
               classicColorValue={colorValue}
@@ -158,10 +195,10 @@ export function StudioCanvasBackgroundAddonDialog({
               onApplyPalette={applyPalette}
               onUpdatePaletteColor={updatePaletteColor}
               onClassicChange={setClassicBackground}
+              onSelectStyle={handleSelectStyle}
               treatments={
-                <BackgroundPresetsGallery
+                <BackgroundTreatmentList
                   mode={mode}
-                  onModeChange={setMode}
                   genConfig={genConfig}
                   currentSerializedGen={currentSerializedGen}
                   classicBackground={classicBackground}

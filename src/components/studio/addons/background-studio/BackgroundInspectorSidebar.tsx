@@ -26,9 +26,10 @@ import {
   type GenerativeBackgroundConfig,
   type GenerativeBackgroundStyle,
 } from '@/lib/studio/render/background-generator';
+import type { BackgroundTreatmentStyle } from './types';
 
-const GENERATOR_STYLE_OPTIONS: Array<{
-  value: GenerativeBackgroundStyle;
+const BACKGROUND_STYLE_OPTIONS: Array<{
+  value: BackgroundTreatmentStyle;
   label: string;
 }> = [
   { value: 'bauhaus', label: 'Bauhaus Tiles' },
@@ -38,7 +39,15 @@ const GENERATOR_STYLE_OPTIONS: Array<{
   { value: 'terrain', label: 'Dot Terrain' },
   { value: 'orbits', label: 'Orbital Rings' },
   { value: 'trails', label: 'Silk Trails' },
+  { value: 'gradient', label: 'Gradient' },
+  { value: 'solid', label: 'Solid' },
 ];
+
+function isBackgroundTreatmentStyle(
+  value: string,
+): value is BackgroundTreatmentStyle {
+  return BACKGROUND_STYLE_OPTIONS.some((option) => option.value === value);
+}
 
 const BAUHAUS_SHAPE_OPTIONS: Array<{
   value: BauhausShapeMode;
@@ -72,6 +81,7 @@ function intensityLabelForStyle(style: GenerativeBackgroundStyle): string {
 
 export interface BackgroundInspectorSidebarProps {
   mode: 'generative' | 'classic';
+  style: BackgroundTreatmentStyle;
   genConfig: GenerativeBackgroundConfig;
   classicBackground: string;
   classicColorValue: string;
@@ -83,11 +93,13 @@ export interface BackgroundInspectorSidebarProps {
   onApplyPalette: (paletteId: string) => void;
   onUpdatePaletteColor: (index: number, hex: string) => void;
   onClassicChange: (value: string) => void;
+  onSelectStyle: (style: BackgroundTreatmentStyle) => void;
   treatments: ReactNode;
 }
 
 export function BackgroundInspectorSidebar({
   mode,
+  style,
   genConfig,
   classicBackground,
   classicColorValue,
@@ -95,6 +107,7 @@ export function BackgroundInspectorSidebar({
   onApplyPalette,
   onUpdatePaletteColor,
   onClassicChange,
+  onSelectStyle,
   treatments,
 }: BackgroundInspectorSidebarProps) {
   return (
@@ -118,49 +131,41 @@ export function BackgroundInspectorSidebar({
         >
           <ScrollArea className="h-full">
             <div className="p-5">
-              {mode === 'generative' ? (
-                <FieldGroup className="gap-4">
-                  <div className="text-[11px] font-medium text-foreground/80">
-                    Style
-                  </div>
-
-                  <Field>
-                    <FieldLabel htmlFor="studio-addon-bg-style">
-                      Generator style
-                    </FieldLabel>
-                    <Select
-                      value={genConfig.style}
-                      onValueChange={(value) => {
-                        if (!value) return;
-                        const nextStyle = value as GenerativeBackgroundStyle;
-                        onUpdateGenConfig((current) => ({
-                          ...current,
-                          style: nextStyle,
-                          density:
-                            nextStyle === 'plasma' || nextStyle === 'terrain'
-                              ? Math.max(8, current.density)
-                              : Math.min(8, current.density),
-                        }));
-                      }}
+              <FieldGroup className="gap-4">
+                <Field>
+                  <FieldLabel htmlFor="studio-addon-bg-style">
+                    Background style
+                  </FieldLabel>
+                  <Select
+                    value={style}
+                    onValueChange={(value) => {
+                      if (isBackgroundTreatmentStyle(value)) {
+                        onSelectStyle(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      id="studio-addon-bg-style"
+                      className="h-9 w-full text-xs"
                     >
-                      <SelectTrigger
-                        id="studio-addon-bg-style"
-                        className="h-9 w-full text-xs"
-                      >
-                        <SelectValue placeholder="Choose a style" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {GENERATOR_STYLE_OPTIONS.map((opt) => (
-                            <SelectItem key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
+                      <SelectValue placeholder="Choose a style" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {BACKGROUND_STYLE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </FieldGroup>
 
+              <div className="mt-5">
+                {mode === 'generative' ? (
+                  <FieldGroup className="gap-4">
                   {genConfig.style === 'bauhaus' && (
                     <Field>
                       <FieldLabel htmlFor="studio-addon-bg-shape">
@@ -390,9 +395,9 @@ export function BackgroundInspectorSidebar({
                       </div>
                     </div>
                   </Field>
-                </FieldGroup>
-              ) : (
-                <FieldGroup className="gap-4">
+                  </FieldGroup>
+                ) : (
+                  <FieldGroup className="gap-4">
                   <div className="text-[11px] font-medium text-foreground/80">
                     Color and gradient
                   </div>
@@ -419,8 +424,9 @@ export function BackgroundInspectorSidebar({
                       placeholder="#101827 or linear-gradient(...)"
                     />
                   </Field>
-                </FieldGroup>
-              )}
+                  </FieldGroup>
+                )}
+              </div>
             </div>
           </ScrollArea>
         </TabsContent>
