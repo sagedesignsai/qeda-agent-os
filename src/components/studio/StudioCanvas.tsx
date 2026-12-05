@@ -210,6 +210,19 @@ function studioClipCanvasGeometry(
   return { frame, bbox, transform, origin, baseCenter };
 }
 
+function isCanvasTransformableClip(
+  clip: TimelineTrack['clips'][number] | undefined,
+  track: TimelineTrack | undefined,
+): boolean {
+  if (!clip || !track) return false;
+  return (
+    Boolean(clip.payload?.primitive) ||
+    track.type === 'video' ||
+    track.type === 'overlays' ||
+    (track.type === 'captions' && clip.itemType === 'text')
+  );
+}
+
 function activeVideoAspectAtTime(
   tracks: readonly TimelineTrack[],
   timeMs: number,
@@ -465,12 +478,9 @@ export function StudioCanvas({
   const [selectedClipActive, setSelectedClipActive] = useState(() => {
     const selected = selectedTimelineClip;
     const time = timelineStore.getState().currentTimeMs;
-    const isTransformableClip =
-      selected?.track.type === 'video' ||
-      selected?.track.type === 'overlays' ||
-      (selected?.track.type === 'captions' && selected.clip.itemType === 'text');
     return Boolean(
-      isTransformableClip &&
+      selected &&
+      isCanvasTransformableClip(selected.clip, selected.track) &&
       selected.track.visible &&
       time >= selected.clip.startMs &&
       time < selected.clip.startMs + selected.clip.durationMs,
@@ -513,12 +523,9 @@ export function StudioCanvas({
   useEffect(() => {
     const selected = selectedTimelineClip;
     const evaluateActive = (timeMs: number) => {
-      const isTransformableClip =
-        selected?.track.type === 'video' ||
-        selected?.track.type === 'overlays' ||
-        (selected?.track.type === 'captions' && selected.clip.itemType === 'text');
       const next = Boolean(
-        isTransformableClip &&
+        selected &&
+        isCanvasTransformableClip(selected.clip, selected.track) &&
         selected.track.visible &&
         timeMs >= selected.clip.startMs &&
         timeMs < selected.clip.startMs + selected.clip.durationMs,
@@ -1362,12 +1369,13 @@ export function StudioCanvas({
     if (!hit) {
       for (const item of [...evaluated.overlays].reverse()) {
         const { track, clip } = item;
+        const isPrimitive = Boolean(clip.payload?.primitive);
         const asset = clip.payload?.mediaAssetId
           ? clipAssetsRef.current.get(clip.payload.mediaAssetId) ??
             mediaAssets.find((candidate) => candidate.id === clip.payload?.mediaAssetId)
           : overlayAssetsRef.current.get(clip.id);
-        const sourceWidth = asset?.width ?? 0;
-        const sourceHeight = asset?.height ?? 0;
+        const sourceWidth = isPrimitive ? canvasDims.width : (asset?.width ?? 0);
+        const sourceHeight = isPrimitive ? canvasDims.height : (asset?.height ?? 0);
         if (sourceWidth <= 0 || sourceHeight <= 0) continue;
         const geometry = studioClipCanvasGeometry(
           clip,
@@ -1433,11 +1441,13 @@ export function StudioCanvas({
     const selected = selectedTimelineClip;
     if (!selectedClipActive || !selected || !selected.track.visible) return null;
 
-    // Support gizmo for visual clip types: video, overlays, and captions (text)
-    const isVisualClip =
-      selected.track.type === 'video' ||
-      selected.track.type === 'overlays' ||
-      (selected.track.type === 'captions' && selected.clip.itemType === 'text');
+    // Primitive clips render into a canvas-sized composition, so their gizmo
+    // uses the same centered bounds as the renderer's transform matrix.
+    const isPrimitive = Boolean(selected.clip.payload?.primitive);
+    const isVisualClip = isCanvasTransformableClip(
+      selected.clip,
+      selected.track,
+    );
 
     if (!isVisualClip) return null;
 
@@ -1445,7 +1455,10 @@ export function StudioCanvas({
     let sourceHeight = 0;
     const frameAspect = activeVideoAspect;
 
-    if (selected.track.type === 'overlays' || selected.track.type === 'video') {
+    if (isPrimitive) {
+      sourceWidth = canvasDims.width;
+      sourceHeight = canvasDims.height;
+    } else if (selected.track.type === 'overlays' || selected.track.type === 'video') {
       // Media assets: image or video
       const asset = selected.clip.payload?.mediaAssetId
         ? clipAssetsRef.current.get(selected.clip.payload.mediaAssetId) ??

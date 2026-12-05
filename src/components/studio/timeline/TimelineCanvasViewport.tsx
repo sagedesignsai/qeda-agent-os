@@ -485,8 +485,16 @@ export function TimelineCanvasViewport({
           ctx.font = 'bold 11px sans-serif';
           ctx.textBaseline = 'middle';
           const src = clip.payload?.srcPath || clip.payload?.filePath || '';
-          const base = src.split('/').pop() || 'overlay';
-          const kindIcon = clip.payload?.kind === 'image' ? '🖼' : '🎬';
+          const isPrimitive =
+            clip.itemType === 'primitive' || Boolean(clip.payload?.primitive);
+          const base = isPrimitive
+            ? clip.name || 'Primitive'
+            : src.split('/').pop() || 'overlay';
+          const kindIcon = isPrimitive
+            ? '✦'
+            : clip.payload?.kind === 'image'
+              ? '🖼'
+              : '🎬';
           ctx.fillText(
             `${kindIcon} ${base}`,
             clipX + 8,
