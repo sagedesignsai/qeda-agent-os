@@ -15,6 +15,7 @@
  *
  *   Contextual Side Panel (14rem, toggled via Activity Bar or ⌘B):
  *     • /chat*      → ChatMenu
+ *     • /tasks*     → TasksMenu
  *     • /workspace* → WorkspaceMenu
  *     • /projects*  → ProjectsMenu
  *     • /documents* → DocumentsMenu
@@ -52,6 +53,7 @@ import {
 } from '@/components/ui/tooltip';
 import { ThemeToggle } from '@/components/chat/ThemeToggle';
 import { ChatMenu } from '@/components/sidebar/ChatMenu';
+import { TasksMenu } from '@/components/sidebar/TasksMenu';
 import { ProjectsMenu } from '@/components/sidebar/ProjectsMenu';
 import { DocumentsMenu } from '@/components/sidebar/DocumentsMenu';
 import { WorkspaceMenu } from '@/components/sidebar/WorkspaceMenu';
@@ -214,8 +216,16 @@ function isRouteActive(pathname: string, to: string): boolean {
 /** Which section submenu a pathname belongs to, if any. */
 function sectionOf(
   pathname: string,
-): 'chat' | 'terminal' | 'projects' | 'documents' | 'workspace' | null {
+):
+  | 'chat'
+  | 'tasks'
+  | 'terminal'
+  | 'projects'
+  | 'documents'
+  | 'workspace'
+  | null {
   if (pathname === '/chat' || pathname.startsWith('/chat/')) return 'chat';
+  if (pathname === '/tasks' || pathname.startsWith('/tasks/')) return 'tasks';
   if (pathname === '/projects' || pathname.startsWith('/projects/')) {
     return 'projects';
   }
@@ -726,6 +736,7 @@ export function AppSidebar({
         {showPanel && (
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-l border-sidebar-border/60">
             {section === 'chat' && <ChatMenu />}
+            {section === 'tasks' && <TasksMenu />}
             {section === 'terminal' && <TerminalMenu />}
             {section === 'projects' && <ProjectsMenu />}
             {section === 'workspace' && <WorkspaceMenu />}

@@ -106,6 +106,28 @@ describe('TaskDialog', () => {
     );
   });
 
+  it('creates into the selected board lane', async () => {
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <TaskDialog
+        open
+        onOpenChange={() => {}}
+        defaultStatus="active"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Start a task in progress' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Add task/i }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'active' }),
+    );
+  });
+
   it('submits only changed fields when editing', async () => {
     const onSubmit = jest.fn().mockResolvedValue(undefined);
     render(

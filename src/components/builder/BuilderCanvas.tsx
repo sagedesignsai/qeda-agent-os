@@ -3,13 +3,11 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * Preview, code, and change surfaces for one Builder workspace.
  *
- * NO FOLDER BUTTON HERE
- * ─────────────────────
- * This canvas used to own the folder picker in its identity bar. It does not any
- * more: the picker gates sending a prompt, so it belongs to the conversation and
- * is rendered by BuilderChatPanel beside the Send button. What remains in row 1
- * is identity (left), the surface switch (centre), and the runtime readout
- * (right) — nothing here acts on the workspace, it only describes it.
+ * THE PAGE HEADER OWNS THE WORKSPACE CHROME
+ * ─────────────────────────────────────────
+ * Workspace identity, surface navigation, and runtime status live in the
+ * Builder page header. The canvas starts with the selected surface itself;
+ * workspace is still passed here for sandbox-specific preview behavior.
  *
  * TWO BARS OF CHROME, AND THE SECOND ONE IS OPTIONAL
  * ──────────────────────────────────────────────────
@@ -17,9 +15,8 @@
  * bar, status footer ≈ 100px) before a single pixel of content. Two survive, and
  * they have different jobs:
  *
- *   row 1 (always)   identity → surface switch → workspace actions
- *   row 2 (preview)  viewport → address → preview actions
- *   row 2 (code)     agent status → way back to the conversation
+ *   row 1 (preview)  viewport → address → preview actions
+ *   row 1 (code)     agent status → way back to the conversation
  *
  * The Code surface's second row exists so the editor cannot look like a
  * standalone IDE: while it is open, the bar keeps saying what the agent is
@@ -31,9 +28,8 @@
  * they operate on. There is no row 3: the old status footer restated what the
  * idle state and the address dot already say, so it is gone rather than moved.
  *
- * The surface tabs keep their labels. "Preview / Code / Changes" is the primary
- * navigation of this panel and three glyphs (globe, braces, arrows) are not
- * enough to name it; identity truncates instead.
+ * The surface selector lives in the page header, leaving the canvas to show the
+ * selected surface without repeating the same navigation controls.
  *
  * THE PREVIEW IS EITHER QEDA'S OR THE AGENT'S — AND IT SAYS WHICH
  * ─────────────────────────────────────────────────────────────────
@@ -91,12 +87,7 @@
 
 import { useState } from 'react';
 import {
-  AlertTriangleIcon,
-  CloudIcon,
-  Code2Icon,
   ExternalLinkIcon,
-  GitBranchIcon,
-  GitCompareArrowsIcon,
   Globe2Icon,
   Loader2Icon,
   MessageSquareIcon,
@@ -104,16 +95,13 @@ import {
   PlayIcon,
   RefreshCwIcon,
   SmartphoneIcon,
-  ShieldCheckIcon,
   SquareIcon,
   TabletIcon,
   TriangleAlertIcon,
-  WandSparklesIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
 import { BuilderCodeWorkspace } from '@/components/builder/BuilderCodeWorkspace';
 import { BuilderChangesWorkspace } from '@/components/builder/BuilderChangesWorkspace';
 import {
@@ -123,11 +111,7 @@ import {
   WebPreviewNavigationButton,
   WebPreviewUrl,
 } from '@/components/ai-elements/web-preview';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type {
-  BuilderSurface,
-  BuilderViewport,
-} from '@/hooks/use-builder-workspace';
+import type { BuilderSurface, BuilderViewport } from '@/hooks/use-builder-workspace';
 import type {
   BuilderPreviewOwner,
   BuilderPreviewStatus,
@@ -137,13 +121,11 @@ import type {
   BuilderFileNode,
   BuilderWorkspace,
 } from '@/lib/builder/workspace';
-import type { BuilderConnectionStatus } from '@/lib/builder/types';
 import type { BuilderAgentActivity } from '@/lib/builder/activity';
 
 interface BuilderCanvasProps {
   surface: BuilderSurface;
   viewport: BuilderViewport;
-  onSurfaceChange: (surface: BuilderSurface) => void;
   onViewportChange: (viewport: BuilderViewport) => void;
   /** The address to load — Qeda's own process first, else a detected one. */
   previewUrl: string;
@@ -181,18 +163,9 @@ interface BuilderCanvasProps {
   onFileSaved?: () => void;
   onKeepAll?: () => void;
   onDiscardAll?: () => void;
-  // ── Workspace / runtime identity (merged from the old BuilderWorkspaceHeader) ──
+  // ── Workspace identity ────────────────────────────────────────────────────
   /** The bound workspace, or null when none has been selected. */
   workspace?: BuilderWorkspace | null;
-  /**
-   * Runtime connection status for the status dot.
-   *
-   * The folder picker is deliberately NOT a canvas prop. It gates sending, which
-   * is a conversation concern, so it is owned by BuilderChatPanel and rendered
-   * next to the Send button it enables.
-   */
-  runtimeStatus?: BuilderConnectionStatus | null;
-  runtimeLoading?: boolean;
 }
 
 const AGENT_DOT: Record<BuilderAgentActivity['tone'], string> = {
@@ -398,7 +371,6 @@ function PreviewIdleState({
 export function BuilderCanvas({
   surface,
   viewport,
-  onSurfaceChange,
   onViewportChange,
   previewUrl,
   previewOwner,
@@ -425,8 +397,6 @@ export function BuilderCanvas({
   onKeepAll,
   onDiscardAll,
   workspace = null,
-  runtimeStatus = null,
-  runtimeLoading = false,
 }: BuilderCanvasProps) {
   // Remounting the frame is the only honest "reload" an iframe gives us without
   // reaching into the server: a new key is a new document load.
@@ -442,137 +412,11 @@ export function BuilderCanvas({
   const badge = IDLE_BADGE[previewStatus.state];
   const live = Boolean(previewUrl) && previewStatus.state === 'ready';
 
-  // Runtime dot
-  const runtimeConnected = runtimeStatus?.state === 'connected';
-  const runtimeDot = runtimeLoading
-    ? 'bg-amber-400 animate-pulse'
-    : runtimeConnected
-      ? 'bg-emerald-400'
-      : 'bg-muted-foreground/40';
-  const runtimeLabel = runtimeLoading
-    ? 'Checking'
-    : runtimeConnected
-      ? 'Connected'
-      : runtimeStatus?.state === 'unsupported'
-        ? 'Unsupported'
-        : runtimeStatus?.state === 'error'
-          ? 'Error'
-          : 'Offline';
-
   return (
     <section
       className="flex h-full min-h-0 flex-col bg-muted/20"
       aria-label="Build canvas"
     >
-      {/* ── Row 1: identity · surface switch · runtime readout ──────────────── */}
-      <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-border/50 bg-background/80 px-2 backdrop-blur-sm sm:px-3">
-        {/* Identity. Truncates before anything else; the badges after it are
-            the only fixed-width things in this cluster. */}
-        <div className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
-          <div className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-            <WandSparklesIcon className="size-3" />
-          </div>
-          <span
-            className="max-w-[90px] truncate text-xs font-semibold tracking-tight sm:max-w-[180px]"
-            title={workspace?.directory}
-          >
-            {workspace?.name ?? 'No workspace'}
-          </span>
-          {workspace && (
-            <span className="hidden min-w-0 items-center gap-1 text-xs text-muted-foreground lg:flex">
-              <Separator orientation="vertical" className="h-3" />
-              <GitBranchIcon className="size-3 shrink-0" />
-              <span className="max-w-[120px] truncate">
-                {workspace.branch ?? 'HEAD'}
-              </span>
-              {workspace.dirty && (
-                <span className="flex shrink-0 items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                  <AlertTriangleIcon className="size-3" />
-                  {workspace.changedFileCount}
-                </span>
-              )}
-            </span>
-          )}
-          {workspace && (
-            <Badge
-              variant="outline"
-              className="hidden h-5 shrink-0 items-center gap-1 border-border/70 px-1.5 text-xs font-normal text-muted-foreground md:inline-flex"
-              title={
-                workspace.sandbox
-                  ? 'Builder is working in an ephemeral E2B sandbox. Changes are captured as a patch and applied when the session stops.'
-                  : workspace.worktreePath
-                    ? 'Builder is working in an isolated Git worktree. Your source repository is unchanged until you keep the changes.'
-                    : 'This restored legacy session is working directly in the selected repository.'
-              }
-            >
-              {workspace.sandbox ? (
-                <CloudIcon className="size-3 text-primary" />
-              ) : workspace.worktreePath ? (
-                <ShieldCheckIcon className="size-3 text-emerald-600" />
-              ) : (
-                <AlertTriangleIcon className="size-3 text-amber-600" />
-              )}
-              {workspace.sandbox
-                ? 'E2B sandbox'
-                : workspace.worktreePath
-                  ? 'Isolated worktree'
-                  : 'Direct repository'}
-            </Badge>
-          )}
-        </div>
-
-        {/* Surface switch — the panel's primary navigation, so it keeps its
-            labels and never collapses to glyphs. */}
-        <div className="mx-auto flex-none">
-          <Tabs
-            value={surface}
-            onValueChange={(value) => onSurfaceChange(value as BuilderSurface)}
-          >
-            <TabsList variant="line" className="h-8 gap-0.5 p-0">
-              <TabsTrigger
-                value="preview"
-                className="h-7 flex-none gap-1.5 px-2 text-xs"
-              >
-                <Globe2Icon className="size-3.5" />
-                Preview
-              </TabsTrigger>
-              <TabsTrigger
-                value="code"
-                className="h-7 flex-none gap-1.5 px-2 text-xs"
-              >
-                <Code2Icon className="size-3.5" />
-                Code
-              </TabsTrigger>
-              <TabsTrigger
-                value="changes"
-                className="h-7 flex-none gap-1.5 px-2 text-xs"
-              >
-                <GitCompareArrowsIcon className="size-3.5" />
-                Changes
-                {changes.length > 0 && (
-                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 text-xs leading-none tabular-nums text-muted-foreground">
-                    {changes.length}
-                  </span>
-                )}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
-
-        {/* Runtime readout, and nothing else. The folder picker used to sit here
-            too, but it is the action that gates sending — a conversation
-            concern — so it lives beside the Send button instead. With it gone the
-            right cluster is a single passive readout, so it holds the far edge
-            and stops crowding the surface tabs. */}
-        <div
-          className="ml-auto hidden shrink-0 items-center gap-1 px-1 text-xs text-muted-foreground lg:flex"
-          title={runtimeStatus?.message ?? runtimeLabel}
-        >
-          <span className={`size-1.5 rounded-full ${runtimeDot}`} />
-          <span>{runtimeLabel}</span>
-        </div>
-      </div>
-
       {surface === 'preview' ? (
         // No padding: the preview is the surface, not a card sitting on one.
         <div className="flex min-h-0 flex-1 flex-col">

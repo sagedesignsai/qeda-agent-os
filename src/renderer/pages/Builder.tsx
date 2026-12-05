@@ -8,19 +8,18 @@
  * ─────────────
  * Builder reads the same `?project=` lens as Tasks/Terminal/Chat, because the
  * project model is the only place the app knows a repository path. The scope
- * does two things here and nothing more: it is shown (chip + crumb), and it
+ * does two things here and nothing more: it is shown in the Builder toolbar and
  * pre-fills the folder picker with `repo_path`. It never binds that directory
  * on its own — the user still confirms a folder in the OS dialog and main still
  * proves it is a git repo, so the "a run happens only in a folder you chose"
  * guarantee in `main/builder/workspace.ts` is untouched.
  *
- * ONE OWNER FOR THE FOLDER PICKER
- * ──────────────────────────────
- * `chooseWorkspace` is handed to exactly one component: the chat panel. It gates
- * sending a prompt, so it belongs beside the Send button it enables rather than
- * in the canvas chrome, where it was a folder button nobody was looking at while
- * typing. The canvas still receives `builderSession.workspace` — it renders the
- * repo name, branch, and dirty count — but no longer owns the action.
+ * THE WORKSPACE PICKER IS SHARED, NOT DUPLICATED
+ * ──────────────────────────────────────────────
+ * The toolbar provides persistent workspace identity and quick access to the
+ * folder picker; the chat composer keeps its contextual picker beside Send.
+ * Both use the same guarded `chooseWorkspace` flow. The canvas receives the
+ * workspace only for sandbox-specific preview behavior.
  *
  * `BuilderWorkspaceHeader`, the standalone header this page once described, is
  * deleted: it was imported nowhere, and keeping a second identity component
@@ -28,21 +27,19 @@
  *
  * WHAT THIS PAGE CONTRIBUTES
  * ──────────────────────────
- * The page header and full-workspace welcome state live here. The resizable
- * chat/canvas split and compact-width tab switch appear only after a session and
- * workspace are restored or created, so the empty route never renders editor
- * chrome that has nothing to inspect.
+ * The page header and working chat/canvas surface are present from the start.
+ * New sessions use the conversation's empty state for first-prompt guidance and
+ * setup; the canvas remains available for preview, code, and change review.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { PageHeader } from '@/components/PageHeader';
 import { BuilderCanvas } from '@/components/builder/BuilderCanvas';
 import { BuilderChatPanel } from '@/components/builder/BuilderChatPanel';
+import { BuilderMainHeader } from '@/components/builder/BuilderMainHeader';
 import { BuilderSessionSwitcher } from '@/components/builder/BuilderSessionSwitcher';
-import { BuilderWelcome } from '@/components/builder/BuilderWelcome';
 
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { describeBuilderActivity } from '@/lib/builder/activity';
@@ -171,6 +168,7 @@ export default function Builder() {
 
   const [pendingWorkspaceSwitch, setPendingWorkspaceSwitch] = useState<{
     defaultPath?: string | null;
+    codeProjectPath?: string;
   } | null>(null);
   const [confirmDiscardSession, setConfirmDiscardSession] = useState(false);
 
@@ -204,7 +202,7 @@ export default function Builder() {
 
   /**
    * Changing folders tears down the current session and its worktree, so ask
-   * before doing it. The welcome screen has no session yet and therefore goes
+   * before doing it. A first session has no session yet and therefore goes
    * straight to the picker.
    */
   const chooseWorkspace = useCallback(
@@ -226,11 +224,11 @@ export default function Builder() {
   );
 
   /**
-   * The welcome composer's Send is a one-shot start: confirm a folder, create
-   * the session, then submit the draft the user already wrote. Cancelling the
-   * folder picker (or failing to create a session) leaves the draft intact.
+   * A first prompt is a one-shot start: confirm a folder, create the session,
+   * then submit the draft the user already wrote. Cancelling the folder picker
+   * (or failing to create a session) leaves the draft intact.
    */
-  const startBuildFromWelcome = useCallback(
+  const startBuildFromPrompt = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || builderSession.creating) return;
@@ -252,9 +250,13 @@ export default function Builder() {
 
   const openCodeProject = useCallback(
     (codeProject: CodeProject) => {
+      if (builderSession.session) {
+        setPendingWorkspaceSwitch({ codeProjectPath: codeProject.directory });
+        return;
+      }
       void createBuilderSession(codeProject.directory);
     },
-    [createBuilderSession],
+    [builderSession.session, createBuilderSession],
   );
 
   const openCodeProjectTerminal = useCallback(
@@ -296,7 +298,7 @@ export default function Builder() {
           parentDirectory,
         });
         if (codeProject) {
-          await createBuilderSession(codeProject.directory);
+          openCodeProject(codeProject);
         }
       } catch (error) {
         toast.error(
@@ -306,7 +308,7 @@ export default function Builder() {
         );
       }
     },
-    [createBuilderSession, provisionCodeProjectAction],
+    [openCodeProject, provisionCodeProjectAction],
   );
 
   const linkExistingCodeProject = useCallback(
@@ -436,7 +438,7 @@ export default function Builder() {
       focusPromptSignal={promptFocusSignal}
       creatingSession={builderSession.creating}
       running={builderSession.running}
-      sessionError={builderSession.error}
+      sessionError={builderSession.error || codeProjectsError}
       pendingResponse={builderSession.pendingResponse}
       models={builderModels.models}
       selectedModel={builderModels.selected}
@@ -446,6 +448,7 @@ export default function Builder() {
       onChooseWorkspace={chooseWorkspace}
       onModelChange={(value) => void builderModels.select(value)}
       onSend={builderSession.sendPrompt}
+      onStartBuild={(text) => void startBuildFromPrompt(text)}
       onAbort={builderSession.abort}
       onDisconnectSession={() => void disconnectSession()}
       onDiscardSession={() => setConfirmDiscardSession(true)}
@@ -460,7 +463,6 @@ export default function Builder() {
     <BuilderCanvas
       surface={workspace.surface}
       viewport={workspace.viewport}
-      onSurfaceChange={workspace.setSurface}
       onViewportChange={workspace.setViewport}
       previewUrl={previewUrl}
       previewOwner={previewOwner}
@@ -495,11 +497,7 @@ export default function Builder() {
       changesLoading={builderChanges.loading}
       keeping={builderChanges.keeping}
       discarding={builderChanges.discarding}
-      // Workspace identity (name/branch/dirty) lives in the canvas bar; the
-      // folder picker itself lives in the chat panel, next to Send.
       workspace={builderSession.workspace}
-      runtimeStatus={runtime.status}
-      runtimeLoading={runtime.loading}
       // Keep / Discard are wired through the changes hook so the diff list and
       // tree refresh after the operation instead of going stale.
       onKeepAll={
@@ -513,51 +511,48 @@ export default function Builder() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      <PageHeader
-        crumbs={[
-          { label: 'Builder' },
-          ...(projectName ? [{ label: projectName }] : []),
-        ]}
-        meta={
-          <div className="flex items-center gap-2">
-            <BuilderSessionSwitcher />
-          </div>
+      <BuilderMainHeader
+        projectName={activeProjectName}
+        projectRepoPath={activeProject?.repo_path ?? null}
+        projectId={activeProjectId}
+        codeProjects={projectCodebases}
+        codeProjectsLoading={codeProjectsLoading}
+        codeProjectsBusy={codeProjectsBusy || builderSession.creating}
+        indexingId={indexingId}
+        workspace={builderSession.workspace}
+        surface={workspace.surface}
+        onSurfaceChange={workspace.setSurface}
+        changesCount={builderChanges.changes.length}
+        previewUrl={previewUrl || null}
+        previewStarting={preview.starting}
+        canStartPreview={Boolean(builderSession.workspace) && !sandboxActive}
+        runtimeStatus={runtime.status}
+        runtimeLoading={runtime.loading}
+        onChooseWorkspace={(defaultPath) => void chooseWorkspace(defaultPath)}
+        onLinkExistingCodeProject={(defaultPath) =>
+          void linkExistingCodeProject(defaultPath)
         }
+        onOpenCodeProject={openCodeProject}
+        onOpenTerminal={(codeProject) =>
+          void openCodeProjectTerminal(codeProject)
+        }
+        onProvisionCodeProject={(input) => void provisionCodeProject(input)}
+        onIndexCodeProject={(id) => void runCodeProjectIndex(id)}
+        onStartPreview={() =>
+          void preview.start(
+            workspace.previewCommand.trim()
+              ? { command: workspace.previewCommand.trim() }
+              : {},
+          )
+        }
+        onOpenPreview={preview.openExternal}
+        sessionSwitcher={<BuilderSessionSwitcher />}
       />
 
       {builderSession.restoring ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
           Restoring your Builder workspace…
         </div>
-      ) : !builderSession.session || !builderSession.workspace ? (
-        <BuilderWelcome
-          status={runtime.status}
-          runtimeLoading={runtime.loading}
-          projectName={activeProjectName}
-          projectRepoPath={activeProject?.repo_path ?? null}
-          prompt={workspace.prompt}
-          onPromptChange={workspace.setPrompt}
-          onSubmitPrompt={(text) => void startBuildFromWelcome(text)}
-          creatingSession={builderSession.creating}
-          error={builderSession.error || codeProjectsError}
-          projectId={activeProject?.id ?? null}
-          codeProjects={projectCodebases}
-          codeProjectsLoading={codeProjectsLoading}
-          codeProjectsBusy={codeProjectsBusy || builderSession.creating}
-          indexingId={indexingId}
-          onOpenCodeProject={openCodeProject}
-          onOpenTerminal={(codeProject) =>
-            void openCodeProjectTerminal(codeProject)
-          }
-          onProvisionCodeProject={(input) => void provisionCodeProject(input)}
-          onIndexCodeProject={(id) => void runCodeProjectIndex(id)}
-          onChooseWorkspace={(defaultPath) => {
-            void chooseWorkspace(defaultPath);
-          }}
-          onLinkExistingCodeProject={(defaultPath) =>
-            void linkExistingCodeProject(defaultPath)
-          }
-        />
       ) : isCompact ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Tabs
@@ -628,9 +623,13 @@ export default function Builder() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                const target = pendingWorkspaceSwitch?.defaultPath;
+                const pending = pendingWorkspaceSwitch;
                 setPendingWorkspaceSwitch(null);
-                void openWorkspace(target);
+                if (pending?.codeProjectPath) {
+                  void createBuilderSession(pending.codeProjectPath);
+                } else {
+                  void openWorkspace(pending?.defaultPath);
+                }
               }}
             >
               Switch workspace

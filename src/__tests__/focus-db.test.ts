@@ -9,7 +9,13 @@
 import Database from 'better-sqlite3';
 import { useTestDatabase } from '../main/db/client';
 import { applyMigrations } from '../main/db/schema';
-import { createTask, getTask, updateTask } from '../main/db/tasks';
+import {
+  createTask,
+  getTask,
+  listTasks,
+  reorderTasks,
+  updateTask,
+} from '../main/db/tasks';
 import {
   createStep,
   createSteps,
@@ -56,6 +62,23 @@ describe('focus system data layer', () => {
 
     updateTask(task.id, { estimate_mins: 45 });
     expect(getTask(task.id)?.estimate_mins).toBe(45);
+  });
+
+  it('persists task lane order as one board update', () => {
+    const first = createTask({ title: 'First' });
+    const second = createTask({ title: 'Second' });
+    const active = createTask({ title: 'Active', status: 'active' });
+
+    reorderTasks([
+      { id: second.id, status: 'backlog', position: 0 },
+      { id: first.id, status: 'backlog', position: 1 },
+      { id: active.id, status: 'active', position: 0 },
+    ]);
+
+    expect(listTasks({ status: 'backlog' }).map((task) => task.title)).toEqual([
+      'Second',
+      'First',
+    ]);
   });
 
   // ── steps ───────────────────────────────────────────────────────────────────

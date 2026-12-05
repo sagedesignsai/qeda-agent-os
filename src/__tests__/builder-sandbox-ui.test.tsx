@@ -35,30 +35,11 @@ const idleStatus = {
 };
 
 describe('BuilderCanvas sandbox mode', () => {
-  it('labels the workspace as an E2B sandbox', () => {
-    render(
-      <BuilderCanvas
-        surface="changes"
-        viewport="desktop"
-        onSurfaceChange={jest.fn()}
-        onViewportChange={jest.fn()}
-        previewUrl=""
-        previewOwner={null}
-        previewStatus={idleStatus}
-        workspace={sandboxWorkspace}
-      />,
-    );
-
-    expect(screen.getByText('E2B sandbox')).toBeInTheDocument();
-    expect(screen.queryByText('Isolated worktree')).not.toBeInTheDocument();
-  });
-
   it('keeps Keep and Discard disabled even when handlers are supplied', () => {
     render(
       <BuilderCanvas
         surface="changes"
         viewport="desktop"
-        onSurfaceChange={jest.fn()}
         onViewportChange={jest.fn()}
         previewUrl=""
         previewOwner={null}
@@ -87,7 +68,6 @@ describe('BuilderCanvas sandbox mode', () => {
       <BuilderCanvas
         surface="preview"
         viewport="desktop"
-        onSurfaceChange={jest.fn()}
         onViewportChange={jest.fn()}
         previewUrl=""
         previewOwner={null}

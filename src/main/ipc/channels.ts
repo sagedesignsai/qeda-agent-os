@@ -1922,6 +1922,16 @@ export interface IpcChannels {
     >;
     res: void;
   };
+  'tasks:reorder': {
+    req: {
+      updates: Array<{
+        id: string;
+        status: Task['status'];
+        position: number;
+      }>;
+    };
+    res: void;
+  };
   'tasks:delete': { req: { id: string }; res: void };
   /**
    * A task was created, updated, or deleted — re-fetch.
