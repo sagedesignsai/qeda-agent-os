@@ -166,6 +166,8 @@ describe('Showcase Studio addons', () => {
       />,
     );
 
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.click(screen.getByRole('button', { name: 'Emerald Aurora' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
 
@@ -200,13 +202,22 @@ describe('Showcase Studio addons', () => {
         'Fine-tune the look before applying it to your canvas.',
       ),
     ).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Generator/i }));
     fireEvent.click(screen.getByRole('tab', { name: /Generator/i }));
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Adjust' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Adjust' }));
     fireEvent.click(
       screen.getByRole('combobox', { name: 'Generator style' }),
     );
     fireEvent.click(screen.getByRole('option', { name: 'Plasma Shader' }));
     expect(screen.getByText('Plasma shader')).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.click(screen.getByRole('button', { name: 'Neon Plasma' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
 

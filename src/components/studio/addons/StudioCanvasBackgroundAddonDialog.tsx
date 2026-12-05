@@ -147,27 +147,6 @@ export function StudioCanvasBackgroundAddonDialog({
                 genConfig={genConfig}
                 classicCss={activeClassicCss}
               />
-              <BackgroundPresetsGallery
-                mode={mode}
-                onModeChange={setMode}
-                genConfig={genConfig}
-                currentSerializedGen={currentSerializedGen}
-                classicBackground={classicBackground}
-                onSelectGenerativePreset={(config) => {
-                  setMode('generative');
-                  setGenConfig(config);
-                }}
-                onSelectClassicPreset={(value) => {
-                  setMode('classic');
-                  setClassicBackground(value);
-                }}
-                onToggleAnimated={(animated) =>
-                  setGenConfig((current) => ({ ...current, animated }))
-                }
-                onRandomize={() =>
-                  setGenConfig((current) => randomizeGenerativeConfig(current))
-                }
-              />
             </section>
 
             <BackgroundInspectorSidebar
@@ -179,6 +158,31 @@ export function StudioCanvasBackgroundAddonDialog({
               onApplyPalette={applyPalette}
               onUpdatePaletteColor={updatePaletteColor}
               onClassicChange={setClassicBackground}
+              treatments={
+                <BackgroundPresetsGallery
+                  mode={mode}
+                  onModeChange={setMode}
+                  genConfig={genConfig}
+                  currentSerializedGen={currentSerializedGen}
+                  classicBackground={classicBackground}
+                  onSelectGenerativePreset={(config) => {
+                    setMode('generative');
+                    setGenConfig(config);
+                  }}
+                  onSelectClassicPreset={(value) => {
+                    setMode('classic');
+                    setClassicBackground(value);
+                  }}
+                  onToggleAnimated={(animated) =>
+                    setGenConfig((current) => ({ ...current, animated }))
+                  }
+                  onRandomize={() =>
+                    setGenConfig((current) =>
+                      randomizeGenerativeConfig(current),
+                    )
+                  }
+                />
+              }
             />
           </div>
         </TooltipProvider>
