@@ -256,12 +256,14 @@ export function convertTakeToTracks(take: StudioTake): TimelineTrack[] {
     });
   }
 
-  // Keep the effects and captions lanes available for authoring. Media lanes
-  // represent actual source media, so don't show empty video/audio lanes for a
-  // blank project; media insertion creates the appropriate lanes as needed.
+  // Always keep the core tracks (effects, captions, video, audio) even when
+  // empty, so the timeline structure is stable. Filter out optional tracks
+  // like overlays that are only added when they have content.
   const coreTrackIds = new Set([
     EFFECTS_TRACK_ID,
     CAPTIONS_TRACK_ID,
+    VIDEO_TRACK_ID,
+    AUDIO_TRACK_ID,
   ]);
   return tracks.filter((track) => coreTrackIds.has(track.id) || track.clips.length > 0);
 }
@@ -282,11 +284,6 @@ function buildVideoClips(
   sourceDurationMs: number,
   cuts: readonly RippleCut[],
 ): TimelineClip[] {
-  // A legacy recording lane represents the take's source media. Blank Canvas
-  // projects have a duration for their composition, but no source video to
-  // project (and therefore no microphone audio to mirror from it).
-  if (!take.videoPath) return [];
-
   const segments = keptSegments(sourceDurationMs, cuts);
   const clips: TimelineClip[] = [];
   let compCursor = 0;

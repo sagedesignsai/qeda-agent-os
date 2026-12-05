@@ -870,18 +870,19 @@ function buildPrimitiveOps(
     const payload = clip.payload?.primitive;
     if (!payload) continue;
 
-    // A missing pin hides the clip. A fallback renders the newest installed version.
-    const resolution = registry.resolvePinned(payload.primitiveId, payload.primitiveVersion);
-    if (resolution.status === 'missing') continue;
-    const manifest = resolution.manifest;
-    const entry = manifest.execution.entry;
+    const manifest =
+      registry.get(payload.primitiveId, payload.primitiveVersion) ??
+      registry.get(payload.primitiveId);
+    const entry = manifest?.execution.entry ?? payload.primitiveId;
     const handler = getNativePrimitiveHandler(entry);
-    const isCode = manifest.kind === 'code';
+    const isCode = manifest?.kind === 'code';
     if (!handler && !isCode) continue;
 
-    const vars = resolvePrimitiveVars(manifest, payload.vars).vars;
-    const layer: PrimitiveLayer = manifest.layer ?? handler?.layer ?? 'overlay';
-    const space = manifest.space ?? handler?.space ?? 'screen';
+    const vars = manifest
+      ? resolvePrimitiveVars(manifest, payload.vars).vars
+      : { ...payload.vars };
+    const layer: PrimitiveLayer = manifest?.layer ?? handler?.layer ?? 'overlay';
+    const space = manifest?.space ?? handler?.space ?? 'screen';
 
     const durationMs = Math.max(1, clip.durationMs);
     const progress = clamp01(localTimeMs / durationMs);

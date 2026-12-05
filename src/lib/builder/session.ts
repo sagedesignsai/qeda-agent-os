@@ -17,8 +17,6 @@ export interface BuilderSessionSummary {
   id: string;
   title: string;
   createdAt: number;
-  /** ACP agent profile id this session runs, when it is ACP-backed. */
-  acpAgent?: string | null;
 }
 
 /** A created session together with the workspace it is bound to. */
@@ -85,17 +83,6 @@ export type BuilderSessionEvent =
       callId: string;
       error: string;
     })
-  /**
-   * A chunk of live shell output, already coalesced by the engine. `callId`
-   * groups chunks under the tool call (and therefore the command) that produced
-   * them, so the console can show a block per command while it is still running.
-   */
-  | (BuilderSessionEventBase & {
-      type: 'console-output';
-      callId: string;
-      stream: 'stdout' | 'stderr';
-      text: string;
-    })
   | (BuilderSessionEventBase & {
       type: 'permission';
       request: BuilderPermissionRequest;
@@ -149,7 +136,7 @@ export interface BuilderSessionHistoryEntry {
   worktree_path: string | null;
   workspace_name: string;
   branch: string | null;
-  engine: 'local' | 'opencode' | 'opencode-sandbox' | 'acp';
+  engine: 'local' | 'opencode' | 'opencode-sandbox';
   status: 'active' | 'detached' | 'discarded' | 'orphaned';
   created_at: number;
   ended_at: number | null;

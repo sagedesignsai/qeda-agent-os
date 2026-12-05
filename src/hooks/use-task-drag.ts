@@ -21,17 +21,12 @@
 
 import { useCallback, useRef, useState } from 'react';
 import type { Task } from '@/main/ipc/channels';
-import type { TaskBoardDropTarget } from '@/lib/task-board-order';
 
 export const TASK_DRAG_MIME = 'application/x-qeda-task';
 
 export interface UseTaskDragOptions {
-  /** Called with the dropped task id, destination column and optional card placement. */
-  onDrop: (
-    taskId: string,
-    to: Task['status'],
-    target?: TaskBoardDropTarget,
-  ) => void;
+  /** Called with the dropped task id and its destination column. */
+  onDrop: (taskId: string, to: Task['status']) => void;
 }
 
 export interface UseTaskDragReturn {
@@ -39,8 +34,6 @@ export interface UseTaskDragReturn {
   draggingId: string | null;
   /** Column currently hovered, or null. Drives the drop-target highlight. */
   overColumn: Task['status'] | null;
-  /** Card insertion point currently hovered, or null for empty column space. */
-  dropTarget: TaskBoardDropTarget | null;
   /** Spread onto a draggable card. */
   getCardProps: (taskId: string) => {
     draggable: true;
@@ -61,7 +54,6 @@ export interface UseTaskDragReturn {
 export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<Task['status'] | null>(null);
-  const [dropTarget, setDropTarget] = useState<TaskBoardDropTarget | null>(null);
 
   // `dragover` fires repeatedly and `drop` only once, but reading the id back
   // out of `dataTransfer` is unreliable mid-drag in some browsers, so it is
@@ -72,35 +64,7 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
     draggingIdRef.current = null;
     setDraggingId(null);
     setOverColumn(null);
-    setDropTarget(null);
   }, []);
-
-  const getDropTarget = useCallback(
-    (e: React.DragEvent): TaskBoardDropTarget | null => {
-      const target = (e.target as Element).closest<HTMLElement>('[data-task-id]');
-      const taskId = target?.dataset.taskId;
-      if (!target || !taskId || taskId === draggingIdRef.current) return null;
-
-      const bounds = target.getBoundingClientRect();
-      return {
-        taskId,
-        placement:
-          e.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
-      };
-    },
-    [],
-  );
-
-  const updateDropTarget = useCallback(
-    (next: TaskBoardDropTarget | null) => {
-      setDropTarget((prev) =>
-        prev?.taskId === next?.taskId && prev?.placement === next?.placement
-          ? prev
-          : next,
-      );
-    },
-    [],
-  );
 
   const getCardProps = useCallback(
     (taskId: string) => ({
@@ -108,13 +72,12 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
       onDragStart: (e: React.DragEvent) => {
         draggingIdRef.current = taskId;
         setDraggingId(taskId);
-        updateDropTarget(null);
         e.dataTransfer.setData(TASK_DRAG_MIME, taskId);
         e.dataTransfer.effectAllowed = 'move';
       },
       onDragEnd: endDrag,
     }),
-    [endDrag, updateDropTarget],
+    [endDrag],
   );
 
   const getColumnProps = useCallback(
@@ -127,13 +90,11 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         setOverColumn(status);
-        updateDropTarget(getDropTarget(e));
       },
       onDragEnter: (e: React.DragEvent) => {
         if (!e.dataTransfer.types.includes(TASK_DRAG_MIME)) return;
         e.preventDefault();
         setOverColumn(status);
-        updateDropTarget(getDropTarget(e));
       },
       onDragLeave: (e: React.DragEvent) => {
         // dragleave also fires when moving between child cards, so ignore it
@@ -141,7 +102,6 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
         const next = e.relatedTarget as Node | null;
         if (next && e.currentTarget.contains(next)) return;
         setOverColumn((prev) => (prev === status ? null : prev));
-        updateDropTarget(null);
       },
       onDrop: (e: React.DragEvent) => {
         // Same type gate as `dragover`. Without it a *foreign* drop (a file, a
@@ -155,19 +115,11 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
         e.preventDefault();
         const id =
           e.dataTransfer.getData(TASK_DRAG_MIME) || draggingIdRef.current;
-        const targetId = (e.target as Element)
-          .closest<HTMLElement>('[data-task-id]')
-          ?.dataset.taskId;
-        const target = getDropTarget(e);
         endDrag();
-        if (targetId && targetId === id) return;
-        if (id) {
-          if (target) onDrop(id, status, target);
-          else onDrop(id, status);
-        }
+        if (id) onDrop(id, status);
       },
     }),
-    [endDrag, getDropTarget, onDrop, updateDropTarget],
+    [endDrag, onDrop],
   );
 
   const isDragging = useCallback(
@@ -175,12 +127,5 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions): UseTaskDragReturn {
     [draggingId],
   );
 
-  return {
-    draggingId,
-    overColumn,
-    dropTarget,
-    getCardProps,
-    getColumnProps,
-    isDragging,
-  };
+  return { draggingId, overColumn, getCardProps, getColumnProps, isDragging };
 }

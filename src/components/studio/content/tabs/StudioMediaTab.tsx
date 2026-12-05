@@ -65,9 +65,7 @@ const PROJECT_MEDIA_EXTENSIONS = [
 
 interface StudioMediaTabProps {
   takes: StudioTakeSummary[];
-  mediaAssets?: StudioMediaAsset[];
   onAddClip: (clip: ContentItemPayload) => void;
-  onImportMediaAssets?: (assets: StudioMediaAsset[]) => Promise<void>;
   onNewRecording?: () => void;
   projectId?: string | null;
 }
@@ -94,9 +92,7 @@ function formatDuration(ms: number): string {
 
 export function StudioMediaTab({
   takes,
-  mediaAssets = [],
   onAddClip,
-  onImportMediaAssets,
   onNewRecording,
   projectId,
 }: StudioMediaTabProps) {
@@ -139,25 +135,6 @@ export function StudioMediaTab({
     };
   };
 
-  const registerImportedAssets = async (assets: ImportedAsset[]) => {
-    setImportedAssets((prev) => [
-      ...assets.filter((asset) => !prev.some((entry) => entry.id === asset.id)),
-      ...prev,
-    ]);
-    await onImportMediaAssets?.(
-      assets.map((asset) => ({
-        id: asset.id,
-        name: asset.name,
-        path: asset.path,
-        projectId: asset.projectId,
-        webPath: asset.webPath,
-        kind: asset.type,
-        durationMs: asset.durationMs,
-        addedAt: Date.now(),
-      })),
-    );
-  };
-
   const handleProjectFilesSelected = async (files: ProjectFileSelection[]) => {
     const importable = files.filter(
       (file): file is ProjectFileSelection & {
@@ -180,7 +157,7 @@ export function StudioMediaTab({
           }),
         ),
       );
-      await registerImportedAssets(newAssets);
+      setImportedAssets((prev) => [...newAssets, ...prev]);
       toast.success(`Added ${newAssets.length} project media file(s)`);
     } catch (error) {
       console.error('Failed to copy project media:', error);
@@ -197,7 +174,7 @@ export function StudioMediaTab({
         kind: 'image',
         sizeBytes: res.sizeBytes,
       });
-      await registerImportedAssets([newAsset]);
+      setImportedAssets((prev) => [newAsset, ...prev]);
     } catch (error) {
       console.error('Failed to copy downloaded media:', error);
       toast.error('Failed to copy downloaded media into the project');
@@ -234,7 +211,7 @@ export function StudioMediaTab({
           durationMs: f.type === 'image' ? 5000 : 15000, // Default duration
         }));
 
-        await registerImportedAssets(newAssets);
+        setImportedAssets((prev) => [...newAssets, ...prev]);
         toast.success(`Imported ${res.files.length} media asset(s)`);
       }
     } catch {
@@ -270,7 +247,7 @@ export function StudioMediaTab({
           }),
         );
 
-        await registerImportedAssets(newAssets);
+        setImportedAssets((prev) => [...newAssets, ...prev]);
         toast.success(`Imported ${dropped.length} media asset(s)`);
       } catch (error) {
         console.error('Failed to import dropped media:', error);
@@ -279,26 +256,11 @@ export function StudioMediaTab({
     }
   };
 
-  const filteredTakes = takes.filter(
-    (take) =>
-      Boolean(take.videoPath) &&
-      take.title.toLowerCase().includes(searchQuery.toLowerCase()),
+  const filteredTakes = takes.filter((t) =>
+    t.title.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
-  const registeredAssets: ImportedAsset[] = [
-    ...mediaAssets.map((asset) => ({
-      id: asset.id,
-      name: asset.name,
-      path: asset.path,
-      projectId: asset.projectId,
-      webPath: asset.webPath,
-      type: asset.kind,
-      sizeBytes: 0,
-      durationMs: asset.durationMs,
-    })),
-    ...importedAssets,
-  ].filter((asset, index, all) => all.findIndex((entry) => entry.id === asset.id) === index);
-  const filteredImported = registeredAssets.filter((a) =>
+  const filteredImported = importedAssets.filter((a) =>
     a.name.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
@@ -383,11 +345,7 @@ export function StudioMediaTab({
                 key={asset.id}
                 id={asset.id}
                 title={asset.name}
-                subtitle={
-                  asset.sizeBytes > 0
-                    ? `${(asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
-                    : asset.type
-                }
+                subtitle={`${(asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB`}
                 badge={formatDuration(asset.durationMs)}
                 previewNode={
                   asset.type === 'video' ? (

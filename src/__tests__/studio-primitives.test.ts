@@ -24,7 +24,6 @@ import {
 } from '../lib/studio/primitives/registry';
 import {
   insertPrimitive,
-  planPrimitiveInsertion,
   setPrimitiveVars,
 } from '../lib/studio/editing/primitives';
 import { addClip } from '../lib/studio/editing/clips';
@@ -296,94 +295,6 @@ describe('materializePrimitive', () => {
     if (!native.success) return;
     const result = materializePrimitive(native.manifest, {});
     expect(result.success).toBe(false);
-  });
-});
-
-describe('pinned primitive resolution', () => {
-  it('resolves an exact pin, degrades to the newest installed version, and reports missing', () => {
-    const registry = createPrimitiveRegistry({ builtin: [CORE_PACK] });
-    const base = lowerThird();
-
-    expect(registry.resolvePinned(base.id, base.version)).toMatchObject({
-      status: 'exact',
-      manifest: { id: base.id, version: base.version },
-    });
-    expect(registry.resolvePinned(base.id, '9.9.9')).toMatchObject({
-      status: 'fallback',
-      requestedVersion: '9.9.9',
-      manifest: { id: base.id, version: base.version },
-    });
-    expect(registry.resolvePinned('nope/nope', '1.0.0')).toEqual({
-      status: 'missing',
-      requestedVersion: '1.0.0',
-    });
-  });
-
-  it('refuses to edit a clip whose pinned version is no longer installed', () => {
-    const native = CORE_PACK.primitives.find((m) => m.kind === 'native')!;
-    const inserted = insertPrimitive(emptyTake(), { primitiveId: native.id });
-    const clipId = inserted.clipIds![0];
-
-    const newerOnly = createPrimitiveRegistry({
-      builtin: [],
-      packs: [
-        {
-          id: 'qeda.core',
-          name: 'Test pack',
-          version: '2.0.0',
-          license: 'MIT',
-          primitives: [{ ...native, version: '2.0.0' }],
-        },
-      ],
-    });
-    const before = clipsOf(inserted.take)[0].payload;
-    const result = setPrimitiveVars(
-      inserted.take,
-      { clipId, vars: { title: 'Changed' } },
-      newerOnly,
-    );
-
-    expect(result.error).toMatch(/is not available/);
-    expect(clipsOf(result.take)[0].payload).toEqual(before);
-  });
-
-  it('reports a clip whose pack is gone entirely as missing and refuses edits', () => {
-    const native = CORE_PACK.primitives.find((m) => m.kind === 'native')!;
-    const inserted = insertPrimitive(emptyTake(), { primitiveId: native.id });
-
-    const empty = createPrimitiveRegistry({ builtin: [] });
-    const result = setPrimitiveVars(
-      inserted.take,
-      { clipId: inserted.clipIds![0], vars: { title: 'Changed' } },
-      empty,
-    );
-    expect(result.error).toMatch(/not installed/);
-  });
-});
-
-describe('planPrimitiveInsertion', () => {
-  it('plans a native primitive as one primitive clip on the overlays track', () => {
-    const native = CORE_PACK.primitives.find((m) => m.kind === 'native')!;
-    const plan = planPrimitiveInsertion(native);
-
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-    expect(plan.clips).toHaveLength(1);
-    expect(plan.clips[0]).toMatchObject({
-      trackType: 'overlays',
-      itemType: 'primitive',
-      startMs: 0,
-      payload: {
-        primitive: { primitiveId: native.id, primitiveVersion: native.version },
-      },
-    });
-  });
-
-  it('rejects unknown variables with the same wording as insertion', () => {
-    const native = CORE_PACK.primitives.find((m) => m.kind === 'native')!;
-    const plan = planPrimitiveInsertion(native, { nope: 1 });
-    expect(plan.ok).toBe(false);
-    if (!plan.ok) expect(plan.error).toMatch(/Unknown variable/);
   });
 });
 

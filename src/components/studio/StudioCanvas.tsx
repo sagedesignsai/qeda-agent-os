@@ -210,19 +210,6 @@ function studioClipCanvasGeometry(
   return { frame, bbox, transform, origin, baseCenter };
 }
 
-function isCanvasTransformableClip(
-  clip: TimelineTrack['clips'][number] | undefined,
-  track: TimelineTrack | undefined,
-): boolean {
-  if (!clip || !track) return false;
-  return (
-    Boolean(clip.payload?.primitive) ||
-    track.type === 'video' ||
-    track.type === 'overlays' ||
-    (track.type === 'captions' && clip.itemType === 'text')
-  );
-}
-
 function activeVideoAspectAtTime(
   tracks: readonly TimelineTrack[],
   timeMs: number,
@@ -307,7 +294,6 @@ export function StudioCanvas({
     durationMs: editorDurationMs,
     isMultiTrack,
     playbackRate,
-    currentTimeMs,
   } = useTimelineState();
   const playbackDurationMs = isMultiTrack ? editorDurationMs : durationMs;
   const isMultiTrackRef = useRef(isMultiTrack);
@@ -478,9 +464,12 @@ export function StudioCanvas({
   const [selectedClipActive, setSelectedClipActive] = useState(() => {
     const selected = selectedTimelineClip;
     const time = timelineStore.getState().currentTimeMs;
+    const isTransformableClip =
+      selected?.track.type === 'video' ||
+      selected?.track.type === 'overlays' ||
+      (selected?.track.type === 'captions' && selected.clip.itemType === 'text');
     return Boolean(
-      selected &&
-      isCanvasTransformableClip(selected.clip, selected.track) &&
+      isTransformableClip &&
       selected.track.visible &&
       time >= selected.clip.startMs &&
       time < selected.clip.startMs + selected.clip.durationMs,
@@ -523,9 +512,12 @@ export function StudioCanvas({
   useEffect(() => {
     const selected = selectedTimelineClip;
     const evaluateActive = (timeMs: number) => {
+      const isTransformableClip =
+        selected?.track.type === 'video' ||
+        selected?.track.type === 'overlays' ||
+        (selected?.track.type === 'captions' && selected.clip.itemType === 'text');
       const next = Boolean(
-        selected &&
-        isCanvasTransformableClip(selected.clip, selected.track) &&
+        isTransformableClip &&
         selected.track.visible &&
         timeMs >= selected.clip.startMs &&
         timeMs < selected.clip.startMs + selected.clip.durationMs,
@@ -1369,13 +1361,12 @@ export function StudioCanvas({
     if (!hit) {
       for (const item of [...evaluated.overlays].reverse()) {
         const { track, clip } = item;
-        const isPrimitive = Boolean(clip.payload?.primitive);
         const asset = clip.payload?.mediaAssetId
           ? clipAssetsRef.current.get(clip.payload.mediaAssetId) ??
             mediaAssets.find((candidate) => candidate.id === clip.payload?.mediaAssetId)
           : overlayAssetsRef.current.get(clip.id);
-        const sourceWidth = isPrimitive ? canvasDims.width : (asset?.width ?? 0);
-        const sourceHeight = isPrimitive ? canvasDims.height : (asset?.height ?? 0);
+        const sourceWidth = asset?.width ?? 0;
+        const sourceHeight = asset?.height ?? 0;
         if (sourceWidth <= 0 || sourceHeight <= 0) continue;
         const geometry = studioClipCanvasGeometry(
           clip,
@@ -1441,13 +1432,11 @@ export function StudioCanvas({
     const selected = selectedTimelineClip;
     if (!selectedClipActive || !selected || !selected.track.visible) return null;
 
-    // Primitive clips render into a canvas-sized composition, so their gizmo
-    // uses the same centered bounds as the renderer's transform matrix.
-    const isPrimitive = Boolean(selected.clip.payload?.primitive);
-    const isVisualClip = isCanvasTransformableClip(
-      selected.clip,
-      selected.track,
-    );
+    // Support gizmo for visual clip types: video, overlays, and captions (text)
+    const isVisualClip =
+      selected.track.type === 'video' ||
+      selected.track.type === 'overlays' ||
+      (selected.track.type === 'captions' && selected.clip.itemType === 'text');
 
     if (!isVisualClip) return null;
 
@@ -1455,10 +1444,7 @@ export function StudioCanvas({
     let sourceHeight = 0;
     const frameAspect = activeVideoAspect;
 
-    if (isPrimitive) {
-      sourceWidth = canvasDims.width;
-      sourceHeight = canvasDims.height;
-    } else if (selected.track.type === 'overlays' || selected.track.type === 'video') {
+    if (selected.track.type === 'overlays' || selected.track.type === 'video') {
       // Media assets: image or video
       const asset = selected.clip.payload?.mediaAssetId
         ? clipAssetsRef.current.get(selected.clip.payload.mediaAssetId) ??
@@ -1546,24 +1532,11 @@ export function StudioCanvas({
           ? 'aspect-[4/3] max-h-[580px]'
           : 'aspect-video max-h-[580px]';
 
-  const hasVisualTimelineContent = tracks?.some(
-    (track) =>
-      track.visible &&
-      (track.type === 'video' ||
-        track.type === 'overlays' ||
-        track.type === 'captions' ||
-        track.type === 'effects') &&
-      track.clips.some(
-        (clip) =>
-          currentTimeMs >= clip.startMs &&
-          currentTimeMs < clip.startMs + clip.durationMs,
-      ),
+  const hasVideoTrackClips = tracks?.some(
+    (track) => track.type === 'video' && track.clips.length > 0,
   ) ?? false;
   const showBlankPlaceholder =
-    !videoUrl &&
-    !liveVideoStream &&
-    !hasVisualTimelineContent &&
-    renderOverlays.length === 0;
+    !videoUrl && !liveVideoStream && !hasVideoTrackClips && renderOverlays.length === 0;
 
   return (
     <div

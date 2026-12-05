@@ -315,9 +315,6 @@ describe('BuilderPreview', () => {
       else await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(alive).toBe(false);
-
-    // Leave no process behind for the runner to wait on.
-    await preview.stop();
   }, 30_000);
 
   it('reports an exited process honestly when the script dies without a URL', async () => {

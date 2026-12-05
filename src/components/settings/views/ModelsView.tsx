@@ -99,56 +99,9 @@ export function ModelsView() {
   const [customProviders, setCustomProviders] = useState<CustomProviderDraft[]>(
     [],
   );
-  const [chatgptStatus, setChatgptStatus] = useState<{
-    signedIn: boolean;
-    expiresAt?: number;
-  } | null>(null);
-  const [chatgptBusy, setChatgptBusy] = useState(false);
-
-  const loadChatGPTStatus = useCallback(async () => {
-    try {
-      const status = await window.electron.ipc.invoke<{
-        signedIn: boolean;
-        expiresAt?: number;
-        clientId?: string;
-      } | null>('chatgpt:status');
-      setChatgptStatus(status);
-    } catch {
-      setChatgptStatus(null);
-    }
-  }, []);
-
-  const handleChatGPTSignIn = async () => {
-    setChatgptBusy(true);
-    try {
-      await window.electron.ipc.invoke('chatgpt:signin');
-      await loadChatGPTStatus();
-      await loadProviders();
-      toast.success('Signed in to ChatGPT.');
-    } catch (err) {
-      toast.error(
-        `ChatGPT sign-in failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      setChatgptBusy(false);
-    }
-  };
-
-  const handleChatGPTSignOut = async () => {
-    setChatgptBusy(true);
-    try {
-      await window.electron.ipc.invoke('chatgpt:signout');
-      await loadChatGPTStatus();
-      await loadProviders();
-      toast.success('Signed out of ChatGPT.');
-    } catch (err) {
-      toast.error(
-        `ChatGPT sign-out failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      setChatgptBusy(false);
-    }
-  };
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsError, setModelsError] = useState<string | undefined>();
+  const [loadingModels, setLoadingModels] = useState(false);
 
   // ── Vision model (provider + model for visual verification) ────────────────
   // `visionModel` is persisted as a single `providerId/modelId` string under
@@ -212,7 +165,6 @@ export function ModelsView() {
   useEffect(() => {
     let cancelled = false;
     void loadProviders();
-    void loadChatGPTStatus();
 
     window.electron.ipc
       .invoke<ServiceStatus[]>('services:list')
@@ -482,42 +434,6 @@ export function ModelsView() {
           </p>
         )}
       </div>
-
-      {/* ChatGPT browser sign-in */}
-      {activeProvider === 'chatgpt' && (
-        <div className="space-y-2 rounded-md border border-border/60 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="grid gap-0.5">
-              <Label className="text-sm">ChatGPT account</Label>
-              <p className="text-xs text-muted-foreground">
-                {chatgptStatus?.signedIn
-                  ? `Signed in${chatgptStatus.expiresAt ? ` · token expires ${new Date(chatgptStatus.expiresAt).toLocaleString()}` : ''}`
-                  : 'Not signed in. Use your ChatGPT Plus/Pro/Business plan.'}
-              </p>
-            </div>
-            {chatgptStatus?.signedIn ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={chatgptBusy}
-                onClick={() => void handleChatGPTSignOut()}
-              >
-                Sign out
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                disabled={chatgptBusy}
-                onClick={() => void handleChatGPTSignIn()}
-              >
-                {chatgptBusy ? 'Waiting…' : 'Sign in with browser'}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Model selector */}
       <div className="space-y-2">

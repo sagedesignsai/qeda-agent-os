@@ -1,9 +1,8 @@
 /**
  * components/builder/BuilderCodebasePicker.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * The codebase chooser for the Builder welcome composer and main-header command
- * bar. The Welcome view keeps its nested menu; the header exposes searchable
- * codebases and actions through a command popover.
+ * The codebase chooser that sits in the Builder welcome composer, immediately
+ * before Submit.
  *
  * WHY A MENU AND NOT A PANEL
  * The previous shape put "Codebase for this build" in its own bordered panel
@@ -13,10 +12,12 @@
  * keeps one control next to the action it constrains, and lets the welcome view
  * drop a whole panel.
  *
- * ACTIONS ARE IMMEDIATE, NOT PENDING SELECTIONS
- * Picker entries launch a folder picker, open a linked codebase, or run a
- * project action. The header can guard session-changing actions with its
- * confirmation; this picker does not invent a separate pending-selection state.
+ * IT LAUNCHES, IT DOES NOT SELECT
+ * Every entry binds a session immediately (that is what `onOpenCodeProject` and
+ * `onChooseWorkspace` do), so the trigger deliberately does not read as a
+ * "current selection". It says which codebase is *suggested* and the menu
+ * offers the ways to change it. Inventing a pending-selection state that the
+ * main process does not honour would be a control that lies about the workspace.
  *
  * The details that do not fit in a menu — a folder name and a clone URL — open
  * in a dialog instead of being typed into a submenu, which keeps the menu
@@ -26,27 +27,16 @@
 
 import { useState } from 'react';
 import {
-  AlertTriangleIcon,
   CheckIcon,
   ChevronDownIcon,
-  CloudIcon,
   DatabaseIcon,
   FolderGit2Icon,
   FolderPlusIcon,
   GitBranchIcon,
   Loader2Icon,
-  ShieldCheckIcon,
   TerminalIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
 import {
   Dialog,
   DialogContent,
@@ -67,19 +57,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import type { CodeProject } from '@/main/ipc/channels';
-import type { BuilderWorkspace } from '@/lib/builder/workspace';
 
 type ProvisionMode = 'created' | 'clone';
 
 interface BuilderCodebasePickerProps {
-  variant?: 'default' | 'command';
-  workspace?: BuilderWorkspace | null;
   canChoose: boolean;
   projectName: string | null;
   projectRepoPath: string | null;
@@ -101,8 +83,6 @@ interface BuilderCodebasePickerProps {
 }
 
 export function BuilderCodebasePicker({
-  variant = 'default',
-  workspace = null,
   canChoose,
   projectName,
   projectRepoPath,
@@ -121,7 +101,6 @@ export function BuilderCodebasePicker({
   const [dialogMode, setDialogMode] = useState<ProvisionMode | null>(null);
   const [name, setName] = useState('');
   const [remoteUrl, setRemoteUrl] = useState('');
-  const [commandOpen, setCommandOpen] = useState(false);
 
   const openDialog = (mode: ProvisionMode) => {
     setName('');
@@ -129,256 +108,32 @@ export function BuilderCodebasePicker({
     setDialogMode(mode);
   };
 
-  const commandBar = variant === 'command';
-  const triggerLabel = commandBar
-    ? (workspace?.name ?? projectName ?? 'Choose a workspace')
-    : projectRepoPath
-      ? projectName || 'Project repo'
-      : 'Choose codebase';
-
-  const pickerButton = (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled={!canChoose && !codeProjectsBusy}
-      aria-label={
-        commandBar
-          ? `Choose Builder codebase, currently ${workspace?.name ?? projectName ?? 'none selected'}`
-          : undefined
-      }
-      className={
-        commandBar
-          ? 'h-9 w-full max-w-[360px] min-w-0 justify-start gap-2 border-border/60 bg-background/60 px-2.5 text-left text-xs font-normal shadow-none'
-          : 'h-7 min-w-0 max-w-[190px] gap-1.5 px-2 text-xs font-normal'
-      }
-      title={
-        commandBar
-          ? workspace?.directory ??
-            (projectName
-              ? `Project scope: ${projectName}`
-              : 'Choose a project folder')
-          : 'Pick the codebase Builder should build in'
-      }
-    >
-      {(!commandBar && !canChoose) || codeProjectsBusy ? (
-        <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
-      ) : (
-        <FolderGit2Icon className="size-3.5 shrink-0 text-primary" />
-      )}
-      {commandBar ? (
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 leading-none">
-          <span className="min-w-0 truncate font-medium text-foreground">
-            {triggerLabel}
-          </span>
-          {workspace?.dirty && (
-            <span className="shrink-0 rounded bg-amber-500/10 px-1 text-[10px] text-amber-700 dark:text-amber-300">
-              {workspace.changedFileCount}
-            </span>
-          )}
-        </span>
-      ) : (
-        <span className="truncate">{triggerLabel}</span>
-      )}
-      {commandBar && workspace && (
-        <span
-          className="hidden shrink-0 items-center gap-1 rounded border border-border/60 px-1.5 py-1 text-[10px] text-muted-foreground lg:flex"
-          title={
-            workspace.sandbox
-              ? 'Changes are captured as a patch in an ephemeral sandbox.'
-              : workspace.worktreePath
-                ? 'Your source repository stays unchanged until you keep the changes.'
-                : 'This legacy session works directly in the repository.'
-          }
-        >
-          {workspace.sandbox ? (
-            <CloudIcon className="size-3 text-primary" />
-          ) : workspace.worktreePath ? (
-            <ShieldCheckIcon className="size-3 text-emerald-600" />
-          ) : (
-            <AlertTriangleIcon className="size-3 text-amber-600" />
-          )}
-          {workspace.sandbox
-            ? 'Sandbox'
-            : workspace.worktreePath
-              ? 'Isolated'
-              : 'Direct'}
-        </span>
-      )}
-      <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
-    </Button>
-  );
-
-  const runCommand = (action: () => void) => {
-    setCommandOpen(false);
-    action();
-  };
+  const triggerLabel = projectRepoPath
+    ? projectName || 'Project repo'
+    : 'Choose codebase';
 
   return (
     <>
-      {commandBar ? (
-        <Popover open={commandOpen} onOpenChange={setCommandOpen}>
-          <PopoverTrigger asChild>{pickerButton}</PopoverTrigger>
-          <PopoverContent
-            align="center"
-            side="bottom"
-            className="w-[min(36rem,calc(100vw-2rem))] overflow-hidden p-1"
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!canChoose && !codeProjectsBusy}
+            className="h-7 min-w-0 max-w-[190px] gap-1.5 px-2 text-xs font-normal"
+            title="Pick the codebase Builder should build in"
           >
-            <Command>
-              <CommandInput
-                aria-label="Search codebases or actions"
-                placeholder="Search codebases or actions..."
-              />
-              <CommandList>
-                <CommandEmpty>No matching codebases or actions.</CommandEmpty>
-                {projectRepoPath && (
-                  <CommandGroup heading="Project repository">
-                    <CommandItem
-                      value={`Use ${projectName ?? 'Project'} repository ${projectRepoPath}`}
-                      keywords={[projectName ?? '', projectRepoPath]}
-                      onSelect={() =>
-                        runCommand(() => onChooseWorkspace(projectRepoPath))
-                      }
-                    >
-                      <FolderGit2Icon />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="truncate font-medium">
-                          Use {projectName ?? 'Project'} repository
-                        </span>
-                        <span className="truncate font-mono text-xs text-muted-foreground">
-                          {projectRepoPath}
-                        </span>
-                      </span>
-                      {workspace?.directory === projectRepoPath && (
-                        <CheckIcon className="ml-auto size-3.5 text-primary" />
-                      )}
-                    </CommandItem>
-                  </CommandGroup>
-                )}
+            {canChoose ? (
+              <FolderGit2Icon className="size-3.5 shrink-0 text-primary" />
+            ) : (
+              <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
+            )}
+            <span className="truncate">{triggerLabel}</span>
+            <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
 
-                {projectId && (
-                  <CommandGroup heading="Codebases in this project">
-                    {codeProjectsLoading ? (
-                      <CommandItem value="Loading codebases" disabled>
-                        <Loader2Icon className="animate-spin" />
-                        Loading codebases...
-                      </CommandItem>
-                    ) : codeProjects.length > 0 ? (
-                      codeProjects.flatMap((codeProject) => [
-                        <CommandItem
-                          key={`${codeProject.id}-build`}
-                          value={`Build in ${codeProject.name} ${codeProject.directory}`}
-                          keywords={[codeProject.name, codeProject.directory]}
-                          onSelect={() =>
-                            runCommand(() => onOpenCodeProject(codeProject))
-                          }
-                        >
-                          <FolderGit2Icon />
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate font-medium">
-                              Build in {codeProject.name}
-                            </span>
-                            <span className="truncate font-mono text-xs text-muted-foreground">
-                              {codeProject.directory}
-                            </span>
-                          </span>
-                          <IndexBadge codeProject={codeProject} />
-                          {workspace?.directory === codeProject.directory && (
-                            <CheckIcon className="size-3.5 text-primary" />
-                          )}
-                        </CommandItem>,
-                        <CommandItem
-                          key={`${codeProject.id}-terminal`}
-                          value={`Open ${codeProject.name} in Terminal ${codeProject.directory}`}
-                          keywords={[
-                            codeProject.name,
-                            codeProject.directory,
-                            'terminal',
-                          ]}
-                          onSelect={() =>
-                            runCommand(() => onOpenTerminal(codeProject))
-                          }
-                        >
-                          <TerminalIcon />
-                          <span>Open {codeProject.name} in Terminal</span>
-                        </CommandItem>,
-                        <CommandItem
-                          key={`${codeProject.id}-index`}
-                          value={`${codeProject.index_status === 'ready' ? 'Re-index' : 'Index source'} ${codeProject.name} ${codeProject.directory}`}
-                          keywords={[
-                            codeProject.name,
-                            codeProject.directory,
-                            'index search',
-                          ]}
-                          disabled={indexingId !== null || codeProjectsBusy}
-                          onSelect={() =>
-                            runCommand(() => onIndexCodeProject(codeProject.id))
-                          }
-                        >
-                          {indexingId === codeProject.id ? (
-                            <Loader2Icon className="animate-spin" />
-                          ) : (
-                            <DatabaseIcon />
-                          )}
-                          <span>
-                            {codeProject.index_status === 'ready'
-                              ? `Re-index ${codeProject.name} · ${codeProject.indexed_files} files`
-                              : `Index ${codeProject.name} for search`}
-                          </span>
-                        </CommandItem>,
-                      ])
-                    ) : (
-                      <CommandItem value="No codebases linked yet" disabled>
-                        No codebases linked yet.
-                      </CommandItem>
-                    )}
-                  </CommandGroup>
-                )}
-
-                <CommandGroup heading="Actions">
-                  {projectId && (
-                    <CommandItem
-                      value="Link an existing repository"
-                      onSelect={() =>
-                        runCommand(() => onLinkExistingCodeProject())
-                      }
-                    >
-                      <FolderGit2Icon />
-                      Link an existing repository...
-                    </CommandItem>
-                  )}
-                  <CommandItem
-                    value="Choose a folder"
-                    onSelect={() =>
-                      runCommand(() => onChooseWorkspace(null))
-                    }
-                  >
-                    <FolderGit2Icon />
-                    Choose a folder...
-                  </CommandItem>
-                  <CommandItem
-                    value="New project"
-                    onSelect={() => runCommand(() => openDialog('created'))}
-                  >
-                    <FolderPlusIcon />
-                    New project...
-                  </CommandItem>
-                  <CommandItem
-                    value="Clone a repository"
-                    onSelect={() => runCommand(() => openDialog('clone'))}
-                  >
-                    <GitBranchIcon />
-                    Clone a repository...
-                  </CommandItem>
-                </CommandGroup>
-              </CommandList>
-            </Command>
-          </PopoverContent>
-        </Popover>
-      ) : (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>{pickerButton}</DropdownMenuTrigger>
-
-          <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuContent align="end" className="w-72">
           <DropdownMenuLabel>Codebase for this build</DropdownMenuLabel>
 
           {projectRepoPath && (
@@ -492,7 +247,6 @@ export function BuilderCodebasePicker({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    )}
 
       <ProvisionDialog
         mode={dialogMode}

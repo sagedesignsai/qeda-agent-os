@@ -22,9 +22,7 @@ export interface BuilderSessionRecord {
   worktree_path: string | null;
   workspace_name: string;
   branch: string | null;
-  engine: 'local' | 'opencode' | 'opencode-sandbox' | 'acp';
-  /** ACP agent profile id this session runs, when `engine` is 'acp'. */
-  acp_agent?: string | null;
+  engine: 'local' | 'opencode' | 'opencode-sandbox';
   /** Serialized ModelMessage[] for a Local Builder session. */
   messages_json?: string | null;
   /** Serialized BuilderSessionEvent[] tail for re-attach after a restart. */
@@ -42,8 +40,8 @@ export function getActiveBuilderSession(): BuilderSessionRecord | null {
     const row = db
       .prepare(
         `SELECT opencode_session_id, title, repo_directory, worktree_path,
-                workspace_name, branch, engine, acp_agent, messages_json,
-                events_json, created_at
+                workspace_name, branch, engine, messages_json, events_json,
+                created_at
            FROM builder_sessions
           WHERE id = 'active'
           LIMIT 1`,
@@ -66,9 +64,9 @@ export function saveActiveBuilderSession(record: BuilderSessionRecord): void {
     db.prepare(
       `INSERT INTO builder_sessions
          (id, opencode_session_id, title, repo_directory, worktree_path,
-          workspace_name, branch, engine, acp_agent, messages_json,
-          events_json, created_at)
-       VALUES ('active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          workspace_name, branch, engine, messages_json, events_json,
+          created_at)
+       VALUES ('active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          opencode_session_id = excluded.opencode_session_id,
          title               = excluded.title,
@@ -77,7 +75,6 @@ export function saveActiveBuilderSession(record: BuilderSessionRecord): void {
          workspace_name      = excluded.workspace_name,
          branch              = excluded.branch,
          engine              = excluded.engine,
-         acp_agent           = excluded.acp_agent,
          messages_json       = excluded.messages_json,
          events_json         = excluded.events_json,
          created_at          = excluded.created_at`,
@@ -89,7 +86,6 @@ export function saveActiveBuilderSession(record: BuilderSessionRecord): void {
       record.workspace_name,
       record.branch ?? null,
       record.engine,
-      record.acp_agent ?? null,
       record.messages_json ?? null,
       record.events_json ?? null,
       record.created_at,
@@ -150,9 +146,7 @@ export interface BuilderSessionHistoryRecord {
   worktree_path: string | null;
   workspace_name: string;
   branch: string | null;
-  engine: 'local' | 'opencode' | 'opencode-sandbox' | 'acp';
-  /** ACP agent profile id this session runs, when `engine` is 'acp'. */
-  acp_agent?: string | null;
+  engine: 'local' | 'opencode' | 'opencode-sandbox';
   status: 'active' | 'detached' | 'discarded' | 'orphaned';
   created_at: number;
   ended_at: number | null;
@@ -167,8 +161,7 @@ export function listBuilderSessionHistory(
     return db
       .prepare(
         `SELECT id, opencode_session_id, title, repo_directory, worktree_path,
-                workspace_name, branch, engine, acp_agent, status, created_at,
-                ended_at
+                workspace_name, branch, engine, status, created_at, ended_at
            FROM builder_session_history
           ORDER BY created_at DESC
           LIMIT ?`,
@@ -188,9 +181,8 @@ export function saveBuilderSessionToHistory(
     db.prepare(
       `INSERT INTO builder_session_history
          (id, opencode_session_id, title, repo_directory, worktree_path,
-          workspace_name, branch, engine, acp_agent, status, created_at,
-          ended_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          workspace_name, branch, engine, status, created_at, ended_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          opencode_session_id = excluded.opencode_session_id,
          title               = excluded.title,
@@ -199,7 +191,6 @@ export function saveBuilderSessionToHistory(
          workspace_name      = excluded.workspace_name,
          branch              = excluded.branch,
          engine              = excluded.engine,
-         acp_agent           = excluded.acp_agent,
          status              = excluded.status,
          created_at          = excluded.created_at,
          ended_at            = excluded.ended_at`,
@@ -212,7 +203,6 @@ export function saveBuilderSessionToHistory(
       record.workspace_name,
       record.branch ?? null,
       record.engine,
-      record.acp_agent ?? null,
       record.status,
       record.created_at,
       record.ended_at ?? null,
@@ -245,8 +235,7 @@ export function getBuilderSessionHistory(
     const row = db
       .prepare(
         `SELECT id, opencode_session_id, title, repo_directory, worktree_path,
-                workspace_name, branch, engine, acp_agent, status, created_at,
-                ended_at
+                workspace_name, branch, engine, status, created_at, ended_at
            FROM builder_session_history
           WHERE id = ?
           LIMIT 1`,
@@ -271,7 +260,7 @@ export function archiveActiveSession(
     const active = db
       .prepare(
         `SELECT opencode_session_id, title, repo_directory, worktree_path,
-                workspace_name, branch, engine, acp_agent, created_at
+                workspace_name, branch, engine, created_at
            FROM builder_sessions
           WHERE id = 'active'
           LIMIT 1`,
@@ -287,9 +276,8 @@ export function archiveActiveSession(
     db.prepare(
       `INSERT OR REPLACE INTO builder_session_history
          (id, opencode_session_id, title, repo_directory, worktree_path,
-          workspace_name, branch, engine, acp_agent, status, created_at,
-          ended_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          workspace_name, branch, engine, status, created_at, ended_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       historyId,
       active.opencode_session_id,
@@ -299,7 +287,6 @@ export function archiveActiveSession(
       active.workspace_name,
       active.branch ?? null,
       active.engine,
-      active.acp_agent ?? null,
       status,
       active.created_at,
       null,

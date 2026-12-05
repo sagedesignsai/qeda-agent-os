@@ -93,10 +93,6 @@ export function registerSettingsHandlers({
       serviceKeysSet,
       // Builder engine selection — defaults to 'local' on fresh installs.
       builderEngine: s.builderEngine ?? 'local',
-      // Custom ACP launch command. The chosen agent is per session, so this is
-      // only the executable/args for the custom profile. Not secrets.
-      builderAcpCommand: s.builderAcpCommand ?? '',
-      builderAcpArgs: s.builderAcpArgs ?? [],
       // E2B sandbox timeout. Only relevant when the Builder engine is OpenCode
       // and the user opts into running a session inside a remote sandbox.
       e2bSandboxTimeoutMs: s.e2bSandboxTimeoutMs ?? 3_600_000,

@@ -7,12 +7,11 @@
  * Supported engines:
  *  - 'local': Native Qeda ToolLoopAgent with workspace coding tools + MCP
  *  - 'opencode': External OpenCode v2 attach-only client
- *  - 'acp': External coding agent over the Agent Client Protocol (stdio)
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
 /** Which agent runtime powers Builder coding turns. */
-export type BuilderEngine = 'local' | 'opencode' | 'acp';
+export type BuilderEngine = 'local' | 'opencode';
 
 /**
  * Default autonomy budget for one Local Builder turn.

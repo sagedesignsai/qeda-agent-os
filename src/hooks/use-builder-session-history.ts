@@ -1,8 +1,8 @@
 /**
  * hooks/use-builder-session-history.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * Manages the session history list and orphaned worktree scan shown in the
- * Builder's empty conversation state.
+ * Manages the session history list and orphaned worktree scan. Used by
+ * BuilderWelcome to show recent sessions and stale worktrees.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 

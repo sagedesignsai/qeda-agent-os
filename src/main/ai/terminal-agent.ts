@@ -32,6 +32,7 @@ import {
   isStepCount,
   type LanguageModel,
 } from 'ai';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,11 +54,12 @@ import {
   type TerminalBlock,
 } from '../db/terminal.js';
 import { updateTask } from '../db/tasks.js';
-import { setSessionEnvVar, parseExportCommand } from './shell-env.js';
 import {
-  getTerminalService,
-  type TerminalCommandResult,
-} from '../terminal/service.js';
+  getExecutionShell,
+  buildExecutionEnv,
+  setSessionEnvVar,
+  parseExportCommand,
+} from './shell-env.js';
 import { PlanManager } from './plan-manager.js';
 import { createPlanTools } from '../tools/plan.js';
 import type { AgentPlanEvent } from '../../lib/agent-plan.js';
@@ -136,17 +138,44 @@ function cleanupApprovalGates(sessionId: string): void {
 }
 
 // ─── Active process tracking & cancellation ───────────────────────────────────
-//
-// The registries live in the shared terminal service, so the Terminal and the
-// Builder cancel the same way: SIGINT to the whole group, then SIGKILL if the
-// group refuses to leave.
+
+const activeProcesses = new Map<string, ChildProcess>();
+const sessionActiveBlocks = new Map<string, Set<string>>();
 
 /**
  * Terminate a running command process (SIGINT first, then SIGKILL if needed).
  * Returns true if an active process was found and signaled.
  */
 export function stopCommand(blockId: string): boolean {
-  return getTerminalService().stop(blockId);
+  const child = activeProcesses.get(blockId);
+  if (!child || !child.pid) return false;
+  try {
+    if (process.platform !== 'win32') {
+      try {
+        process.kill(-child.pid, 'SIGINT');
+      } catch {
+        child.kill('SIGINT');
+      }
+    } else {
+      child.kill('SIGINT');
+    }
+
+    // Fallback force-kill if process tree refuses to exit gracefully
+    setTimeout(() => {
+      if (activeProcesses.has(blockId) && child.pid) {
+        try {
+          if (process.platform !== 'win32') {
+            process.kill(-child.pid, 'SIGKILL');
+          } else {
+            child.kill('SIGKILL');
+          }
+        } catch {}
+      }
+    }, 2500);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -161,7 +190,13 @@ export function stopSessionProcesses(sessionId: string): void {
     approvalGates.delete(sessionId);
   }
 
-  getTerminalService().stopScope(sessionId);
+  const blocks = sessionActiveBlocks.get(sessionId);
+  if (blocks) {
+    for (const blockId of Array.from(blocks)) {
+      stopCommand(blockId);
+    }
+    sessionActiveBlocks.delete(sessionId);
+  }
 }
 
 // ─── Command execution ────────────────────────────────────────────────────────
@@ -175,13 +210,131 @@ function runCommand(
   onChunk?: (chunk: string) => void,
   blockId?: string,
   sessionId?: string,
-): Promise<TerminalCommandResult> {
-  return getTerminalService().runCommand(command, {
-    cwd,
-    timeoutMs,
-    id: blockId,
-    envSessionId: sessionId,
-    onChunk,
+): Promise<{
+  output: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  finalCwd?: string;
+}> {
+  return new Promise((resolve) => {
+    const chunks: string[] = [];
+    let timedOut = false;
+    let reportedCwd: string | undefined;
+    // Wall-clock timing starts before spawn so the number reflects what the
+    // user actually waited, matching how Warp reports block duration.
+    const startedAt = Date.now();
+
+    const isUnix = process.platform !== 'win32';
+    // The execution shell, NOT the user's login shell: `wrappedCommand` below is
+    // POSIX sh and fish/csh reject it outright, which fails every command.
+    const shellBin = getExecutionShell();
+    const env = buildExecutionEnv(sessionId, cwd);
+
+    // Transparent FD3 probe: wrap command in a block that probes final working directory to fd 3
+    const wrappedCommand = isUnix
+      ? `__c=0\n{\n${command}\n}\n__c=$?\npwd >&3 2>/dev/null\nexit $__c`
+      : command;
+
+    const stdio: Array<'ignore' | 'pipe'> = isUnix
+      ? ['ignore', 'pipe', 'pipe', 'pipe']
+      : ['ignore', 'pipe', 'pipe'];
+
+    const child = spawn(shellBin, ['-c', wrappedCommand], {
+      cwd,
+      env,
+      stdio,
+      detached: isUnix,
+    });
+
+    if (blockId) {
+      activeProcesses.set(blockId, child);
+      if (sessionId) {
+        let set = sessionActiveBlocks.get(sessionId);
+        if (!set) {
+          set = new Set();
+          sessionActiveBlocks.set(sessionId, set);
+        }
+        set.add(blockId);
+      }
+    }
+
+    const handleChunk = (d: Buffer) => {
+      const str = d.toString();
+      chunks.push(str);
+      onChunk?.(str);
+    };
+
+    child.stdout?.on('data', handleChunk);
+    child.stderr?.on('data', handleChunk);
+
+    if (isUnix && child.stdio[3]) {
+      const cwdChunks: string[] = [];
+      child.stdio[3].on('data', (d: Buffer) => {
+        cwdChunks.push(d.toString());
+      });
+      child.stdio[3].on('end', () => {
+        const full = cwdChunks.join('').trim();
+        if (full) {
+          const lines = full.split('\n');
+          reportedCwd = lines[lines.length - 1]?.trim();
+        }
+      });
+      // FIX: Add error handler for FD3 pipe (critical crash bug)
+      // Without this, unhandled errors crash the main process
+      child.stdio[3].on('error', (err) => {
+        console.debug('FD3 cwd probe failed:', err);
+        // CWD tracking unavailable; reportedCwd stays null
+      });
+    }
+
+    let timer: NodeJS.Timeout | null = null;
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        if (isUnix && child.pid) {
+          try {
+            process.kill(-child.pid, 'SIGTERM');
+          } catch {
+            child.kill('SIGTERM');
+          }
+        } else {
+          child.kill('SIGTERM');
+        }
+      }, timeoutMs);
+    }
+
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (blockId) {
+        activeProcesses.delete(blockId);
+        if (sessionId) {
+          sessionActiveBlocks.get(sessionId)?.delete(blockId);
+        }
+      }
+    };
+
+    child.on('close', (code, signal) => {
+      cleanup();
+      resolve({
+        output: chunks.join(''),
+        exitCode: code !== null ? code : signal === 'SIGINT' ? 130 : null,
+        timedOut,
+        durationMs: Date.now() - startedAt,
+        finalCwd: reportedCwd || cwd,
+      });
+    });
+
+    child.on('error', (err) => {
+      cleanup();
+      resolve({
+        output: err.message,
+        exitCode: null,
+        timedOut: false,
+        durationMs: Date.now() - startedAt,
+        finalCwd: cwd,
+      });
+    });
   });
 }
 

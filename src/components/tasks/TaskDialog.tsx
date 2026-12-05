@@ -50,8 +50,6 @@ export interface TaskDialogProps {
   projects?: Project[];
   /** Pre-selected project id in create mode (a scoped surface). */
   defaultProjectId?: string | null;
-  /** Lane for a task created from a board column. */
-  defaultStatus?: Task['status'];
   onSubmit: (data: CreateTaskInput | UpdateTaskPatch) => Promise<void> | void;
 }
 
@@ -89,7 +87,6 @@ export function TaskDialog({
   task,
   projects = [],
   defaultProjectId = null,
-  defaultStatus = 'backlog',
   onSubmit,
 }: TaskDialogProps) {
   const editing = Boolean(task);
@@ -169,7 +166,6 @@ export function TaskDialog({
           estimate_mins: nextEstimate,
           due_at: fromDateInput(due),
           project_id: projectId === 'none' ? null : projectId,
-          status: defaultStatus,
         } satisfies CreateTaskInput);
       }
       onOpenChange(false);

@@ -49,10 +49,6 @@ export interface SettingsSnapshot {
   embeddingModel: string;
   /** Which agent runtime powers Builder coding turns. */
   builderEngine: BuilderEngine;
-  /** Launch command for the `custom` ACP agent profile. */
-  builderAcpCommand: string;
-  /** Argument override for the ACP agent. */
-  builderAcpArgs: string[];
   /** Maximum model/tool steps in one Local Builder turn. */
   builderMaxSteps: number;
   /**
@@ -89,8 +85,6 @@ const EMPTY: SettingsSnapshot = {
   embeddingProvider: '',
   embeddingModel: '',
   builderEngine: 'local',
-  builderAcpCommand: '',
-  builderAcpArgs: [],
   builderMaxSteps: DEFAULT_BUILDER_MAX_STEPS,
   mcpServers: [],
   e2bSandboxTimeoutMs: 3_600_000,

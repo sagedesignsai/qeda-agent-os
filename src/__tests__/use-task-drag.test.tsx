@@ -34,7 +34,6 @@ function Harness({ onDrop }: HarnessProps) {
       >
         <div
           data-testid="card-a"
-          data-task-id="task-a"
           {...drag.getCardProps('task-a')}
           data-dragging={drag.isDragging('task-a') ? 'yes' : 'no'}
         >
@@ -42,7 +41,6 @@ function Harness({ onDrop }: HarnessProps) {
         </div>
         <div
           data-testid="card-b"
-          data-task-id="task-b"
           {...drag.getCardProps('task-b')}
           data-dragging={drag.isDragging('task-b') ? 'yes' : 'no'}
         >
@@ -86,7 +84,6 @@ const fireDrag = (
   type: string,
   dt: ReturnType<typeof makeDataTransfer>,
   relatedTarget: unknown = null,
-  clientY = 0,
 ): FakeDragEvent => {
   const e = new Event(type, {
     bubbles: true,
@@ -94,7 +91,6 @@ const fireDrag = (
   }) as FakeDragEvent;
   e.dataTransfer = dt;
   e.relatedTarget = relatedTarget;
-  Object.defineProperty(e, 'clientY', { value: clientY });
   act(() => {
     el.dispatchEvent(e);
   });
@@ -129,46 +125,6 @@ describe('useTaskDrag', () => {
     expect(onDrop).toHaveBeenCalledWith('task-b', 'active');
     // State must not stay stuck after the drag ends.
     expect(card).toHaveAttribute('data-dragging', 'no');
-  });
-
-  it('reports before/after placement when dropped over another card', () => {
-    const onDrop = jest.fn();
-    render(<Harness onDrop={onDrop} />);
-    const source = screen.getByTestId('card-a');
-    const target = screen.getByTestId('card-b');
-    const bounds = {
-      top: 10,
-      bottom: 30,
-      left: 0,
-      right: 100,
-      width: 100,
-      height: 20,
-      x: 0,
-      y: 10,
-      toJSON: () => ({}),
-    };
-    jest.spyOn(target, 'getBoundingClientRect').mockReturnValue(bounds);
-    const dt = makeDataTransfer();
-
-    fireDrag(source, 'dragstart', dt);
-    fireDrag(target, 'drop', dt, null, 12);
-
-    expect(onDrop).toHaveBeenCalledWith('task-a', 'backlog', {
-      taskId: 'task-b',
-      placement: 'before',
-    });
-  });
-
-  it('does not reorder a card when dropped on itself', () => {
-    const onDrop = jest.fn();
-    render(<Harness onDrop={onDrop} />);
-    const source = screen.getByTestId('card-a');
-    const dt = makeDataTransfer();
-
-    fireDrag(source, 'dragstart', dt);
-    fireDrag(source, 'drop', dt);
-
-    expect(onDrop).not.toHaveBeenCalled();
   });
 
   it('calls preventDefault on dragover so the browser will fire drop', () => {

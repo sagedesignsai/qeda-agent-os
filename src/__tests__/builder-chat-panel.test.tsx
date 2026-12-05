@@ -52,7 +52,7 @@ describe('BuilderChatPanel', () => {
     );
 
     expect(
-      screen.getByRole('heading', { name: 'What would you like to build?' }),
+      screen.getByText('A little idea goes a long way.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send prompt' })).toBeDisabled();
     expect(screen.getByText(/Waiting for the local agent/)).toBeInTheDocument();
@@ -77,9 +77,7 @@ describe('BuilderChatPanel', () => {
       'Create a clean dashboard with useful data visualizations',
     );
     expect(screen.getByRole('button', { name: 'Send prompt' })).toBeDisabled();
-    expect(
-      screen.getByText(/Choose a codebase in the header/),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Choose a project folder')).toBeInTheDocument();
   });
 
   it('offers no suggestion chips in the composer footer', () => {
@@ -149,48 +147,6 @@ describe('BuilderChatPanel', () => {
     expect(screen.getByRole('button', { name: 'Send prompt' })).toBeDisabled();
     expect(
       screen.getByText('Choose a project folder first'),
-    ).toBeInTheDocument();
-  });
-
-  it('starts a new build from the first prompt without clearing the draft early', async () => {
-    const onStartBuild = jest.fn();
-    const onSend = jest.fn();
-    const onPromptChange = jest.fn();
-    render(
-      <BuilderChatPanel
-        status={connected}
-        prompt="Create a recipe site"
-        onPromptChange={onPromptChange}
-        onStartBuild={onStartBuild}
-        onSend={onSend}
-      />,
-    );
-
-    expect(screen.getByRole('button', { name: 'Send prompt' })).toBeEnabled();
-    await submitPrompt();
-
-    expect(onStartBuild).toHaveBeenCalledWith('Create a recipe site');
-    expect(onSend).not.toHaveBeenCalled();
-    expect(onPromptChange).not.toHaveBeenCalledWith('');
-  });
-
-  it('shows first-turn guidance for a created session with no messages', () => {
-    render(
-      <BuilderChatPanel
-        status={connected}
-        prompt=""
-        onPromptChange={jest.fn()}
-        workspace={workspace}
-        session={session}
-      />,
-    );
-
-    expect(
-      screen.getByRole('heading', { name: 'What would you like to build?' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Isolated worktree ready.')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Your workspace is ready\. Describe the first change/),
     ).toBeInTheDocument();
   });
 

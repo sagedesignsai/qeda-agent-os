@@ -3,42 +3,28 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * Pure primitive insertion and variable editing over a `StudioTake`.
  *
- *   - `planPrimitiveInsertion` is the one place that validates variables and
- *     expands a primitive into the clips it adds. The content dock, the
- *     suggestion path and the agent tools all insert through it.
- *   - `recipe` primitives expand into ordinary clips and land atomically.
- *   - `native` and `code` primitives land as a single `itemType: 'primitive'`
- *     clip whose `payload.primitive` carries `{ primitiveId, primitiveVersion,
- *     vars }`.
- *   - `buildPrimitiveVarsUpdate` is the one place that turns a variable change
- *     on a placed clip into a clip patch. Editing a pinned clip whose version is
- *     not installed is refused, because resolving against another manifest would
- *     drop the stored settings.
+ *   - `recipe` primitives expand into ordinary clips via `materializePrimitive`,
+ *     then land atomically through `addClip`.
+ *   - `native` primitives land as a single `itemType: 'primitive'` clip whose
+ *     `payload.primitive` carries `{ primitiveId, primitiveVersion, vars }`,
+ *     rendered deterministically by the display-list pipeline.
+ *   - `code` primitives land the same way and are rendered by the sandboxed
+ *     iframe runtime through pre-captured `ImageBitmap` frames.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
 import {
   resolvePrimitiveVars,
   type PrimitiveManifest,
-  type ResolvedPrimitiveVars,
 } from '../primitives/manifest';
-import {
-  materializePrimitive,
-  type PrimitiveClipSpec,
-} from '../primitives/materialize';
+import { materializePrimitive } from '../primitives/materialize';
 import { getNativePrimitiveHandler } from '../primitives/native/registry';
 import { hasCodePrimitiveSource } from '../primitives/code/sources';
 import {
   getPrimitiveRegistry,
   type PrimitiveRegistry,
-  type PrimitiveResolution,
 } from '../primitives/registry';
-import type {
-  PrimitiveClipPayload,
-  StudioClip,
-  StudioClipPayload,
-  StudioTake,
-} from '../types';
+import type { StudioClip, StudioTake } from '../types';
 import { addClip, findClip, updateClip } from './clips';
 
 export interface InsertPrimitiveInput {
@@ -71,30 +57,7 @@ export interface SetPrimitiveVarsResult {
   error?: string;
 }
 
-export type PrimitiveInsertPlan =
-  | {
-      ok: true;
-      manifest: PrimitiveManifest;
-      vars: Record<string, unknown>;
-      /** Clips to add. `startMs` is relative to the insertion point. */
-      clips: PrimitiveClipSpec[];
-    }
-  | { ok: false; error: string };
-
-export interface PrimitiveVarsUpdatePatch {
-  durationMs?: number;
-  payload: StudioClipPayload;
-}
-
-export type PrimitiveVarsUpdate =
-  | {
-      ok: true;
-      manifest: PrimitiveManifest;
-      vars: Record<string, unknown>;
-      patch: PrimitiveVarsUpdatePatch;
-    }
-  | { ok: false; error: string };
-
+const SOURCE_PADDING_MS = 0;
 const NATIVE_CLIP_COLOR = '#6366f1';
 
 function resolveDurationMs(
@@ -106,98 +69,6 @@ function resolveDurationMs(
     return Math.round(raw);
   }
   return manifest.durationMs;
-}
-
-function describeVariableProblems(
-  manifest: PrimitiveManifest,
-  resolved: ResolvedPrimitiveVars,
-): string | null {
-  if (resolved.unknown.length > 0) {
-    return `Unknown variable${resolved.unknown.length === 1 ? '' : 's'} for ${manifest.id}: ${resolved.unknown.join(', ')}`;
-  }
-  if (resolved.invalid.length > 0) {
-    return `Invalid variable value${resolved.invalid.length === 1 ? '' : 's'}: ${resolved.invalid.join('; ')}`;
-  }
-  return null;
-}
-
-/** Explains why a placed clip's pinned primitive cannot be edited or rendered as pinned. */
-export function describePinnedPrimitiveProblem(
-  primitive: PrimitiveClipPayload,
-  resolution: Exclude<PrimitiveResolution, { status: 'exact' }>,
-): string {
-  const pinned = `${primitive.primitiveId}@${primitive.primitiveVersion}`;
-  if (resolution.status === 'missing') {
-    return `${pinned} is not installed or its pack is disabled. The clip will not render until the pack is re-enabled.`;
-  }
-  return `${pinned} is not available. Rendering ${resolution.manifest.version} instead; re-enable the pinned pack to edit this clip.`;
-}
-
-/**
- * Validate variables and expand a primitive into the clips it should add.
- * Recipes expand into ordinary clips. Native and code primitives become one
- * versioned clip.
- */
-export function planPrimitiveInsertion(
-  manifest: PrimitiveManifest,
-  overrides: Record<string, unknown> = {},
-): PrimitiveInsertPlan {
-  const resolved = resolvePrimitiveVars(manifest, overrides);
-  const variableProblem = describeVariableProblems(manifest, resolved);
-  if (variableProblem) return { ok: false, error: variableProblem };
-
-  if (manifest.kind === 'recipe') {
-    const materialized = materializePrimitive(manifest, resolved.vars);
-    if (!materialized.success) return { ok: false, error: materialized.error };
-    return {
-      ok: true,
-      manifest,
-      vars: resolved.vars,
-      clips: materialized.primitive.items,
-    };
-  }
-
-  if (
-    manifest.kind === 'native' &&
-    !getNativePrimitiveHandler(manifest.execution.entry)
-  ) {
-    return {
-      ok: false,
-      error: `No native renderer registered for "${manifest.execution.entry}" (${manifest.id})`,
-    };
-  }
-  if (
-    manifest.kind === 'code' &&
-    !hasCodePrimitiveSource(manifest.execution.entry)
-  ) {
-    return {
-      ok: false,
-      error: `No sandboxed source registered for "${manifest.execution.entry}" (${manifest.id})`,
-    };
-  }
-
-  return {
-    ok: true,
-    manifest,
-    vars: resolved.vars,
-    clips: [
-      {
-        trackType: 'overlays',
-        itemType: 'primitive',
-        name: manifest.title,
-        startMs: 0,
-        durationMs: resolveDurationMs(manifest, resolved.vars),
-        color: NATIVE_CLIP_COLOR,
-        payload: {
-          primitive: {
-            primitiveId: manifest.id,
-            primitiveVersion: manifest.version,
-            vars: resolved.vars,
-          },
-        },
-      },
-    ],
-  };
 }
 
 export function insertPrimitive(
@@ -218,15 +89,74 @@ export function insertPrimitive(
     return { take, error: 'startMs must be a finite number >= 0' };
   }
 
-  const plan = planPrimitiveInsertion(manifest, input.vars ?? {});
-  if (!plan.ok) return { take, error: plan.error };
+  const resolved = resolvePrimitiveVars(manifest, input.vars ?? {});
+  if (resolved.unknown.length > 0) {
+    return {
+      take,
+      error: `Unknown variable${resolved.unknown.length === 1 ? '' : 's'} for ${manifest.id}: ${resolved.unknown.join(', ')}`,
+    };
+  }
+  if (resolved.invalid.length > 0) {
+    return {
+      take,
+      error: `Invalid variable value${resolved.invalid.length === 1 ? '' : 's'}: ${resolved.invalid.join('; ')}`,
+    };
+  }
+
+  if (manifest.kind === 'native' || manifest.kind === 'code') {
+    if (manifest.kind === 'native' && !getNativePrimitiveHandler(manifest.execution.entry)) {
+      return {
+        take,
+        error: `No native renderer registered for "${manifest.execution.entry}" (${manifest.id})`,
+      };
+    }
+    if (manifest.kind === 'code' && !hasCodePrimitiveSource(manifest.execution.entry)) {
+      return {
+        take,
+        error: `No sandboxed source registered for "${manifest.execution.entry}" (${manifest.id})`,
+      };
+    }
+    const durationMs = resolveDurationMs(manifest, resolved.vars);
+    const result = addClip(take, {
+      ...(input.trackId ? { trackId: input.trackId } : {}),
+      trackType: 'overlays',
+      clip: {
+        itemType: 'primitive',
+        name: manifest.title,
+        startMs,
+        durationMs,
+        sourceInMs: 0,
+        sourceDurationMs: durationMs,
+        color: NATIVE_CLIP_COLOR,
+        payload: {
+          primitive: {
+            primitiveId: manifest.id,
+            primitiveVersion: manifest.version,
+            vars: resolved.vars,
+          },
+        },
+      },
+    });
+    if (!result.clip) {
+      return {
+        take,
+        error: `Inserting "${manifest.title}" failed: ${result.error ?? 'unknown error'}`,
+      };
+    }
+    return { take: result.take, primitive: manifest, clipIds: [result.clip.id] };
+  }
+
+  const materialized = materializePrimitive(manifest, resolved.vars);
+  if (!materialized.success) {
+    return { take, error: materialized.error };
+  }
 
   let current = take;
   const clipIds: string[] = [];
-  for (const [index, spec] of plan.clips.entries()) {
+  for (const [index, spec] of materialized.primitive.items.entries()) {
     const result = addClip(current, {
       ...(index === 0 && input.trackId ? { trackId: input.trackId } : {}),
-      // The spec names the lane for each clip; `itemType` is only a fallback
+      // The recipe names the lane for each clip; `itemType` is only a fallback
       // for hand-built content, so do not let it override the spec here.
       trackType: spec.trackType,
       clip: {
@@ -235,7 +165,7 @@ export function insertPrimitive(
         startMs: startMs + spec.startMs,
         durationMs: spec.durationMs,
         sourceInMs: 0,
-        sourceDurationMs: spec.durationMs,
+        sourceDurationMs: Math.max(SOURCE_PADDING_MS, spec.durationMs),
         color: spec.color,
         payload: spec.payload,
       },
@@ -254,58 +184,8 @@ export function insertPrimitive(
 }
 
 /**
- * Build the clip patch for a variable change on a placed primitive. Changes are
- * merged over the stored vars, validated against the pinned manifest, and the
- * existing payload is kept so transforms, keyframes and animations survive.
- */
-export function buildPrimitiveVarsUpdate(
-  payload: StudioClipPayload | undefined,
-  changes: Record<string, unknown>,
-  registry: PrimitiveRegistry = getPrimitiveRegistry(),
-): PrimitiveVarsUpdate {
-  const primitive = payload?.primitive;
-  if (!primitive) {
-    return { ok: false, error: 'This clip is not a primitive clip' };
-  }
-
-  const resolution = registry.resolvePinned(
-    primitive.primitiveId,
-    primitive.primitiveVersion,
-  );
-  if (resolution.status !== 'exact') {
-    return {
-      ok: false,
-      error: describePinnedPrimitiveProblem(primitive, resolution),
-    };
-  }
-
-  const manifest = resolution.manifest;
-  const resolved = resolvePrimitiveVars(manifest, {
-    ...primitive.vars,
-    ...changes,
-  });
-  const variableProblem = describeVariableProblems(manifest, resolved);
-  if (variableProblem) return { ok: false, error: variableProblem };
-
-  return {
-    ok: true,
-    manifest,
-    vars: resolved.vars,
-    patch: {
-      ...('durationMs' in changes
-        ? { durationMs: resolveDurationMs(manifest, resolved.vars) }
-        : {}),
-      payload: {
-        ...payload,
-        primitive: { ...primitive, vars: resolved.vars },
-      },
-    },
-  };
-}
-
-/**
- * Update variables on an inserted native or code `primitive` clip, validating
- * against its manifest so unknown keys and out-of-range values are rejected.
+ * Update variables on an inserted native `primitive` clip, validating against
+ * its manifest so unknown keys and out-of-range values are rejected cleanly.
  */
 export function setPrimitiveVars(
   take: StudioTake,
@@ -317,17 +197,60 @@ export function setPrimitiveVars(
     return { take, error: `Clip ${input.clipId} not found` };
   }
 
-  const update = buildPrimitiveVarsUpdate(
-    found.clip.payload,
-    input.vars,
-    registry,
-  );
-  if (!update.ok) return { take, error: update.error };
+  const primitive = found.clip.payload?.primitive;
+  if (!primitive) {
+    return {
+      take,
+      error: `Clip ${input.clipId} is not a primitive clip`,
+    };
+  }
 
-  const updated = updateClip(take, input.clipId, update.patch);
+  const manifest =
+    registry.get(primitive.primitiveId, primitive.primitiveVersion) ??
+    registry.get(primitive.primitiveId);
+  if (!manifest) {
+    return {
+      take,
+      error: `Manifest "${primitive.primitiveId}@${primitive.primitiveVersion}" not found`,
+    };
+  }
+
+  const merged = { ...primitive.vars, ...input.vars };
+  const resolved = resolvePrimitiveVars(manifest, merged);
+  if (resolved.unknown.length > 0) {
+    return {
+      take,
+      error: `Unknown variable${resolved.unknown.length === 1 ? '' : 's'} for ${manifest.id}: ${resolved.unknown.join(', ')}`,
+    };
+  }
+  if (resolved.invalid.length > 0) {
+    return {
+      take,
+      error: `Invalid variable value${resolved.invalid.length === 1 ? '' : 's'}: ${resolved.invalid.join('; ')}`,
+    };
+  }
+
+  const durationPatch =
+    'durationMs' in input.vars &&
+    typeof resolved.vars.durationMs === 'number' &&
+    resolved.vars.durationMs >= 100
+      ? { durationMs: Math.round(resolved.vars.durationMs) }
+      : {};
+
+  const updated = updateClip(take, input.clipId, {
+    ...durationPatch,
+    payload: {
+      ...found.clip.payload,
+      primitive: {
+        ...primitive,
+        vars: resolved.vars,
+      },
+    },
+  });
+
   if (!updated.clip) {
     return { take, error: updated.error ?? 'Failed to update primitive vars' };
   }
 
-  return { take: updated.take, clip: updated.clip, vars: update.vars };
+  return { take: updated.take, clip: updated.clip, vars: resolved.vars };
 }

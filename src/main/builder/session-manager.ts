@@ -22,7 +22,6 @@ import { BuilderPreview } from './preview';
 import { PlanManager } from '../ai/plan-manager';
 import type { BuilderRuntime } from './client';
 import type { LocalBuilderSession } from './local-engine';
-import type { AcpBuilderSession } from './acp-engine';
 import type { E2bSandboxHandle } from '../sandbox/e2b.js';
 import type { ModelMessage } from 'ai';
 import type { BuilderPreviewStatus } from '../../lib/builder/preview';
@@ -64,11 +63,10 @@ export class BuilderSessionManager {
   session: BuilderSessionSummary | null = null;
   workspace: BuilderWorkspace | null = null;
   worktreePath: string | null = null;
-  engine: 'local' | 'opencode' | 'opencode-sandbox' | 'acp' | null = null;
+  engine: 'local' | 'opencode' | 'opencode-sandbox' | null = null;
 
   opencodeRuntime: BuilderRuntime | null = null;
   localSession: LocalBuilderSession | null = null;
-  acpSession: AcpBuilderSession | null = null;
   sandbox: E2bSandboxHandle | null = null;
   sandboxLocalDir: string | null = null;
 
@@ -104,11 +102,7 @@ export class BuilderSessionManager {
   localEvent(
     rest:
       | { type: 'user-prompt'; text: string }
-      | {
-          type: 'status';
-          status: 'running' | 'idle' | 'interrupted' | 'failed';
-          message?: string;
-        }
+      | { type: 'status'; status: 'running' | 'interrupted' }
       | { type: 'error'; message: string }
       | { type: 'plan-created'; plan: AgentPlan }
       | {
@@ -218,7 +212,6 @@ export class BuilderSessionManager {
 
     this.opencodeRuntime = null;
     this.localSession = null;
-    this.acpSession = null;
     this.session = null;
     this.workspace = null;
     this.worktreePath = null;
@@ -250,7 +243,6 @@ export class BuilderSessionManager {
 
     this.opencodeRuntime = null;
     this.localSession = null;
-    this.acpSession = null;
     this.session = null;
     this.workspace = null;
     this.worktreePath = null;

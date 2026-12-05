@@ -105,7 +105,6 @@ function DocumentNode({
   const Renderer = getMotionThreeRenderer(node.type) ?? MissingRenderer;
   const childNodes = childrenByParent.get(node.id) ?? [];
   const isPlayView = viewMode === 'play';
-  const groupRef = useRef<Group | null>(null);
 
   const group = (
     <group
@@ -113,10 +112,8 @@ function DocumentNode({
         if (group) {
           group.userData.motionNodeId = node.id;
           groups.set(node.id, group);
-          groupRef.current = group;
         } else {
           groups.delete(node.id);
-          groupRef.current = null;
         }
       }}
       name={node.name}
@@ -160,7 +157,6 @@ function DocumentNode({
   if (isPlayView || !node.visible || selectedNodeId !== node.id || node.locked || node.type.startsWith('camera.') || node.type.startsWith('world.')) return group;
   return (
     <TransformControls
-      object={groupRef}
       mode={transformMode}
       onMouseDown={() => { transformingRef.current = true; }}
       onMouseUp={() => {

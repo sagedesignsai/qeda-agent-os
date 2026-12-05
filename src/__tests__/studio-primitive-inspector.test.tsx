@@ -49,41 +49,6 @@ describe('PrimitiveInspectorSection', () => {
     return { track, clip };
   }
 
-  it('keeps the rest of the clip payload when a variable changes', () => {
-    const { track, clip } = makeClip({ title: 'Initial title' });
-    const withTransform: TimelineClip = {
-      ...clip,
-      payload: {
-        ...clip.payload,
-        transform: { position: { x: 12, y: 4 } },
-      },
-    };
-    const onUpdateClip = jest.fn();
-
-    render(
-      <ClipPropertiesSection
-        track={{ ...track, clips: [withTransform] }}
-        clip={withTransform}
-        onUpdateClip={onUpdateClip}
-        onDeleteClip={jest.fn()}
-        onDeselectClip={jest.fn()}
-      />,
-    );
-
-    fireEvent.change(screen.getByLabelText('Title'), {
-      target: { value: 'Deploy now' },
-    });
-
-    expect(onUpdateClip).toHaveBeenCalledWith(
-      'clip-prim-1',
-      expect.objectContaining({
-        payload: expect.objectContaining({
-          transform: { position: { x: 12, y: 4 } },
-        }),
-      }),
-    );
-  });
-
   it('renders manifest variable controls, edits vars, and resets defaults', () => {
     const { track, clip } = makeClip({ title: 'Initial title' });
     const onUpdateClip = jest.fn();

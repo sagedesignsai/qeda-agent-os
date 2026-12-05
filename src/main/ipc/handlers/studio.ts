@@ -79,7 +79,6 @@ import {
 import { scheduleLegacyStudioMediaMigration } from '../../studio-media-migration.js';
 import { deleteOrphanedStudioTakeFiles } from '../../studio-media-cleanup.js';
 import { archivePresetVideoPaths } from '../../studio-preset-media.js';
-import { getTtsAsset, getTtsAssetPath } from '../../tts/index.js';
 
 // ── In-memory active recording telemetry ──────────────────────────────────────
 
@@ -1061,37 +1060,6 @@ export function registerStudioHandlers({
         kind?: 'video' | 'audio' | 'image';
       },
     ) => archiveImportedMedia(req),
-  );
-
-  ipcMain.handle(
-    'studio:import-tts-asset',
-    async (
-      _e,
-      req: { assetId: string; projectId?: string | null },
-    ) => {
-      const ttsAsset = getTtsAsset(req.assetId);
-      const sourcePath = getTtsAssetPath(req.assetId);
-      if (!ttsAsset || !sourcePath) {
-        throw new Error('This generated voiceover is no longer available.');
-      }
-
-      const archived = await archiveImportedMedia({
-        projectId: req.projectId,
-        sourcePath,
-        fileName: `${ttsAsset.label || 'Voiceover'}${path.extname(sourcePath)}`,
-        kind: 'audio',
-      });
-
-      return {
-        id: `tts-${ttsAsset.id}`,
-        name: ttsAsset.label || 'Voiceover',
-        path: archived.path,
-        ...(archived.projectId ? { projectId: archived.projectId } : {}),
-        kind: 'audio' as const,
-        durationMs: ttsAsset.durationMs ?? 0,
-        addedAt: ttsAsset.createdAt,
-      };
-    },
   );
 
   ipcMain.handle(

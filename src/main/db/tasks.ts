@@ -14,12 +14,6 @@ import { INBOX_PROJECT_ID } from './schema.js';
 export type TaskStatus = 'backlog' | 'active' | 'done';
 export type TaskPriority = 1 | 2 | 3; // 1=high 2=medium 3=low
 
-export interface TaskOrderUpdate {
-  id: string;
-  status: TaskStatus;
-  position: number;
-}
-
 export interface Task {
   id: string;
   title: string;
@@ -186,23 +180,6 @@ export function updateTask(
   getDb()
     .prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`)
     .run(...values);
-}
-
-/** Persist a board reorder atomically so concurrent reloads never see a partial lane move. */
-export function reorderTasks(updates: TaskOrderUpdate[]): void {
-  if (updates.length === 0) return;
-
-  const db = getDb();
-  const update = db.prepare(
-    `UPDATE tasks SET status = ?, position = ?, updated_at = ? WHERE id = ?`,
-  );
-  const reorder = db.transaction((rows: TaskOrderUpdate[]) => {
-    const now = Math.floor(Date.now() / 1000);
-    for (const row of rows) {
-      update.run(row.status, row.position, now, row.id);
-    }
-  });
-  reorder(updates);
 }
 
 /** Increment the pomodoro counter for a task. */

@@ -29,6 +29,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -40,15 +42,13 @@ import {
   previewArgv,
   type BuilderPreviewStatus,
 } from '../../lib/builder/preview.js';
-import {
-  getTerminalService,
-  type TerminalProcessHandle,
-} from '../terminal/service.js';
 
 /** How long a live process may stay silent before we say so. Never fatal. */
 const READY_HINT_MS = 30_000;
 /** How long `stop()` waits for a graceful exit before escalating. */
 const STOP_GRACE_MS = 2_000;
+/** How long after SIGTERM before the group is killed outright. */
+const SIGKILL_AFTER_MS = 3_000;
 
 export type PreviewStatusListener = (status: BuilderPreviewStatus) => void;
 
@@ -56,8 +56,48 @@ interface PackageJson {
   scripts?: Record<string, string>;
 }
 
+/**
+ * Kill a process *group*.
+ *
+ * `detached: true` makes the child a group leader, so `-pid` reaches everything
+ * it spawned. Windows has no such signal concept, so it gets `taskkill /T`,
+ * which walks the tree for us.
+ */
+function killProcessTree(pid: number): void {
+  if (process.platform === 'win32') {
+    try {
+      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {
+      // taskkill missing is not actionable; the process may still be gone.
+    }
+    return;
+  }
+
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    // The group is already gone, or we never owned one — try the bare pid so a
+    // non-detached child is still not orphaned.
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // Already dead.
+    }
+  }
+
+  // Escalate for servers that trap SIGTERM and refuse to leave.
+  const escalation = setTimeout(() => {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // Already dead.
+    }
+  }, SIGKILL_AFTER_MS);
+  escalation.unref?.();
+}
+
 export class BuilderPreview {
-  private process: TerminalProcessHandle | null = null;
+  private child: ChildProcess | null = null;
   private status: BuilderPreviewStatus = { ...EMPTY_PREVIEW_STATUS };
   private readonly listeners = new Set<PreviewStatusListener>();
   private readyHint: NodeJS.Timeout | null = null;
@@ -198,58 +238,20 @@ export class BuilderPreview {
 
     const { command, args, display } = invocation;
 
-    let announced = false;
-    const scan = (chunk: string) => {
-      this.appendLog(chunk);
-      if (announced) return;
-      // The log still shows the echo; only readiness ignores it, because npm
-      // prints the script body — URL included — before the server has started.
-      const urls = announcedLocalUrls(chunk);
-      if (urls.length === 0) return;
-      announced = true;
-      this.clearReadyHint();
-      this.publish({ state: 'ready', url: urls[0], message: null });
-    };
-
-    let handle: TerminalProcessHandle;
+    let child: ChildProcess;
     try {
-      // The Terminal's process primitive: detached process group, streamed
-      // output, and a teardown that reaches the grandchildren.
-      handle = getTerminalService().startProcess(command, {
-        args,
+      child = spawn(command, args, {
         cwd: directory,
-        // A dev server never reads stdin; ignoring it means a closed pipe can
-        // never take the server down.
-        stdin: 'ignore',
+        // Own process group so teardown can reach the grandchildren.
+        detached: process.platform !== 'win32',
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: {
+          ...process.env,
           // Keep the log regex-friendly and stop scaffolds from hijacking the
           // user's browser — the canvas is the preview surface.
           FORCE_COLOR: '0',
           NO_COLOR: '1',
           BROWSER: 'none',
-        },
-        onData: scan,
-        onError: (error) => {
-          this.clearReadyHint();
-          this.publish({
-            state: 'error',
-            message: `Could not start ${display}: ${error.message}`,
-          });
-        },
-        onExit: (code, signal) => {
-          this.clearReadyHint();
-          // A stop()/restart supersedes this process; it already published.
-          if (this.process !== handle) return;
-          this.process = null;
-          const how = code ?? signal ?? 'unknown';
-          this.publish({
-            state: 'exited',
-            url: announced ? this.status.url : null,
-            exitCode: code,
-            message: announced
-              ? `Preview process exited (${how}).`
-              : `Preview process exited before reporting a local URL (${how}).`,
-          });
         },
       });
     } catch (error) {
@@ -266,7 +268,7 @@ export class BuilderPreview {
       return this.status;
     }
 
-    this.process = handle;
+    this.child = child;
     this.publish({
       state: 'starting',
       owner: 'qeda',
@@ -278,8 +280,48 @@ export class BuilderPreview {
       message: null,
     });
 
+    let announced = false;
+    const scan = (chunk: string) => {
+      this.appendLog(chunk);
+      if (announced) return;
+      // The log still shows the echo; only readiness ignores it, because npm
+      // prints the script body — URL included — before the server has started.
+      const urls = announcedLocalUrls(chunk);
+      if (urls.length === 0) return;
+      announced = true;
+      this.clearReadyHint();
+      this.publish({ state: 'ready', url: urls[0], message: null });
+    };
+
+    child.stdout?.on('data', (data: Buffer) => scan(String(data)));
+    child.stderr?.on('data', (data: Buffer) => scan(String(data)));
+
+    child.on('error', (error) => {
+      this.clearReadyHint();
+      this.publish({
+        state: 'error',
+        message: `Could not start ${display}: ${error.message}`,
+      });
+    });
+
+    child.on('exit', (code, signal) => {
+      this.clearReadyHint();
+      // A stop()/restart supersedes this child; it already published the state.
+      if (this.child !== child) return;
+      this.child = null;
+      const how = code ?? signal ?? 'unknown';
+      this.publish({
+        state: 'exited',
+        url: announced ? this.status.url : null,
+        exitCode: code,
+        message: announced
+          ? `Preview process exited (${how}).`
+          : `Preview process exited before reporting a local URL (${how}).`,
+      });
+    });
+
     this.readyHint = setTimeout(() => {
-      if (this.process === handle && this.status.state === 'starting') {
+      if (this.child === child && this.status.state === 'starting') {
         this.publish({
           message:
             'Still running, but no local URL has been reported yet. Check the log, or open the address yourself.',
@@ -294,20 +336,21 @@ export class BuilderPreview {
   /** Stop the Qeda-owned preview, waiting briefly for a graceful exit. */
   async stop(): Promise<BuilderPreviewStatus> {
     this.clearReadyHint();
-    const handle = this.process;
+    const child = this.child;
     const log = this.status.log.slice(-40);
-    // Detach first: the exit handler must not also publish a state for a
-    // process we are deliberately killing.
-    this.process = null;
+    // Detach first: the exit handler must not also publish a state for a child
+    // we are deliberately killing.
+    this.child = null;
 
-    if (!handle || handle.pid === undefined) {
+    if (!child || child.pid === undefined) {
       this.publish({ ...EMPTY_PREVIEW_STATUS, log });
       return this.status;
     }
 
-    handle.kill();
+    const exited = once(child, 'exit');
+    killProcessTree(child.pid);
     await Promise.race([
-      handle.waitForExit(),
+      exited,
       new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS)),
     ]);
 
@@ -319,8 +362,8 @@ export class BuilderPreview {
   dispose(): void {
     this.clearReadyHint();
     this.listeners.clear();
-    const handle = this.process;
-    this.process = null;
-    handle?.kill();
+    const pid = this.child?.pid;
+    this.child = null;
+    if (pid !== undefined) killProcessTree(pid);
   }
 }

@@ -12,7 +12,6 @@ import type { Session } from '../db/sessions.js';
 import type { AppSettings } from '../ai/settings.js';
 import type { MotionDocument } from '../../lib/motion/types';
 import type { BuilderModeId } from '../../lib/builder/modes';
-import type { AcpAgentAvailability } from '../../lib/acp/types.js';
 import type { BuilderReference } from '../../lib/builder/references';
 import type {
   BuilderLivePickResult,
@@ -994,15 +993,8 @@ export interface IpcChannels {
       directory: string;
       runInSandbox?: boolean;
       remoteUrl?: string;
-      /** ACP agent id to use for this session; defaults to the saved choice. */
-      agentId?: string;
     };
     res: BuilderSessionStart;
-  };
-  /** Discover the ACP agents installed on this machine. */
-  'builder:acp-agents': {
-    req: void;
-    res: AcpAgentAvailability[];
   };
   /** Re-attach state for the active session (identity, workspace, event buffer). */
   'builder:session-state': { req: void; res: BuilderSessionState };
@@ -1930,16 +1922,6 @@ export interface IpcChannels {
     >;
     res: void;
   };
-  'tasks:reorder': {
-    req: {
-      updates: Array<{
-        id: string;
-        status: Task['status'];
-        position: number;
-      }>;
-    };
-    res: void;
-  };
   'tasks:delete': { req: { id: string }; res: void };
   /**
    * A task was created, updated, or deleted — re-fetch.
@@ -2353,11 +2335,6 @@ export interface IpcChannels {
       copied: boolean;
       sizeBytes: number;
     };
-  };
-  /** Copy a generated TTS asset into a Showcase project's media pool. */
-  'studio:import-tts-asset': {
-    req: { assetId: string; projectId?: string | null };
-    res: StudioMediaAsset;
   };
   /** Retrieve mouse telemetry events for a take. */
   'studio:get-mouse-events': {

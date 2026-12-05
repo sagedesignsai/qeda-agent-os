@@ -35,7 +35,6 @@ import {
   getTask,
   incrementPomodoro,
   listTasks,
-  reorderTasks,
   updateTask,
 } from '../../db/tasks';
 import { refreshBadge } from '../../os-integration';
@@ -93,16 +92,6 @@ export function registerTasksHandlers({
       if (!mainWindow.isDestroyed())
         mainWindow.webContents.send('tasks:changed');
       return task;
-    },
-  );
-
-  ipcMain.handle(
-    'tasks:reorder',
-    (_e, { updates }: { updates: Parameters<typeof reorderTasks>[0] }) => {
-      reorderTasks(updates);
-      refreshBadge();
-      if (!mainWindow.isDestroyed())
-        mainWindow.webContents.send('tasks:changed');
     },
   );
 
