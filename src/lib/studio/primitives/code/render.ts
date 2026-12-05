@@ -50,11 +50,13 @@ export function resolveCodeFrameRequest(
   const payload = input.item.clip.payload?.primitive;
   if (!payload || input.item.itemType !== 'primitive') return null;
 
-  const registry = getPrimitiveRegistry();
-  const manifest =
-    registry.get(payload.primitiveId, payload.primitiveVersion) ??
-    registry.get(payload.primitiveId);
-  if (!manifest || manifest.kind !== 'code') return null;
+  const resolution = getPrimitiveRegistry().resolvePinned(
+    payload.primitiveId,
+    payload.primitiveVersion,
+  );
+  if (resolution.status === 'missing') return null;
+  const manifest = resolution.manifest;
+  if (manifest.kind !== 'code') return null;
   if (!hasCodePrimitiveSource(manifest.execution.entry)) return null;
 
   const vars = resolvePrimitiveVars(manifest, payload.vars).vars;

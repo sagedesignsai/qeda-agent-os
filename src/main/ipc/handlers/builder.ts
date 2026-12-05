@@ -66,6 +66,7 @@ import {
   discardWorktreeChanges,
   listBuilderWorktrees,
   removeBuilderWorktreeDir,
+  createBuilderWorktree,
 } from '../../builder/workspace';
 import {
   cloneGitCodeProject,
@@ -74,6 +75,14 @@ import {
 import { indexCodeProjectFiles } from '../../tools/rag';
 import { normalizeBuilderSessionEvent } from '../../builder/session-events';
 import { BuilderSessionManager } from '../../builder/session-manager';
+import { AcpBuilderSession } from '../../builder/acp-engine';
+import {
+  CUSTOM_ACP_AGENT_ID,
+  discoverAcpAgents,
+  resolveAcpAgent,
+  resolveExecutable,
+  type AcpAgentAvailability,
+} from '../../../lib/acp/index';
 import {
   createLocalBuilderSession,
   LocalBuilderSession,
@@ -101,12 +110,15 @@ import {
   archiveActiveSession,
   saveBuilderSessionToHistory,
   type BuilderSessionHistoryRecord,
+  type BuilderSessionRecord,
 } from '../../db/builder-sessions';
 import { getSettings } from '../../ai/settings';
+import { buildExecutionEnv } from '../../ai/shell-env';
 import type { ModelMessage } from 'ai';
 import { EMPTY_PREVIEW_STATUS } from '../../../lib/builder/preview';
 import type { BuilderPreviewStatus } from '../../../lib/builder/preview';
 import type { BuilderWorkspace } from '../../../lib/builder/workspace';
+import type { BuilderConnectionStatus } from '../../../lib/builder/types';
 import type {
   BuilderSessionEvent,
   BuilderSessionStart,
@@ -158,6 +170,122 @@ export function registerBuilderHandlers({
       },
       mainWindow,
     });
+
+  /** The custom ACP profile's launch command, shared by discovery and launch. */
+  const acpCustomCommand = () => {
+    const settings = getSettings();
+    return {
+      command: settings.builderAcpCommand,
+      args: settings.builderAcpArgs,
+    };
+  };
+
+  /**
+   * Discovery scoped to the custom profile: built-in agents keep their own
+   * executables, and only `custom` consumes the configured command/args.
+   */
+  const discoverAcpProfileAvailability = () =>
+    discoverAcpAgents({
+      env: buildExecutionEnv(),
+      selection: {
+        agentId: CUSTOM_ACP_AGENT_ID,
+        ...acpCustomCommand(),
+      },
+    });
+
+  /**
+   * Resolve the selected agent and open one ACP session in a worktree.
+   *
+   * Shared by session-create and the lazy re-attach path, so a saved session
+   * that outlived its agent process restarts the same way it started.
+   */
+  const launchAcpSession = async (options: {
+    workspace: BuilderWorkspace;
+    worktreePath: string;
+    sessionKey: string;
+    /** Agent chosen for this session; never read from a global selection. */
+    agentId: string;
+    onEvent: (event: BuilderSessionEvent) => void;
+    summary?: BuilderSessionSummary;
+  }): Promise<AcpBuilderSession> => {
+    const agentId = options.agentId.trim() || 'opencode';
+    const agent = resolveAcpAgent({
+      agentId,
+      // The configured command belongs to the custom profile only.
+      ...(agentId === CUSTOM_ACP_AGENT_ID ? acpCustomCommand() : {}),
+    });
+    const executable = resolveExecutable(agent.executable, buildExecutionEnv());
+    if (!executable) {
+      throw new Error(
+        agentId === CUSTOM_ACP_AGENT_ID
+          ? 'The custom ACP agent has no runnable command. Set it in Settings → Builder & MCP.'
+          : `${agent.label} was not found. Install it, add it to PATH, or choose the custom agent in Settings.`,
+      );
+    }
+    const session = new AcpBuilderSession({
+      workspace: options.workspace,
+      worktreePath: options.worktreePath,
+      agent: { ...agent, executable },
+      agentId,
+      env: buildExecutionEnv(options.sessionKey, options.worktreePath),
+      onEvent: options.onEvent,
+      clientVersion: process.env.QEDA_VERSION ?? '0.0.0',
+      ...(options.summary ? { summary: options.summary } : {}),
+    });
+    await session.start();
+    return session;
+  };
+
+  /**
+   * Reattach a persisted ACP session for reading.
+   *
+   * The agent process is gone after an app restart, so this restores the
+   * workspace and the buffered transcript. `builder:prompt` starts a fresh
+   * agent in the same worktree the first time the user sends something.
+   */
+  const restoreAcpSessionState = async (
+    restoredMgr: BuilderSessionManager,
+    persisted: BuilderSessionRecord,
+  ): Promise<BuilderSessionState> => {
+    const empty: BuilderSessionState = {
+      session: null,
+      workspace: null,
+      events: [],
+    };
+    if (!persisted.worktree_path) {
+      deleteActiveBuilderSession();
+      sessions.delete(restoredMgr.sessionId);
+      return empty;
+    }
+    try {
+      const worktreeStat = await fs.stat(persisted.worktree_path);
+      if (!worktreeStat.isDirectory()) throw new Error('not a directory');
+      const source = await inspectBuilderWorkspace(persisted.repo_directory);
+      const { parseStoredArray } = await import(
+        '../../builder/session-manager.js'
+      );
+      restoredMgr.session = {
+        id: persisted.opencode_session_id,
+        title: persisted.title,
+        createdAt: persisted.created_at,
+        acpAgent: persisted.acp_agent ?? null,
+      };
+      restoredMgr.workspace = {
+        ...source,
+        worktreePath: persisted.worktree_path,
+      };
+      restoredMgr.worktreePath = persisted.worktree_path;
+      restoredMgr.engine = 'acp';
+      restoredMgr.eventBuffer = parseStoredArray<BuilderSessionEvent>(
+        persisted.events_json,
+      );
+      return restoredMgr.getSessionState();
+    } catch {
+      deleteActiveBuilderSession();
+      sessions.delete(restoredMgr.sessionId);
+      return empty;
+    }
+  };
 
   /**
    * Get the focused session manager, or null if none.
@@ -598,6 +726,7 @@ export function registerBuilderHandlers({
     const prevSandboxLocalDir = mgr.sandboxLocalDir;
     const prevRuntime = mgr.opencodeRuntime;
     const prevSession = mgr.session;
+    const prevAcp = mgr.acpSession;
 
     // Archive to history before clearing
     if (mgr.session) {
@@ -605,6 +734,7 @@ export function registerBuilderHandlers({
     }
 
     mgr.stop();
+    if (prevAcp) await prevAcp.stop().catch(() => undefined);
 
     if (bridge) {
       await bridge.stop().catch(() => undefined);
@@ -663,6 +793,7 @@ export function registerBuilderHandlers({
     const prevRepo = mgr.workspace?.directory ?? null;
     const prevSandbox = mgr.sandbox;
     const prevSandboxLocalDir = mgr.sandboxLocalDir;
+    const prevAcp = mgr.acpSession;
 
     // Archive to history before clearing
     if (mgr.session) {
@@ -670,6 +801,7 @@ export function registerBuilderHandlers({
     }
 
     mgr.detach();
+    if (prevAcp) await prevAcp.stop().catch(() => undefined);
 
     if (bridge) {
       await bridge.stop().catch(() => undefined);
@@ -770,17 +902,45 @@ export function registerBuilderHandlers({
 
   // ── Channels ──────────────────────────────────────────────────────────────
 
-  ipcMain.handle('builder:connection-status', async () => {
-    const engine = getSettings().builderEngine ?? 'local';
-    if (engine === 'local') {
-      // Local engine is always available; no external connectivity required.
-      return { state: 'connected', message: 'Local Builder engine is ready.' };
-    }
-    // OpenCode: probe the running service.
-    const { status, runtime: probe } = await connectBuilderRuntime();
-    if (probe) await probe.provider.dispose().catch(() => undefined);
-    return status;
-  });
+  ipcMain.handle(
+    'builder:connection-status',
+    async (): Promise<BuilderConnectionStatus> => {
+      const settings = getSettings();
+      const engine = settings.builderEngine ?? 'local';
+      if (engine === 'local') {
+        // Local engine is always available; no external connectivity required.
+        return {
+          engine,
+          state: 'connected',
+          message: 'Local Builder engine is ready.',
+        };
+      }
+      if (engine === 'acp') {
+        // Engine readiness only: the agent itself is chosen per session, so
+        // the header reports whether *any* ACP agent can be launched.
+        const available = discoverAcpProfileAvailability().filter(
+          (agent) => agent.resolvedPath,
+        );
+        return {
+          engine,
+          state: available.length > 0 ? 'connected' : 'not-running',
+          message:
+            available.length > 0
+              ? `ACP ready. Choose an agent for this session: ${available.map((agent) => agent.label).join(', ')}.`
+              : 'No ACP agent was found. Install one, add it to PATH, or set a custom command in Settings → Builder & MCP.',
+        };
+      }
+      // OpenCode: probe the running service.
+      const { status, runtime: probe } = await connectBuilderRuntime();
+      if (probe) await probe.provider.dispose().catch(() => undefined);
+      return { ...status, engine };
+    },
+  );
+
+  ipcMain.handle(
+    'builder:acp-agents',
+    (): AcpAgentAvailability[] => discoverAcpProfileAvailability(),
+  );
 
   ipcMain.handle(
     'builder:code-projects:list',
@@ -902,7 +1062,13 @@ export function registerBuilderHandlers({
         directory,
         runInSandbox,
         remoteUrl,
-      }: { directory: string; runInSandbox?: boolean; remoteUrl?: string },
+        agentId,
+      }: {
+        directory: string;
+        runInSandbox?: boolean;
+        remoteUrl?: string;
+        agentId?: string;
+      },
     ): Promise<BuilderSessionStart> => {
       const workspace = await inspectBuilderWorkspace(directory, {
         autoInit: true,
@@ -910,10 +1076,80 @@ export function registerBuilderHandlers({
       await stopActive();
 
       const engine = getSettings().builderEngine ?? 'local';
+      if (engine === 'acp' && runInSandbox) {
+        throw new Error(
+          'ACP agents run on this machine. Turn off "Run in sandbox" to use one.',
+        );
+      }
       const mgr = createManager();
       mgr.sessionId = `local-${Date.now().toString(36)}`;
       sessions.set(mgr.sessionId, mgr);
       focusedSessionId = mgr.sessionId;
+
+      // ── ACP engine path ────────────────────────────────────────────────────
+      if (engine === 'acp') {
+        const worktreeParentDirectory =
+          BuilderSessionManager.getWorktreeParentDirectory();
+        let worktreePath: string;
+        try {
+          worktreePath = await createBuilderWorktree(
+            workspace.directory,
+            mgr.sessionId,
+            worktreeParentDirectory,
+          );
+        } catch (error) {
+          sessions.delete(mgr.sessionId);
+          focusedSessionId = null;
+          mgr.dispose();
+          throw new Error(
+            `Builder could not create an isolated workspace, so it did not start. Your repository was not changed. ${messageOf(error)}`,
+            { cause: error },
+          );
+        }
+
+        let acpSession: AcpBuilderSession;
+        try {
+          acpSession = await launchAcpSession({
+            workspace,
+            worktreePath,
+            sessionKey: mgr.sessionId,
+            agentId: agentId ?? 'opencode',
+            onEvent: (event) => mgr.broadcast(event),
+          });
+        } catch (error) {
+          await removeBuilderWorktree(
+            workspace.directory,
+            worktreePath,
+          ).catch(() => undefined);
+          sessions.delete(mgr.sessionId);
+          focusedSessionId = null;
+          mgr.dispose();
+          throw error;
+        }
+
+        mgr.acpSession = acpSession;
+        mgr.session = acpSession.summary;
+        mgr.workspace = acpSession.workspace;
+        mgr.worktreePath = worktreePath;
+        mgr.engine = 'acp';
+
+        saveActiveBuilderSession({
+          opencode_session_id: acpSession.summary.id,
+          title: acpSession.summary.title,
+          repo_directory: acpSession.workspace.directory,
+          worktree_path: worktreePath,
+          workspace_name: acpSession.workspace.name,
+          branch: acpSession.workspace.branch ?? null,
+          engine: 'acp',
+          acp_agent: acpSession.summary.acpAgent ?? null,
+          created_at: acpSession.summary.createdAt,
+        });
+
+        return {
+          session: acpSession.summary,
+          workspace: acpSession.workspace,
+        };
+      }
 
       // ── E2B sandbox path ───────────────────────────────────────────────────
       if (runInSandbox) {
@@ -1258,7 +1494,7 @@ export function registerBuilderHandlers({
       }
 
       const engine = (persisted.engine ?? 'opencode') as
-        'local' | 'opencode' | 'opencode-sandbox';
+        'local' | 'opencode' | 'opencode-sandbox' | 'acp';
 
       if (engine === 'opencode-sandbox') {
         deleteActiveBuilderSession();
@@ -1269,6 +1505,10 @@ export function registerBuilderHandlers({
       restoredMgr.sessionId = `local-${Date.now().toString(36)}`;
       sessions.set(restoredMgr.sessionId, restoredMgr);
       focusedSessionId = restoredMgr.sessionId;
+
+      if (engine === 'acp') {
+        return restoreAcpSessionState(restoredMgr, persisted);
+      }
 
       if (engine === 'local') {
         if (!persisted.worktree_path) {
@@ -1544,6 +1784,34 @@ export function registerBuilderHandlers({
       const trimmed = typeof text === 'string' ? text.trim() : '';
       if (!trimmed) throw new Error('Write a prompt before sending.');
 
+      if (mgr.engine === 'acp') {
+        if (!mgr.workspace || !mgr.worktreePath) {
+          throw new Error('This ACP session has no workspace to reconnect to.');
+        }
+        // A saved ACP session outlives its agent process. Restart the agent in
+        // the same worktree and say plainly that prior context did not survive.
+        if (!mgr.acpSession) {
+          mgr.acpSession = await launchAcpSession({
+            workspace: mgr.workspace,
+            worktreePath: mgr.worktreePath,
+            sessionKey: mgr.sessionId,
+            agentId: session.acpAgent ?? 'opencode',
+            onEvent: (event) => mgr.broadcast(event),
+            summary: session,
+          });
+          mgr.broadcast(
+            mgr.localEvent({
+              type: 'status',
+              status: 'idle',
+              message:
+                'Reconnected to the ACP agent. Its previous conversation context did not survive the app restart.',
+            }),
+          );
+        }
+        await mgr.acpSession.prompt(trimmed);
+        return;
+      }
+
       if (mgr.engine === 'local') {
         const { local } = requireLocalSession();
         await local.prompt(trimmed);
@@ -1574,6 +1842,11 @@ export function registerBuilderHandlers({
   ipcMain.handle('builder:abort', async () => {
     const mgr = getFocusedManager();
     const session = requireSession();
+
+    if (mgr?.engine === 'acp') {
+      await mgr.acpSession?.abort();
+      return;
+    }
 
     if (mgr?.engine === 'local') {
       const { local } = requireLocalSession();
@@ -1611,6 +1884,17 @@ export function registerBuilderHandlers({
       payload: { requestId: string; decision: 'once' | 'always' | 'reject' },
     ) => {
       const mgr = getFocusedManager();
+      if (mgr?.engine === 'acp') {
+        if (!mgr.acpSession) {
+          throw new Error('This ACP session is no longer connected to its agent.');
+        }
+        mgr.acpSession.respondToPermission(
+          payload.requestId,
+          payload.decision,
+        );
+        return;
+      }
+
       if (mgr?.engine === 'local') {
         const { local } = requireLocalSession();
         local.replyPermission(payload.requestId, payload.decision);
@@ -1638,6 +1922,12 @@ export function registerBuilderHandlers({
         cancel?: boolean;
       },
     ) => {
+      const mgr = getFocusedManager();
+      if (mgr?.engine === 'acp') {
+        throw new Error(
+          'ACP agents ask for input through permission requests, not Qeda forms.',
+        );
+      }
       const { runtime: rt, session } = requireOpenCodeSession();
       if (payload.cancel) {
         await rt.client.session.form.cancel({
@@ -1834,6 +2124,7 @@ export function registerBuilderHandlers({
         workspace_name: record.workspace_name,
         branch: record.branch,
         engine: record.engine,
+        acp_agent: record.acp_agent ?? null,
         created_at: record.created_at,
       });
       // Update status to active
@@ -1857,7 +2148,8 @@ export function registerBuilderHandlers({
       const engine = (persisted.engine ?? 'opencode') as
         | 'local'
         | 'opencode'
-        | 'opencode-sandbox';
+        | 'opencode-sandbox'
+        | 'acp';
 
       if (engine === 'opencode-sandbox') {
         deleteActiveBuilderSession();
@@ -1868,6 +2160,10 @@ export function registerBuilderHandlers({
       restoredMgr.sessionId = `local-${Date.now().toString(36)}`;
       sessions.set(restoredMgr.sessionId, restoredMgr);
       focusedSessionId = restoredMgr.sessionId;
+
+      if (engine === 'acp') {
+        return restoreAcpSessionState(restoredMgr, persisted);
+      }
 
       if (engine === 'local') {
         if (!persisted.worktree_path) {

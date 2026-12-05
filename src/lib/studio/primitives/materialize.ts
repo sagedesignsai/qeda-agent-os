@@ -30,7 +30,13 @@ import type {
   TimelineItemType,
   TrackType,
 } from '../types';
-import type { PrimitiveManifest } from './manifest';
+import {
+  resolvePrimitiveVars,
+  type PrimitiveManifest,
+} from './manifest';
+import { getPrimitiveRegistry } from './registry';
+import { getNativePrimitiveHandler } from './native/registry';
+import { hasCodePrimitiveSource } from './code/sources';
 
 export interface PrimitiveClipSpec {
   trackType: TrackType;
@@ -790,11 +796,26 @@ export function materializePrimitive(
   manifest: PrimitiveManifest,
   vars: Record<string, unknown>,
 ): MaterializeResult {
-  if (manifest.kind !== 'recipe') {
+  if (manifest.kind !== 'recipe' && manifest.kind !== 'template') {
     return {
       success: false,
-      error: `Primitive ${manifest.id} is a ${manifest.kind} primitive; recipes materialise into clips and are inserted through the editing layer, not this materialiser`,
+      error: `Primitive ${manifest.id} is a ${manifest.kind} primitive; only recipes and templates materialise into clips`,
     };
+  }
+
+  if (manifest.kind === 'template') {
+    try {
+      const items = materializeTemplate(manifest, vars, new Set());
+      if (items.length === 0) {
+        return { success: false, error: `Template ${manifest.id} produced no clips` };
+      }
+      return { success: true, primitive: { manifest, items } };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   const recipe = RECIPES[manifest.execution.entry];
@@ -820,4 +841,102 @@ export function materializePrimitive(
   }
 
   return { success: true, primitive: { manifest, items } };
+}
+
+function materializeTemplate(
+  template: PrimitiveManifest,
+  vars: Record<string, unknown>,
+  ancestry: Set<string>,
+): PrimitiveClipSpec[] {
+  if (ancestry.has(template.id)) {
+    throw new Error(`Template composition cycle detected at ${template.id}`);
+  }
+  const nextAncestry = new Set(ancestry);
+  nextAncestry.add(template.id);
+  const registry = getPrimitiveRegistry();
+  const items: PrimitiveClipSpec[] = [];
+
+  for (const component of template.composition ?? []) {
+    const child = registry.get(component.primitiveId, component.primitiveVersion);
+    if (!child) {
+      throw new Error(
+        `Template ${template.title} requires ${component.primitiveId}@${component.primitiveVersion}, which is not installed.`,
+      );
+    }
+    if (child.id === template.id || nextAncestry.has(child.id)) {
+      throw new Error(`Template composition cycle detected at ${child.id}`);
+    }
+
+    const childOverrides: Record<string, unknown> = { ...component.vars };
+    for (const [childVariable, parentVariable] of Object.entries(component.bindings)) {
+      if (!Object.prototype.hasOwnProperty.call(vars, parentVariable)) {
+        throw new Error(
+          `Template ${template.title} binds ${childVariable} to missing variable ${parentVariable}.`,
+        );
+      }
+      childOverrides[childVariable] = vars[parentVariable];
+    }
+    if (component.durationMs !== undefined) {
+      childOverrides.durationMs = component.durationMs;
+    }
+
+    const resolved = resolvePrimitiveVars(child, childOverrides);
+    if (resolved.unknown.length || resolved.invalid.length) {
+      throw new Error(
+        `Template component ${child.title} has invalid settings: ${[...resolved.unknown, ...resolved.invalid].join('; ')}`,
+      );
+    }
+
+    const durationMs = Math.max(
+      100,
+      Math.round(
+        component.durationMs ??
+          (typeof resolved.vars.durationMs === 'number'
+            ? resolved.vars.durationMs
+            : child.durationMs),
+      ),
+    );
+    let childItems: PrimitiveClipSpec[];
+
+    if (child.kind === 'template') {
+      childItems = materializeTemplate(child, resolved.vars, nextAncestry);
+    } else if (child.kind === 'recipe') {
+      const result = materializePrimitive(child, resolved.vars);
+      if (!result.success) throw new Error(result.error);
+      childItems = result.primitive.items;
+    } else {
+      if (child.kind === 'native' && !getNativePrimitiveHandler(child.execution.entry)) {
+        throw new Error(`No native renderer registered for ${child.execution.entry}.`);
+      }
+      if (child.kind === 'code' && !hasCodePrimitiveSource(child.execution.entry)) {
+        throw new Error(`No sandboxed source registered for ${child.execution.entry}.`);
+      }
+      childItems = [{
+        trackType: 'overlays',
+        itemType: 'primitive',
+        name: child.title,
+        startMs: 0,
+        durationMs,
+        color: '#6366f1',
+        payload: {
+          primitive: {
+            primitiveId: child.id,
+            primitiveVersion: child.version,
+            vars: resolved.vars,
+          },
+        },
+      }];
+    }
+
+    for (const item of childItems) {
+      const startMs = component.startMs + item.startMs;
+      if (startMs + item.durationMs > template.durationMs) {
+        throw new Error(
+          `Template component ${child.title} extends beyond ${template.title}'s ${template.durationMs} ms duration.`,
+        );
+      }
+      items.push({ ...item, startMs });
+    }
+  }
+  return items;
 }

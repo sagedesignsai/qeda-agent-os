@@ -99,7 +99,12 @@ export function useBuilderSession() {
   const createSession = useCallback(
     async (
       directory: string,
-      options?: { runInSandbox?: boolean; remoteUrl?: string },
+      options?: {
+        runInSandbox?: boolean;
+        remoteUrl?: string;
+        /** ACP agent chosen for this session. */
+        agentId?: string;
+      },
     ): Promise<BuilderSessionStart | null> => {
       setCreating(true);
       setError(null);
@@ -110,6 +115,7 @@ export function useBuilderSession() {
             directory,
             runInSandbox: options?.runInSandbox,
             remoteUrl: options?.remoteUrl,
+            agentId: options?.agentId,
           },
         );
         setSession(started.session);
@@ -142,7 +148,7 @@ export function useBuilderSession() {
   const chooseWorkspace = useCallback(
     async (
       defaultPath?: string,
-      options?: { runInSandbox?: boolean },
+      options?: { runInSandbox?: boolean; agentId?: string },
     ) => {
       setError(null);
       const initialPath =

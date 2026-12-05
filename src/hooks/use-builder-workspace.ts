@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-export type BuilderSurface = 'preview' | 'code' | 'changes';
+export type BuilderSurface = 'preview' | 'code' | 'changes' | 'console';
 export type BuilderViewport = 'desktop' | 'tablet' | 'mobile';
 
 interface BuilderPreferences {
@@ -27,6 +27,11 @@ interface BuilderPreferences {
    * configured E2B key and a resolvable git remote.
    */
   runInSandbox: boolean;
+  /**
+   * ACP agent chosen for the *next* session. It is sent with session-create and
+   * recorded on that session; an existing session keeps its own agent.
+   */
+  acpAgent: string;
 }
 
 const STORAGE_KEY = 'qeda:builder:preferences:v1';
@@ -35,12 +40,20 @@ function readPreferences(): BuilderPreferences {
   try {
     const value = localStorage.getItem(STORAGE_KEY);
     if (!value) {
-      return { surface: 'preview', viewport: 'desktop', previewCommand: '', runInSandbox: false };
+      return {
+        surface: 'preview',
+        viewport: 'desktop',
+        previewCommand: '',
+        runInSandbox: false,
+        acpAgent: 'opencode',
+      };
     }
     const parsed = JSON.parse(value) as Partial<BuilderPreferences>;
     return {
       surface:
-        parsed.surface === 'code' || parsed.surface === 'changes'
+        parsed.surface === 'code' ||
+        parsed.surface === 'changes' ||
+        parsed.surface === 'console'
           ? parsed.surface
           : 'preview',
       viewport:
@@ -50,9 +63,19 @@ function readPreferences(): BuilderPreferences {
       previewCommand:
         typeof parsed.previewCommand === 'string' ? parsed.previewCommand : '',
       runInSandbox: parsed.runInSandbox === true,
+      acpAgent:
+        typeof parsed.acpAgent === 'string' && parsed.acpAgent
+          ? parsed.acpAgent
+          : 'opencode',
     };
   } catch {
-    return { surface: 'preview', viewport: 'desktop', previewCommand: '', runInSandbox: false };
+    return {
+      surface: 'preview',
+      viewport: 'desktop',
+      previewCommand: '',
+      runInSandbox: false,
+      acpAgent: 'opencode',
+    };
   }
 }
 
@@ -85,12 +108,17 @@ export function useBuilderWorkspace() {
     setPreferences((current) => ({ ...current, runInSandbox }));
   }, []);
 
+  const setAcpAgent = useCallback((acpAgent: string) => {
+    setPreferences((current) => ({ ...current, acpAgent }));
+  }, []);
+
   return {
     ...preferences,
     setSurface,
     setViewport,
     setPreviewCommand,
     setRunInSandbox,
+    setAcpAgent,
     prompt,
     setPrompt,
     selectedFilePath,

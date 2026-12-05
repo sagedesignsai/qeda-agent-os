@@ -610,6 +610,7 @@ CREATE TABLE IF NOT EXISTS builder_sessions (
   workspace_name      TEXT NOT NULL DEFAULT '',
   branch              TEXT,
   engine              TEXT NOT NULL DEFAULT 'opencode',
+  acp_agent           TEXT,
   messages_json       TEXT,
   events_json         TEXT,
   created_at          INTEGER NOT NULL DEFAULT (unixepoch())
@@ -636,6 +637,7 @@ CREATE TABLE IF NOT EXISTS builder_session_history (
   workspace_name      TEXT NOT NULL DEFAULT '',
   branch              TEXT,
   engine              TEXT NOT NULL DEFAULT 'opencode',
+  acp_agent           TEXT,
   status              TEXT NOT NULL DEFAULT 'detached',
   created_at          INTEGER NOT NULL,
   ended_at            INTEGER
@@ -1706,6 +1708,11 @@ export function applyMigrations(db: {
       'TEXT REFERENCES projects(id) ON DELETE SET NULL',
     );
     addColumn('tasks', 'autonomous', 'INTEGER NOT NULL DEFAULT 0');
+
+    // ACP sessions remember the agent they were started with, so restore and
+    // history reconnects do not fall back to whatever is selected today.
+    addColumn('builder_sessions', 'acp_agent', 'TEXT');
+    addColumn('builder_session_history', 'acp_agent', 'TEXT');
 
     addColumn(
       'task_blocks',

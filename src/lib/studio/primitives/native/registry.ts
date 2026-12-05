@@ -20,6 +20,27 @@ import {
   stepCounterNativeHandler,
 } from './data-ui';
 import { browserStageHandler, safeAreaHandler } from './stage-guides';
+import {
+  kineticWordSwapHandler,
+  markerHighlightHandler,
+  perWordRiseHandler,
+  scrambleRevealHandler,
+  titlecardLockupHandler,
+} from './typography';
+import {
+  headlineSlamHandler,
+  orbitTypeHandler,
+  prismEchoHandler,
+  spectrumSweepHandler,
+} from './typography-expressive';
+import {
+  comparisonWipeHandler,
+  cursorJourneyHandler,
+  guidedSequenceHandler,
+  privacyRedactionHandler,
+  shortcutKeyCardHandler,
+  targetSpotlightHandler,
+} from './showcase-overlays';
 
 const HANDLERS = new Map<string, NativePrimitiveHandler<any>>();
 
@@ -42,6 +63,21 @@ registerNativePrimitiveHandlers([
   progressRailHandler,
   browserStageHandler,
   safeAreaHandler,
+  titlecardLockupHandler,
+  perWordRiseHandler,
+  kineticWordSwapHandler,
+  scrambleRevealHandler,
+  markerHighlightHandler,
+  headlineSlamHandler,
+  prismEchoHandler,
+  spectrumSweepHandler,
+  orbitTypeHandler,
+  targetSpotlightHandler,
+  cursorJourneyHandler,
+  guidedSequenceHandler,
+  shortcutKeyCardHandler,
+  privacyRedactionHandler,
+  comparisonWipeHandler,
 ]);
 
 export function getNativePrimitiveHandler(

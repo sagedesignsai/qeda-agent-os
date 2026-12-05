@@ -43,12 +43,18 @@ import {
   PlusIcon,
   Trash2Icon,
   ScanEyeIcon,
+  ExternalLinkIcon,
 } from 'lucide-react';
 import type {
   ProviderInfo,
   ServiceStatus,
   VisionModelSelection,
 } from '../../../main/ipc/channels';
+import {
+  describeChatGPTAccount,
+  useChatGPTAccounts,
+} from '../chatgpt-accounts';
+import { useSettingsNavigation } from '../settings-navigation';
 import { useSettingsStore } from '../settings-store';
 
 /** Editable draft of a user-defined OpenAI-compatible provider. */
@@ -88,6 +94,10 @@ export function ModelsView() {
 
   const [activeProvider, setActiveProvider] = useState('');
   const [activeModel, setActiveModel] = useState('');
+  const [models, setModels] = useState<string[]>([]);
+  const [modelLabels, setModelLabels] = useState<Record<string, string>>({});
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState<string | undefined>();
   const [fallbackEnabled, setFallbackEnabled] = useState(true);
   const [services, setServices] = useState<ServiceStatus[]>([]);
   const [serviceKeys, setServiceKeys] = useState<Record<string, string>>({});
@@ -99,9 +109,13 @@ export function ModelsView() {
   const [customProviders, setCustomProviders] = useState<CustomProviderDraft[]>(
     [],
   );
-  const [models, setModels] = useState<string[]>([]);
-  const [modelsError, setModelsError] = useState<string | undefined>();
-  const [loadingModels, setLoadingModels] = useState(false);
+
+  const {
+    activeAccount: activeChatGPTAccount,
+    revision: chatgptRevision,
+    openUsage: openChatGPTUsage,
+  } = useChatGPTAccounts();
+  const { goToSection } = useSettingsNavigation();
 
   // ── Vision model (provider + model for visual verification) ────────────────
   // `visionModel` is persisted as a single `providerId/modelId` string under
@@ -182,7 +196,7 @@ export function ModelsView() {
   const current = providers.find((p) => p.id === activeProvider);
 
   const loadModels = useCallback(async (providerId: string) => {
-    if (!providerId) return;
+    if (!providerId) return [];
     setLoadingModels(true);
     setModelsError(undefined);
     try {
@@ -192,22 +206,28 @@ export function ModelsView() {
           'offline-models:list',
         );
         setModels(modelIds ?? []);
+        setModelLabels({});
         if (modelIds.length === 0) {
           setModelsError(
             'No offline models downloaded. Download models in Settings → Offline Models first.',
           );
         }
-        return;
+        return modelIds ?? [];
       }
       const result = await window.electron.ipc.invoke<{
         models: string[];
+        modelLabels?: Record<string, string>;
         error?: string;
       }>('providers:models', { providerId });
       setModels(result.models ?? []);
+      setModelLabels(result.modelLabels ?? {});
       setModelsError(result.error);
+      return result.models ?? [];
     } catch (err) {
       setModels([]);
+      setModelLabels({});
       setModelsError(err instanceof Error ? err.message : String(err));
+      return [];
     } finally {
       setLoadingModels(false);
     }
@@ -219,6 +239,38 @@ export function ModelsView() {
   useEffect(() => {
     if (seeded.current && activeProvider) void loadModels(activeProvider);
   }, [activeProvider, loadModels]);
+
+  // Account mutations happen in Settings → Integrations. Watch the shared
+  // revision so this section reloads the provider list (its "key found" marks)
+  // and, when ChatGPT is active, the account-scoped model list.
+  const seenChatGPTRevision = useRef(chatgptRevision);
+  useEffect(() => {
+    if (chatgptRevision === seenChatGPTRevision.current) return;
+    seenChatGPTRevision.current = chatgptRevision;
+    void loadProviders();
+    if (activeProvider !== 'chatgpt') return;
+    if (
+      activeChatGPTAccount?.signedIn &&
+      activeChatGPTAccount.planUsageEnabled
+    ) {
+      void loadModels('chatgpt').then((available) => {
+        if (available.length > 0 && !available.includes(activeModel.trim())) {
+          setActiveModel(available[0]);
+        }
+      });
+    } else {
+      setModels([]);
+      setModelLabels({});
+      setModelsError(undefined);
+    }
+  }, [
+    chatgptRevision,
+    activeProvider,
+    activeChatGPTAccount,
+    activeModel,
+    loadModels,
+    loadProviders,
+  ]);
 
   const loadVisionModels = useCallback(async (providerId: string) => {
     if (!providerId) {
@@ -427,13 +479,59 @@ export function ModelsView() {
         {current?.note && (
           <p className="text-xs text-muted-foreground">{current.note}</p>
         )}
-        {current && !current.apiKeySet && (
+        {current && activeProvider !== 'chatgpt' && !current.apiKeySet && (
           <p className="text-xs text-amber-600 dark:text-amber-500">
             No key found for this provider — add one below or set its
             environment variable.
           </p>
         )}
       </div>
+
+      {/* ChatGPT plan status — account management lives in Integrations. */}
+      {activeProvider === 'chatgpt' && (
+        <div className="space-y-2 rounded-md border border-border/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="grid gap-0.5">
+              <Label className="text-sm">ChatGPT plan</Label>
+              <p className="text-xs text-muted-foreground">
+                {describeChatGPTAccount(activeChatGPTAccount)}
+              </p>
+            </div>
+            {activeChatGPTAccount?.signedIn &&
+              activeChatGPTAccount.planUsageEnabled && (
+                <Badge variant="secondary">Using ChatGPT plan</Badge>
+              )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() =>
+                goToSection('integrations', { focusId: 'integration-chatgpt' })
+              }
+            >
+              {!activeChatGPTAccount?.signedIn
+                ? 'Sign in'
+                : !activeChatGPTAccount.planUsageEnabled
+                  ? 'Enable plan usage'
+                  : 'Manage account'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void openChatGPTUsage()}
+            >
+              Manage usage
+              <ExternalLinkIcon className="ml-1 size-3" />
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Sign-in, account switching and sign-out live in Settings →
+            Integrations.
+          </p>
+        </div>
+      )}
 
       {/* Model selector */}
       <div className="space-y-2">
@@ -444,7 +542,13 @@ export function ModelsView() {
             variant="ghost"
             size="sm"
             className="h-6 gap-1 px-1.5 text-xs text-muted-foreground"
-            disabled={!activeProvider || loadingModels}
+            disabled={
+              !activeProvider ||
+              loadingModels ||
+              (activeProvider === 'chatgpt' &&
+                (!activeChatGPTAccount?.signedIn ||
+                  !activeChatGPTAccount.planUsageEnabled))
+            }
             onClick={() => void loadModels(activeProvider)}
           >
             {loadingModels ? (
@@ -475,7 +579,7 @@ export function ModelsView() {
                 {models.map((model) => (
                   <SelectItem key={model} value={model}>
                     <span className="flex items-center gap-2">
-                      {model}
+                      {modelLabels[model] ?? model}
                       {activeProvider === 'offline' && (
                         <Badge variant="secondary" className="text-xs">
                           Offline
@@ -503,8 +607,10 @@ export function ModelsView() {
 
         {modelsError && (
           <p className="text-xs text-muted-foreground">
-            Live model list unavailable ({modelsError}) — showing curated
-            suggestions.
+            Live model list unavailable ({modelsError})
+            {activeProvider === 'chatgpt'
+              ? ' — choose a model available to your ChatGPT account.'
+              : ' — showing curated suggestions.'}
           </p>
         )}
       </div>
@@ -519,7 +625,9 @@ export function ModelsView() {
           </Label>
           <p className="text-xs text-muted-foreground">
             If this provider is rate limited or unavailable, retry the turn on
-            the next configured provider before showing an error.
+            the next configured provider before showing an error. When ChatGPT
+            is selected, plan errors stop the turn rather than switching billing
+            providers.
           </p>
         </div>
         <Switch
@@ -839,7 +947,9 @@ export function ModelsView() {
         </p>
 
         {providers
-          .filter((provider) => !provider.custom)
+          .filter(
+            (provider) => !provider.custom && provider.id !== 'chatgpt',
+          )
           .map((provider) => (
             <div key={provider.id} className="space-y-1.5">
               <div className="flex items-center justify-between">

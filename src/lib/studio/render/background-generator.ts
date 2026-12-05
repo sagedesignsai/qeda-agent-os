@@ -21,6 +21,11 @@ import {
   drawTerrainBackground,
   drawTrailsBackground,
 } from './backgrounds/painters-kinetic';
+import {
+  drawContourBackground,
+  drawMoireBackground,
+  drawPrismaticCellsBackground,
+} from './backgrounds/painters-generative';
 import type { GenerativeBackgroundConfig } from './backgrounds/types';
 import { drawPlasmaShaderBackground } from './shader-background';
 
@@ -68,6 +73,18 @@ export function drawGenerativeBackground(
   }
   if (config.style === 'trails') {
     drawTrailsBackground(ctx, width, height, config, timeMs);
+    return;
+  }
+  if (config.style === 'contours') {
+    drawContourBackground(ctx, width, height, config, timeMs);
+    return;
+  }
+  if (config.style === 'prism') {
+    drawPrismaticCellsBackground(ctx, width, height, config, timeMs);
+    return;
+  }
+  if (config.style === 'moire') {
+    drawMoireBackground(ctx, width, height, config, timeMs);
     return;
   }
   if (config.style === 'plasma') {

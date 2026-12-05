@@ -21,6 +21,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BlocksIcon,
+  ChevronRightIcon,
+  Clock3Icon,
+  Code2Icon,
+  Layers3Icon,
+  PackageCheckIcon,
   SearchIcon,
   ShapesIcon,
   SparklesIcon,
@@ -31,22 +36,16 @@ import {
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import {
-  ContentCardItem,
-  type AddClipHandler,
-  type ContentItemPayload,
-} from '../items/ContentCardItem';
+import type { AddClipHandler } from '../items/ContentCardItem';
 import { PrimitiveInsertDialog } from '../primitives/PrimitiveInsertDialog';
 import { PrimitivePackBrowser } from '../primitives/PrimitivePackBrowser';
 import { ProceduralScoreControl } from '../primitives/ProceduralScoreControl';
-import {
-  resolvePrimitiveVars,
-  type PrimitiveCategory,
-  type PrimitiveManifest,
+import type {
+  PrimitiveCategory,
+  PrimitiveManifest,
 } from '@/lib/studio/primitives/manifest';
-import { materializePrimitive } from '@/lib/studio/primitives/materialize';
-import { getNativePrimitiveHandler } from '@/lib/studio/primitives/native/registry';
-import { hasCodePrimitiveSource } from '@/lib/studio/primitives/code/sources';
+import type { PrimitiveClipSpec } from '@/lib/studio/primitives/materialize';
+import { planPrimitiveInsertion } from '@/lib/studio/editing/primitives';
 import type {
   PrimitiveRegistry,
   PrimitiveSelectionContext,
@@ -59,6 +58,19 @@ import {
   suggestForTake,
   type RecordingSuggestion,
 } from '@/lib/studio/primitives/suggest';
+
+function toContentPayload(
+  spec: PrimitiveClipSpec,
+): Parameters<AddClipHandler>[0] {
+  return {
+    trackType: spec.trackType,
+    itemType: spec.itemType,
+    name: spec.name,
+    durationMs: spec.durationMs,
+    color: spec.color,
+    payload: spec.payload,
+  };
+}
 
 interface StudioPrimitivesTabProps {
   onAddClip: AddClipHandler;
@@ -98,49 +110,32 @@ const CATEGORY_ICONS: Record<PrimitiveCategory, ReactNode> = {
   motion: <ZoomInIcon className="size-5 text-purple-300" />,
 };
 
-/** Payload for a card's immediate-insert path; the dialog owns real insertion. */
-function previewPayload(manifest: PrimitiveManifest): ContentItemPayload {
-  const resolved = resolvePrimitiveVars(manifest);
-  if (manifest.kind === 'native' || manifest.kind === 'code') {
-    const durationMs =
-      typeof resolved.vars.durationMs === 'number' &&
-      resolved.vars.durationMs >= 100
-        ? Math.round(resolved.vars.durationMs)
-        : manifest.durationMs;
-    return {
-      trackType: 'overlays',
-      itemType: 'primitive',
-      name: manifest.title,
-      durationMs,
-      color: '#6366f1',
-      payload: {
-        primitive: {
-          primitiveId: manifest.id,
-          primitiveVersion: manifest.version,
-          vars: resolved.vars,
-        },
-      },
-    };
-  }
-  const result = materializePrimitive(manifest, resolved.vars);
-  if (!result.success) {
-    return {
-      trackType: 'captions',
-      name: manifest.title,
-      durationMs: manifest.durationMs,
-      payload: { text: manifest.title },
-    };
-  }
-  const first = result.primitive.items[0];
-  return {
-    trackType: first.trackType,
-    itemType: first.itemType,
-    name: first.name,
-    durationMs: first.durationMs,
-    color: first.color,
-    payload: first.payload,
-  };
-}
+const KIND_DETAILS = {
+  recipe: {
+    label: 'Recipe',
+    description: 'Builds editable timeline clips',
+    icon: Layers3Icon,
+    className: 'text-sky-300',
+  },
+  native: {
+    label: 'Native',
+    description: 'Stays editable as one primitive clip',
+    icon: PackageCheckIcon,
+    className: 'text-violet-300',
+  },
+  code: {
+    label: 'Code',
+    description: 'Runs in Studio’s restricted visual runtime',
+    icon: Code2Icon,
+    className: 'text-amber-300',
+  },
+  template: {
+    label: 'Template',
+    description: 'Composes pinned primitives into an editable timeline sequence',
+    icon: BlocksIcon,
+    className: 'text-indigo-300',
+  },
+} as const;
 
 export function StudioPrimitivesTab({
   onAddClip,
@@ -152,6 +147,7 @@ export function StudioPrimitivesTab({
 }: StudioPrimitivesTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<'all' | PrimitiveCategory>('all');
+  const [kind, setKind] = useState<'all' | PrimitiveManifest['kind']>('all');
   const [pending, setPending] = useState<PrimitiveManifest | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [intent, setIntent] = useState('');
@@ -206,7 +202,7 @@ export function StudioPrimitivesTab({
                 signals,
                 { intent: intent.trim() || undefined, limit: 8 },
                 registry,
-              ),
+              ).filter((item) => item.kind !== 'template'),
             ),
           );
         })
@@ -220,7 +216,7 @@ export function StudioPrimitivesTab({
                 signals,
                 { intent: intent.trim() || undefined, limit: 8 },
                 registry,
-              ),
+              ).filter((item) => item.kind !== 'template'),
             ),
           );
         })
@@ -235,84 +231,69 @@ export function StudioPrimitivesTab({
     };
   }, [activeTake, intent, registry, withoutAppliedSuggestions]);
 
-  const categories = useMemo(() => registry.categories(), [registry]);
+  const categories = useMemo(
+    () => registry.categories().filter(({ category: value }) => value !== 'template'),
+    [registry],
+  );
   const recommendations = useMemo(
     () =>
       selectionContext && !searchQuery.trim() && category === 'all'
-        ? registry.suggest(selectionContext, 4)
+        ? registry
+            .suggest(selectionContext, 8)
+            .filter((item) => item.entry.manifest.kind !== 'template')
+            .slice(0, 4)
         : [],
     [registry, selectionContext, searchQuery, category],
   );
-  const manifests = useMemo(
+  const manifests = useMemo(() => {
+    const listed = registry.list({
+      query: searchQuery,
+      category: category === 'all' ? undefined : category,
+    });
+    const primitives = listed.filter((item) => item.kind !== 'template');
+    return kind === 'all'
+      ? primitives
+      : primitives.filter((item) => item.kind === kind);
+  }, [registry, searchQuery, category, kind]);
+  const categoryManifests = useMemo(
     () =>
-      registry.list({
-        query: searchQuery,
-        category: category === 'all' ? undefined : category,
-      }),
-    [registry, searchQuery, category],
+      registry
+        .list({ category: category === 'all' ? undefined : category })
+        .filter((item) => item.kind !== 'template'),
+    [registry, category],
   );
-  const previews = useMemo(
-    () =>
-      new Map(
-        registry
-          .list()
-          .map((manifest) => [manifest.id, previewPayload(manifest)]),
-      ),
-    [registry],
-  );
+  const kindCounts = useMemo(() => {
+    const counts = {
+      all: categoryManifests.length,
+      recipe: 0,
+      native: 0,
+      code: 0,
+    };
+    for (const item of categoryManifests) {
+      if (item.kind !== 'template') counts[item.kind] += 1;
+    }
+    return counts;
+  }, [categoryManifests]);
 
   const insert = async (
     manifest: PrimitiveManifest,
     vars: Record<string, unknown>,
   ) => {
     const startMs = timelineStore.getState().currentTimeMs;
+    const plan = planPrimitiveInsertion(manifest, vars);
+    if (!plan.ok) {
+      toast.error(plan.error);
+      return;
+    }
 
-    if (manifest.kind === 'native' || manifest.kind === 'code') {
-      if (
-        manifest.kind === 'native' &&
-        !getNativePrimitiveHandler(manifest.execution.entry)
-      ) {
-        toast.error(`Native renderer unavailable for ${manifest.title}`);
-        return;
-      }
-      if (
-        manifest.kind === 'code' &&
-        !hasCodePrimitiveSource(manifest.execution.entry)
-      ) {
-        toast.error(`Sandboxed source unavailable for ${manifest.title}`);
-        return;
-      }
-      const durationMs =
-        typeof vars.durationMs === 'number' && vars.durationMs >= 100
-          ? Math.round(vars.durationMs)
-          : manifest.durationMs;
-      const inserted = await onAddClip(
-        {
-          trackType: 'overlays',
-          itemType: 'primitive',
-          name: manifest.title,
-          durationMs,
-          color: '#6366f1',
-          payload: {
-            primitive: {
-              primitiveId: manifest.id,
-              primitiveVersion: manifest.version,
-              vars,
-            },
-          },
-        },
-        startMs,
-      );
+    if (manifest.kind !== 'recipe' && manifest.kind !== 'template') {
+      const [spec] = plan.clips;
+      const inserted = await onAddClip(toContentPayload(spec), startMs);
       if (inserted === false) return;
       toast.success(`Added ${manifest.title}`);
       return;
     }
 
-    const result = materializePrimitive(manifest, vars);
-    if (!result.success) {
-      toast.error(result.error);
-      return;
-    }
     // Recipe clips are relative to one insertion point, so each clip keeps the
     // spec's own offset from the playhead. Passing the playhead to every clip
     // would collapse a staggered recipe (e.g. step counter) onto one frame.
@@ -321,16 +302,9 @@ export function StudioPrimitivesTab({
     let failed = false;
     timelineStore.beginUndoTransaction();
     try {
-      for (const item of result.primitive.items) {
+      for (const item of plan.clips) {
         const inserted = await onAddClip(
-          {
-            trackType: item.trackType,
-            itemType: item.itemType,
-            name: item.name,
-            durationMs: item.durationMs,
-            color: item.color,
-            payload: item.payload,
-          },
+          toContentPayload(item),
           startMs + item.startMs,
         );
         if (inserted === false) {
@@ -348,8 +322,8 @@ export function StudioPrimitivesTab({
       return;
     }
     toast.success(
-      `Added ${manifest.title} (${result.primitive.items.length} clip${
-        result.primitive.items.length === 1 ? '' : 's'
+      `Added ${manifest.title} (${plan.clips.length} clip${
+        plan.clips.length === 1 ? '' : 's'
       })`,
     );
   };
@@ -398,6 +372,23 @@ export function StudioPrimitivesTab({
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-y-auto overflow-x-hidden pr-1">
+      <section className="shrink-0 border-b border-border/50 pb-2">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight">
+              Build with primitives
+            </h2>
+            <p className="mt-1 max-w-[28rem] text-[10px] leading-relaxed text-muted-foreground">
+              Reusable content with settings you can change on the timeline.
+              Choose a building block, then configure it before adding it.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-md border border-border/50 bg-muted/30 px-1.5 py-1 text-[10px] tabular-nums text-muted-foreground">
+            {registry.list().length} available
+          </span>
+        </div>
+      </section>
+
       <div className="relative shrink-0">
         <SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -509,6 +500,32 @@ export function StudioPrimitivesTab({
         ))}
       </div>
 
+      <div
+        className="flex shrink-0 gap-1 border-b border-border/40 pb-1"
+        role="group"
+        aria-label="Filter primitive type"
+      >
+        {(['all', 'recipe', 'native', 'code'] as const).map((value) => {
+          const count = kindCounts[value];
+          return (
+            <Button
+              key={value}
+              type="button"
+              variant={kind === value ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setKind(value)}
+              className="h-6 rounded-sm px-2 text-[10px]"
+              aria-pressed={kind === value}
+            >
+              {value === 'all' ? 'All types' : KIND_DETAILS[value].label}
+              <span className="ml-1 tabular-nums text-muted-foreground">
+                {count}
+              </span>
+            </Button>
+          );
+        })}
+      </div>
+
       {recommendations.length > 0 && (
         <div
           aria-label="Recommended for this recording"
@@ -536,46 +553,67 @@ export function StudioPrimitivesTab({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex flex-col gap-1.5">
         {manifests.map((manifest) => (
-          <ContentCardItem
+          <button
             key={manifest.id}
-            id={manifest.id}
-            title={manifest.title}
-            subtitle={
-              manifest.kind === 'native'
-                ? `${CATEGORY_LABELS[manifest.category]} · Native`
-                : manifest.kind === 'code'
-                  ? `${CATEGORY_LABELS[manifest.category]} · Code`
-                  : CATEGORY_LABELS[manifest.category]
-            }
-            badge={`${(manifest.durationMs / 1000).toFixed(0)}s`}
-            tooltip={`${manifest.useWhen}\n\nAvoid when: ${manifest.avoidWhen}`}
-            previewNode={
-              <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-center">
-                {CATEGORY_ICONS[manifest.category]}
-                <span className="line-clamp-2 px-1 text-[9px] font-medium leading-tight text-muted-foreground">
-                  {manifest.description}
+            type="button"
+            onClick={() => openEditor(manifest)}
+            className="group flex w-full items-center gap-2 rounded-md border border-border/40 bg-card/35 p-2 text-left transition-colors hover:border-primary/40 hover:bg-card/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`Configure ${manifest.title}`}
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded bg-secondary/70">
+              {CATEGORY_ICONS[manifest.category]}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate text-[11px] font-medium text-foreground">
+                  {manifest.title}
                 </span>
-              </div>
-            }
-            itemData={previews.get(manifest.id) as ContentItemPayload}
-            draggable={false}
-            onAdd={() => openEditor(manifest)}
-          />
+                <span className="shrink-0 text-[9px] text-muted-foreground">
+                  {CATEGORY_LABELS[manifest.category]}
+                </span>
+              </span>
+              <span className="mt-0.5 block line-clamp-1 text-[10px] leading-snug text-muted-foreground">
+                {manifest.description}
+              </span>
+              <span className="mt-1 flex items-center gap-2 text-[9px] text-muted-foreground">
+                <span
+                  className={`inline-flex items-center gap-1 ${KIND_DETAILS[manifest.kind].className}`}
+                >
+                  {(() => {
+                    const KindIcon = KIND_DETAILS[manifest.kind].icon;
+                    return <KindIcon className="size-3" aria-hidden="true" />;
+                  })()}
+                  {KIND_DETAILS[manifest.kind].label}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Clock3Icon className="size-3" aria-hidden="true" />
+                  {(manifest.durationMs / 1000).toFixed(1)}s
+                </span>
+                <span>
+                  {manifest.variables.length} setting
+                  {manifest.variables.length === 1 ? '' : 's'}
+                </span>
+              </span>
+            </span>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded border border-border/50 text-muted-foreground group-hover:border-primary/40 group-hover:text-primary">
+              <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+              <span className="sr-only">Configure</span>
+            </span>
+          </button>
         ))}
       </div>
 
       {manifests.length === 0 && (
         <p className="py-6 text-center text-[11px] text-muted-foreground">
-          No primitives match “{searchQuery}”.
+          No primitives match these filters.
         </p>
       )}
 
       <p className="rounded-md border border-border/40 bg-muted/20 px-2 py-1.5 text-[9px] leading-relaxed text-muted-foreground">
-        Primitives insert as ordinary, fully editable clips. Use{' '}
-        <span className="font-medium text-foreground">+</span> to set their
-        variables before inserting — every primitive stays parameterised.
+        Recipes expand into editable clips. Native and code primitives stay as
+        versioned timeline items with editable settings.
       </p>
 
       <ProceduralScoreControl takeId={activeTake?.id ?? null} />

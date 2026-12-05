@@ -84,4 +84,14 @@ export const STUDIO_ZOOM_PRESETS: StudioZoomPreset[] = [
     durationMs: 3000,
     accent: '#a78bfa',
   },
+  {
+    id: 'zoom-feature-push',
+    label: 'Feature Push & Pull',
+    description: 'Push into a chosen app detail, hold the focus briefly, then return to the full interface.',
+    scale: 1.8,
+    targetX: 0.5,
+    targetY: 0.5,
+    durationMs: 2800,
+    accent: '#38bdf8',
+  },
 ];

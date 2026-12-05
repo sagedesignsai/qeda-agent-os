@@ -29,7 +29,7 @@ export interface RecordingSuggestion {
   primitiveId: string;
   title: string;
   category: string;
-  kind: 'recipe' | 'native' | 'code' | 'cut';
+  kind: 'recipe' | 'native' | 'code' | 'template' | 'cut';
   startMs: number;
   durationMs: number;
   vars: Record<string, unknown>;

@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "updatedAt": "2026-11-27T00:00:00.000Z",
+  "updatedAt": "2026-12-06T00:00:00.000Z",
   "dependencies": [
     {
       "name": "remotion-dev/skills",
@@ -19,6 +19,24 @@
       "path": ".slim/clonedeps/repos/Yusuke710__manim-skill",
       "packagePath": "skills/manim-skill",
       "reason": "Clean-room reference: narration-first TTS-to-timeline pipeline, timestamped video-notes review loop, session-folder layout for agent-generated video"
+    },
+    {
+      "name": "react-colorful",
+      "resolvedVersion": "5.9.0",
+      "repoUrl": "https://github.com/omgovich/react-colorful.git",
+      "ref": "v5.9.0",
+      "path": ".slim/clonedeps/repos/omgovich__react-colorful",
+      "packagePath": "",
+      "reason": "Clean-room reference: dependency-free pointer/touch/keyboard interaction core and HSVA conversions adapted into src/components/ui/color-picker (MIT)"
+    },
+    {
+      "name": "react-best-gradient-color-picker",
+      "resolvedVersion": "3.0.14",
+      "repoUrl": "https://github.com/hxf31891/react-gradient-color-picker.git",
+      "ref": "v3.0.14",
+      "path": ".slim/clonedeps/repos/hxf31891__react-gradient-color-picker",
+      "packagePath": "",
+      "reason": "Clean-room reference: gradient stop bar interaction and gradient-string parsing behavior adapted into src/components/ui/color-picker (MIT)"
     }
   ]
 }

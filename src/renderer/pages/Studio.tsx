@@ -69,6 +69,8 @@ import { StudioSocialKitModal } from '@/components/studio/StudioSocialKitModal';
 import { ShowcasePresetsModal } from '@/components/studio/ShowcasePresetsModal';
 import { StudioContentPanel } from '@/components/studio/content/StudioContentPanel';
 import type { ContentTab } from '@/components/studio/content/StudioContentPanel';
+import { StudioTemplateGalleryDialog } from '@/components/studio/templates/StudioTemplateGalleryDialog';
+import { usePrimitiveRegistry } from '@/hooks/use-primitive-registry';
 import { StudioCopilotPanel } from '@/components/studio/copilot/StudioCopilotPanel';
 import { StudioCommandBar } from '@/components/studio/StudioCommandBar';
 import { StudioSceneSelector } from '@/components/studio/scenes/StudioSceneSelector';
@@ -110,6 +112,7 @@ import { inferTimelineItemType } from '@/lib/studio/timeline/item-type';
 import { StudioCompositionCreateDialog } from '@/components/studio/StudioCompositionCreateDialog';
 import { ShowcaseProjectDialog, type ShowcaseProjectSourceType } from '@/components/studio/ShowcaseProjectDialog';
 import type { ContentItemPayload } from '@/components/studio/content/items/ContentCardItem';
+import type { StudioMediaAsset } from '@/lib/studio/types';
 import {
   compositionDurationMs,
   extractClipsFromTracks,
@@ -147,6 +150,7 @@ import { toast } from 'sonner';
 export default function Studio() {
   const { takeId } = useParams<{ takeId?: string }>();
   const navigate = useNavigate();
+  const primitiveRegistry = usePrimitiveRegistry();
   const { projectId, projectName, withScope } = useProjectScope();
   const [compositions, setCompositions] = useState<StudioCompositionSummary[]>([]);
   const [compositionTemplates, setCompositionTemplates] = useState<
@@ -362,6 +366,7 @@ export default function Studio() {
   >(null);
   const [videoCropDialogOpen, setVideoCropDialogOpen] = useState(false);
   const [commandBarOpen, setCommandBarOpen] = useState(false);
+  const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
   const [voiceoverDialogOpen, setVoiceoverDialogOpen] = useState(false);
   const [contentTab, setContentTab] = useState<ContentTab>('media');
   // Feature dialogs opened from the command bar / inline entry points.
@@ -2112,6 +2117,14 @@ export default function Studio() {
                   <StudioContentPanel
                     takes={takes}
                     onAddClip={handleInsertClip}
+                    onImportMediaAssets={async (assets: StudioMediaAsset[]) => {
+                      const currentAssets = activeTake?.mediaAssets ?? [];
+                      const existingIds = new Set(currentAssets.map((asset) => asset.id));
+                      await updateMediaAssets([
+                        ...currentAssets,
+                        ...assets.filter((asset) => !existingIds.has(asset.id)),
+                      ]);
+                    }}
                     onNewRecording={handleOpenNewProjectDialog}
                     projectId={projectId}
                     isCollapsed={contentPanelCollapsed}
@@ -2402,7 +2415,29 @@ export default function Studio() {
         open={voiceoverDialogOpen}
         onOpenChange={setVoiceoverDialogOpen}
         selectedTrackId={selectedClipData?.track.id}
-        projectId={projectId || undefined}
+        projectId={activeTake?.projectId ?? projectId ?? undefined}
+        mediaAssets={activeTake?.mediaAssets}
+        onInsertToTimeline={async (ttsAsset, mediaAsset) => {
+          const fallbackDuration = Math.round(
+            (ttsAsset.text.trim().split(/\s+/).filter(Boolean).length / 2.5) * 1000,
+          );
+          return handleInsertClip(
+            {
+              trackType: 'audio',
+              itemType: 'audio',
+              name: ttsAsset.label || 'Voiceover',
+              durationMs: ttsAsset.durationMs ?? fallbackDuration,
+              color: '#0f766e',
+              mediaAsset,
+              payload: {
+                mediaAssetId: mediaAsset.id,
+                mediaUrl: studioMediaAssetUrl(mediaAsset.id),
+                volume: 1,
+              },
+            },
+            timelineStore.getState().currentTimeMs,
+          );
+        }}
       />
 
       {activeAddon?.scope === 'clip' &&
@@ -2443,6 +2478,13 @@ export default function Studio() {
       )}
 
       {/* ── Feature Dialogs (command bar + inline entry points) ─────────────── */}
+      <StudioTemplateGalleryDialog
+        open={templateGalleryOpen}
+        onOpenChange={setTemplateGalleryOpen}
+        registry={primitiveRegistry}
+        onAddClip={handleInsertClip}
+      />
+
       {selectedClip && (
         <BlendModeDialog
           open={blendDialogOpen}
@@ -2638,6 +2680,7 @@ export default function Studio() {
           }
           onShowShapesTab={openShapesLibrary}
           onOpenBackgroundStudio={() => setBackgroundStudioOpen(true)}
+          onOpenTemplates={() => setTemplateGalleryOpen(true)}
           onAddKeyframe={
             selectedClip &&
             (selectedTrack?.type === 'video' ||

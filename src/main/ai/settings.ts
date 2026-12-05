@@ -52,6 +52,24 @@ export interface ProvidersMap {
   // custom is stored separately to avoid polluting the index signature
 }
 
+export interface ChatGPTAccountSettings {
+  /** Issued dynamic OAuth client id, scoped to this ChatGPT account registration. */
+  clientId: string;
+  /** Stable label that distinguishes this registration from other profiles. */
+  label?: string;
+  /** Stable id for this installation, shared across its ChatGPT accounts. */
+  hostId?: string;
+  subject?: string;
+  email?: string;
+  emailVerified?: boolean;
+  scopes?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  idToken?: string;
+  expiresAt?: number;
+  earliestRefreshAt?: number;
+}
+
 export interface AppSettings {
   activeProvider: string;
   activeModel: string;
@@ -68,6 +86,13 @@ export interface AppSettings {
    * Defaults to 'local'.
    */
   builderEngine?: BuilderEngine;
+  /**
+   * Launch command for the `custom` ACP agent. Built-in agents are chosen per
+   * session in the Builder composer; this only describes the custom profile.
+   */
+  builderAcpCommand?: string;
+  /** Argument override for the ACP agent. Empty means "use the profile's". */
+  builderAcpArgs?: string[];
   /**
    * Maximum model/tool steps in one Local Builder turn. The default is high
    * enough for install → test → fix loops; the Settings UI clamps it to a
@@ -208,12 +233,23 @@ export interface AppSettings {
    * Populated by the renderer when a download completes.
    */
   downloadedOfflineModels?: string[];
+  chatgptHostId?: string;
+  chatgptAccounts?: ChatGPTAccountSettings[];
+  chatgptActiveAccountId?: string;
+  chatgptPlanWelcomeSeen?: boolean;
+  /** Legacy single-account record, migrated on the next ChatGPT sign-in. */
   chatgptAuth?: {
     accessToken?: string;
     refreshToken?: string;
     expiresAt?: number;
     clientId?: string;
     hostId?: string;
+    idToken?: string;
+    scopes?: string;
+    subject?: string;
+    email?: string;
+    emailVerified?: boolean;
+    earliestRefreshAt?: number;
   };
   providers: ProvidersMap;
   customProviders?: CustomProviderSettings[];
@@ -234,6 +270,8 @@ function defaultSettings(): AppSettings {
     fallbackEnabled: true,
     approvalMode: DEFAULT_APPROVAL_MODE,
     builderEngine: 'local',
+    builderAcpCommand: '',
+    builderAcpArgs: [],
     builderMaxSteps: DEFAULT_BUILDER_MAX_STEPS,
     e2bSandboxTemplate: DEFAULT_E2B_SANDBOX_TEMPLATE,
     terminal: DEFAULT_TERMINAL_SETTINGS,
@@ -290,6 +328,11 @@ export function getRawSettings(): AppSettings {
   return _cache;
 }
 
+/** Whether the OS-backed store can protect credentials before persistence. */
+export function isCredentialStorageAvailable(): boolean {
+  return safeStorage.isEncryptionAvailable();
+}
+
 /**
  * Read settings with all API keys decrypted.
  * Safe to call only in the main process.
@@ -314,6 +357,12 @@ export function getSettings(): AppSettings {
       serviceKeys: undefined,
       githubPat: undefined,
       chatgptAuth: undefined,
+      chatgptAccounts: raw.chatgptAccounts?.map((account) => ({
+        ...account,
+        accessToken: undefined,
+        refreshToken: undefined,
+        idToken: undefined,
+      })),
       mcpServers: raw.mcpServers?.map((server) => ({
         ...server,
         env: undefined,
@@ -349,18 +398,24 @@ export function getSettings(): AppSettings {
       decrypted.githubPat = undefined;
     }
   }
-  if (decrypted.chatgptAuth) {
-    for (const key of ['accessToken', 'refreshToken'] as const) {
-      const value = decrypted.chatgptAuth[key];
+  const decryptChatGPTTokens = (account: ChatGPTAccountSettings) => {
+    for (const key of ['accessToken', 'refreshToken', 'idToken'] as const) {
+      const value = account[key];
       if (!value?.startsWith('enc:')) continue;
       try {
-        decrypted.chatgptAuth[key] = safeStorage.decryptString(
+        account[key] = safeStorage.decryptString(
           Buffer.from(value.slice(4), 'base64'),
         );
       } catch {
-        decrypted.chatgptAuth[key] = undefined;
+        account[key] = undefined;
       }
     }
+  };
+  if (decrypted.chatgptAuth) {
+    decryptChatGPTTokens(decrypted.chatgptAuth as ChatGPTAccountSettings);
+  }
+  for (const account of decrypted.chatgptAccounts ?? []) {
+    decryptChatGPTTokens(account);
   }
   for (const val of Object.values(decrypted.providers)) {
     if (
@@ -454,6 +509,8 @@ export function saveSettings(settings: AppSettings): void {
   }
 
   const encryptionAvailable = safeStorage.isEncryptionAvailable();
+  const isPlaintextChatGPTToken = (value: string | undefined) =>
+    Boolean(value?.trim() && !value.startsWith('enc:'));
   const hasSensitiveValues =
     Object.values(toWrite.providers ?? {}).some((provider) =>
       Boolean(provider?.apiKey?.trim()),
@@ -466,8 +523,17 @@ export function saveSettings(settings: AppSettings): void {
     ) ||
     Boolean(toWrite.githubPat?.trim()) ||
     Boolean(
-      toWrite.chatgptAuth?.accessToken?.trim() ||
-        toWrite.chatgptAuth?.refreshToken?.trim(),
+      isPlaintextChatGPTToken(toWrite.chatgptAuth?.accessToken) ||
+        isPlaintextChatGPTToken(toWrite.chatgptAuth?.refreshToken) ||
+        isPlaintextChatGPTToken(toWrite.chatgptAuth?.idToken),
+    ) ||
+    (toWrite.chatgptAccounts ?? []).some(
+      (account) =>
+        Boolean(
+          isPlaintextChatGPTToken(account.accessToken) ||
+            isPlaintextChatGPTToken(account.refreshToken) ||
+            isPlaintextChatGPTToken(account.idToken),
+        ),
     ) ||
     (toWrite.mcpServers ?? []).some(
       (server) =>
@@ -486,13 +552,16 @@ export function saveSettings(settings: AppSettings): void {
       if (!value || value.startsWith('enc:')) return value;
       return `enc:${safeStorage.encryptString(value).toString('base64')}`;
     };
+    const encryptChatGPTTokens = (account: ChatGPTAccountSettings) => {
+      account.accessToken = encryptChatGPTToken(account.accessToken);
+      account.refreshToken = encryptChatGPTToken(account.refreshToken);
+      account.idToken = encryptChatGPTToken(account.idToken);
+    };
     if (toWrite.chatgptAuth) {
-      toWrite.chatgptAuth.accessToken = encryptChatGPTToken(
-        toWrite.chatgptAuth.accessToken,
-      );
-      toWrite.chatgptAuth.refreshToken = encryptChatGPTToken(
-        toWrite.chatgptAuth.refreshToken,
-      );
+      encryptChatGPTTokens(toWrite.chatgptAuth as ChatGPTAccountSettings);
+    }
+    for (const account of toWrite.chatgptAccounts ?? []) {
+      encryptChatGPTTokens(account);
     }
 
     if (toWrite.serviceKeys) {

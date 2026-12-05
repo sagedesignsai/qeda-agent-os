@@ -10,9 +10,10 @@ import type { ComponentRef, MutableRefObject } from 'react';
 import { OrbitControls, TransformControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Color, MOUSE, SRGBColorSpace, Vector3 } from 'three';
-import type { Group } from 'three';
+import type { Group, Object3D } from 'three';
 
 type OrbitControlsHandle = ComponentRef<typeof OrbitControls>;
+type TransformControlsHandle = ComponentRef<typeof TransformControls>;
 
 import {
   getMotionThreeRenderer,
@@ -50,8 +51,6 @@ type MotionSceneCanvasProps = {
   onTransformNode?: (nodeId: string, transform: MotionNode['transform']) => void;
   /** Transform gizmo mode for selected nodes */
   transformMode?: MotionTransformMode;
-  /** Export renders without the editor floor; the document's own nodes remain. */
-  showEditorStage?: boolean;
   dpr?: number;
   preserveDrawingBuffer?: boolean;
   onCanvasReady?: (canvas: HTMLCanvasElement) => void;
@@ -81,6 +80,7 @@ function DocumentNode({
   selectedNodeId,
   onSelectNode,
   onTransformNode,
+  transformControlsRef,
   transformMode,
   transformingRef,
   viewMode,
@@ -98,6 +98,7 @@ function DocumentNode({
     modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
   ) => void;
   onTransformNode?: (nodeId: string, transform: MotionNode['transform']) => void;
+  transformControlsRef: MutableRefObject<TransformControlsHandle | null>;
   transformMode: MotionTransformMode;
   transformingRef: MutableRefObject<boolean>;
   viewMode: MotionCameraView;
@@ -105,6 +106,7 @@ function DocumentNode({
   const Renderer = getMotionThreeRenderer(node.type) ?? MissingRenderer;
   const childNodes = childrenByParent.get(node.id) ?? [];
   const isPlayView = viewMode === 'play';
+  const groupRef = useRef<Group | null>(null);
 
   const group = (
     <group
@@ -112,8 +114,10 @@ function DocumentNode({
         if (group) {
           group.userData.motionNodeId = node.id;
           groups.set(node.id, group);
+          groupRef.current = group;
         } else {
           groups.delete(node.id);
+          groupRef.current = null;
         }
       }}
       name={node.name}
@@ -125,6 +129,16 @@ function DocumentNode({
         if (isPlayView) return;
         event.stopPropagation();
         if (!node.visible) return;
+        if (
+          event.intersections.some(({ object }) => {
+            let current: Object3D | null = object;
+            while (current) {
+              if (current === transformControlsRef.current) return true;
+              current = current.parent;
+            }
+            return false;
+          })
+        ) return;
         if (!node.locked) {
           const native = event.nativeEvent;
           onSelectNode?.(node.id, {
@@ -147,6 +161,7 @@ function DocumentNode({
           selectedNodeId={selectedNodeId}
           onSelectNode={onSelectNode}
           onTransformNode={onTransformNode}
+          transformControlsRef={transformControlsRef}
           transformMode={transformMode}
           transformingRef={transformingRef}
           viewMode={viewMode}
@@ -157,6 +172,8 @@ function DocumentNode({
   if (isPlayView || !node.visible || selectedNodeId !== node.id || node.locked || node.type.startsWith('camera.') || node.type.startsWith('world.')) return group;
   return (
     <TransformControls
+      ref={transformControlsRef}
+      object={groupRef}
       mode={transformMode}
       onMouseDown={() => { transformingRef.current = true; }}
       onMouseUp={() => {
@@ -246,7 +263,6 @@ function DocumentScene({
   onSelectNode,
   onTransformNode,
   transformMode = 'translate',
-  showEditorStage = true,
 }: {
   doc: MotionDocument;
   clock: PlaybackClock;
@@ -259,10 +275,10 @@ function DocumentScene({
   ) => void;
   onTransformNode?: (nodeId: string, transform: MotionNode['transform']) => void;
   transformMode?: MotionTransformMode;
-  showEditorStage?: boolean;
 }) {
   const groups = useMemo(() => new Map<string, Group>(), []);
   const transformingRef = useRef(false);
+  const transformControlsRef = useRef<TransformControlsHandle | null>(null);
   // Look nodes are data, not geometry: they feed the composer and must never
   // reach the renderer lookup (which would draw a "missing node" placeholder).
   const sceneNodes = useMemo(
@@ -276,13 +292,6 @@ function DocumentScene({
 
   return (
     <>
-      {showEditorStage && (
-        <mesh position={[0, -1.55, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[18, 18]} />
-          <meshStandardMaterial color="#1a1e27" roughness={0.82} metalness={0.08} />
-        </mesh>
-      )}
-
       {rootNodes.map((node) => (
         <DocumentNode
           key={node.id}
@@ -294,6 +303,7 @@ function DocumentScene({
           selectedNodeId={selectedNodeId}
           onSelectNode={onSelectNode}
           onTransformNode={onTransformNode}
+          transformControlsRef={transformControlsRef}
           transformMode={transformMode}
           transformingRef={transformingRef}
           viewMode={viewMode}
@@ -324,7 +334,6 @@ export function MotionSceneCanvas({
   onSelectNode,
   onTransformNode,
   transformMode = 'translate',
-  showEditorStage = true,
   dpr = 1.75,
   preserveDrawingBuffer = false,
   onCanvasReady,
@@ -397,7 +406,7 @@ export function MotionSceneCanvas({
           position={[0, -1.54, 0]}
         />
       )}
-      <DocumentScene doc={doc} clock={clock} viewMode={viewMode} zoom={zoom} selectedNodeId={selectedNodeId} onSelectNode={onSelectNode} onTransformNode={onTransformNode} transformMode={transformMode} showEditorStage={showEditorStage && !hasWorld} />
+      <DocumentScene doc={doc} clock={clock} viewMode={viewMode} zoom={zoom} selectedNodeId={selectedNodeId} onSelectNode={onSelectNode} onTransformNode={onTransformNode} transformMode={transformMode} />
       {hasLook && <MotionLookComposer doc={doc} clock={clock} />}
       <MotionReadySignal onReady={onReady} readyCalled={readyCalled} />
     </Canvas>

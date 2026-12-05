@@ -514,7 +514,6 @@ export function ModelBuilderDialog({
                   stageColor="hsl(var(--background))"
                   gridVisible={gridVisible}
                   zoom={1}
-                  showEditorStage
                 />
               )}
             </div>

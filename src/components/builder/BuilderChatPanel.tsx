@@ -1,40 +1,16 @@
 /**
  * components/builder/BuilderChatPanel.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * The Builder coding conversation. Prompt submission stays disabled until a
- * workspace is bound and OpenCode is reachable; the run itself is supervised, so
- * OpenCode's permission requests surface as explicit approval cards rather than
- * being auto-approved.
+ * The Builder coding conversation. A first prompt can establish the workspace;
+ * later prompts require an isolated workspace and a reachable OpenCode runtime.
+ * The run itself is supervised, so permission requests surface as explicit
+ * approval cards rather than being auto-approved.
  *
- * NO PANEL HEADER
- * ───────────────
- * The panel used to open with a 40px "Build with Qeda ⌄" row that restated the
- * page title directly above it, carried a help button that was permanently
- * disabled, and implied a dropdown that does not exist. It earned nothing, so it
- * is gone: the panel is now the conversation plus the composer, and workspace
- * identity lives where it is actually true — the canvas identity bar and the
- * session status card at the top of the activity feed.
- *
- * ONE FOLDER CALL TO ACTION, ONE STATUS LINE
- * ──────────────────────────────────────────
- * "Choose a project folder" used to appear as the empty-state button, the canvas
- * bar button, a 10px line under the composer's Start button, and a fourth
- * wrapping column beside the send button. Now: the empty-state button is the one
- * call to action, and everything the user needs to know before sending is a
- * single non-wrapping line under the composer.
- *
- * THAT LINE IS ALSO THE ONLY SAFETY PROMISE IN THE PANEL
- * ──────────────────────────────────────────────────────
- * "Nothing runs until you send a prompt, and every action needs your approval"
- * appeared in the composer footer, beside the send button, and again in the
- * empty state — while the canvas footer and the change surface said their own
- * versions of it. It is stated here once, in the place a user reads before every
- * single send.
- *
- * TYPE
- * ────
- * `text-xs` (11px) for chrome and labels, `text-sm` (12px) for prose. No
- * arbitrary font sizes anywhere in the Builder.
+ * FIRST-TURN EXPERIENCE
+ * ─────────────────────
+ * A session with no activity keeps the composer in the conversation area and
+ * shows starter prompts plus recent-session recovery. Its first send creates a
+ * workspace before forwarding the prompt; later sends go to the active session.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -47,7 +23,6 @@ import {
   CloudIcon,
   FolderGit2Icon,
   ShieldCheckIcon,
-  WandSparklesIcon,
 } from 'lucide-react';
 import {
   Conversation,
@@ -55,7 +30,6 @@ import {
   ConversationEmptyState,
   ConversationScrollButton,
 } from '@/components/ai-elements/conversation';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -66,6 +40,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { BuilderActivityFeed } from '@/components/builder/BuilderActivityFeed';
+import { BuilderSessionHistory } from '@/components/builder/BuilderSessionHistory';
 import { PlanPanel } from '@/components/plan/PlanPanel';
 import { useBuilderPlan } from '@/hooks/use-agent-plan';
 import { cn } from '@/lib/utils';
@@ -84,6 +59,8 @@ import {
   PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import type { BuilderConnectionStatus } from '@/lib/builder/types';
+import type { BuilderEngine } from '@/lib/builder/engine';
+import type { AcpAgentAvailability } from '@/lib/acp/types';
 import type { BuilderModelOption } from '@/main/ipc/channels';
 
 /**
@@ -125,6 +102,12 @@ interface BuilderChatPanelProps {
    * "Conversation" action). A number, not a boolean, so repeated clicks work.
    */
   focusPromptSignal?: number;
+  /** The engine this composer is bound to; ACP sessions swap the model picker. */
+  engine?: BuilderEngine;
+  acpAgents?: AcpAgentAvailability[];
+  acpAgent?: string | null;
+  acpAgentsLoading?: boolean;
+  onAcpAgentChange?: (agentId: string) => void;
   models?: BuilderModelOption[];
   selectedModel?: BuilderModelOption | null;
   modelsLoading?: boolean;
@@ -133,6 +116,7 @@ interface BuilderChatPanelProps {
   onChooseWorkspace?: () => void;
   onModelChange?: (key: string) => void;
   onSend?: (text: string) => void;
+  onStartBuild?: (text: string) => void;
   onAbort?: () => void;
   /** Detach the live feed without deleting the session or its worktree. */
   onDisconnectSession?: () => void;
@@ -170,6 +154,11 @@ export function BuilderChatPanel({
   sessionError = null,
   pendingResponse = null,
   focusPromptSignal = 0,
+  engine,
+  acpAgents = [],
+  acpAgent = null,
+  acpAgentsLoading = false,
+  onAcpAgentChange,
   models = [],
   selectedModel = null,
   modelsLoading = false,
@@ -178,6 +167,7 @@ export function BuilderChatPanel({
   onChooseWorkspace,
   onModelChange,
   onSend,
+  onStartBuild,
   onAbort,
   onDisconnectSession = () => undefined,
   onDiscardSession = () => undefined,
@@ -195,23 +185,39 @@ export function BuilderChatPanel({
   }, [focusPromptSignal]);
 
   const runtimeConnected = status?.state === 'connected';
+  const acpEngine = engine === 'acp';
+  // While a session is bound, its recorded agent wins over the next-session
+  // choice; the picker is disabled so the two cannot disagree.
+  const activeAcpAgent = session ? (session.acpAgent ?? null) : acpAgent;
+  const acpAgentReady =
+    !acpEngine ||
+    (!!activeAcpAgent &&
+      acpAgents.some(
+        (agent) => agent.id === activeAcpAgent && agent.resolvedPath,
+      ));
   const canSend =
     runtimeConnected &&
-    !!session &&
-    !!workspace?.worktreePath &&
+    acpAgentReady &&
+    (session ? !!workspace?.worktreePath : !!onStartBuild) &&
     prompt.trim().length > 0 &&
     !creatingSession;
   const blockedReason = !runtimeConnected
-    ? status?.state === 'unsupported'
-      ? 'Update OpenCode to continue'
-      : status?.state === 'error'
-        ? 'Check the local connection'
-        : 'Waiting for the local agent'
-    : !session
-      ? 'Choose a project folder first'
-      : !workspace?.worktreePath
-        ? 'Start a new isolated workspace to continue'
-        : '';
+    ? acpEngine
+      ? 'No ACP agent is installed'
+      : status?.state === 'unsupported'
+        ? 'Update OpenCode to continue'
+        : status?.state === 'error'
+          ? 'Check the local connection'
+          : 'Waiting for the local agent'
+    : acpEngine && !activeAcpAgent
+      ? 'This session has no recorded ACP agent'
+      : acpEngine && !acpAgentReady
+        ? 'That ACP agent is not installed'
+        : !session && !onStartBuild
+          ? 'Choose a project folder first'
+          : session && !workspace?.worktreePath
+            ? 'Start a new isolated workspace to continue'
+            : '';
 
   // One line, three states: why sending is blocked, what a run is doing, or the
   // promise that holds when the composer is idle. It never wraps into a column
@@ -223,7 +229,7 @@ export function BuilderChatPanel({
     : modelError
       ? modelError
       : blockedReason ||
-        (session && !modelsLoading && models.length === 0
+        (!acpEngine && session && !modelsLoading && models.length === 0
           ? 'No models available. Configure a model in OpenCode.'
           : SUPERVISED_COPY);
   const statusIconNode = running ? (
@@ -237,8 +243,12 @@ export function BuilderChatPanel({
   const handleSubmit = () => {
     const text = prompt.trim();
     if (!canSend || !text) return;
-    onSend?.(text);
-    onPromptChange('');
+    if (session) {
+      onSend?.(text);
+      onPromptChange('');
+    } else {
+      onStartBuild?.(text);
+    }
   };
 
   const plan = useBuilderPlan(events);
@@ -250,154 +260,171 @@ export function BuilderChatPanel({
     >
       <Conversation className="flex-1">
         <ConversationContent className="min-h-full p-0 pb-20">
-          {session ? (
-            <div className="flex flex-col min-h-full">
-              {workspace?.worktreePath ? (
-                <div className="border-b border-emerald-600/15 bg-emerald-500/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                  <span className="font-medium text-foreground">
-                    Isolated worktree ready.
-                  </span>{' '}
-                  Review the diff before keeping it in your repository.
-                  {workspace.dirty && (
-                    <span className="mt-1 block text-amber-700 dark:text-amber-400">
-                      The repository already had {workspace.changedFileCount}{' '}
-                      uncommitted change
-                      {workspace.changedFileCount === 1 ? '' : 's'} when setup
-                      began. This worktree starts from the last commit, so those
-                      edits are not included.
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <div
-                  role="alert"
-                  className="border-b border-amber-600/20 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
-                >
-                  This saved session works directly in your repository; it is
-                  not isolated. Discard is disabled to protect existing files.
-                  Stop this session and choose a repository again to start in a
-                  worktree.
-                </div>
-              )}
-              <BuilderActivityFeed
-                events={events}
-                error={sessionError}
-                pendingResponse={pendingResponse}
-                workspace={workspace}
-                onPermission={onPermissionDecision}
-                onDisconnect={onDisconnectSession}
-                onDiscard={onDiscardSession}
-                onForm={onFormReply}
-              />
+          {session &&
+            (workspace?.worktreePath ? (
+              <div className="border-b border-emerald-600/15 bg-emerald-500/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  Isolated worktree ready.
+                </span>{' '}
+                Review the diff before keeping it in your repository.
+                {workspace.dirty && (
+                  <span className="mt-1 block text-amber-700 dark:text-amber-400">
+                    The repository already had {workspace.changedFileCount}{' '}
+                    uncommitted change
+                    {workspace.changedFileCount === 1 ? '' : 's'} when setup
+                    began. This worktree starts from the last commit, so those
+                    edits are not included.
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div
+                role="alert"
+                className="border-b border-amber-600/20 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+              >
+                This saved session works directly in your repository; it is not
+                isolated. Discard is disabled to protect existing files. Stop
+                this session and choose a repository again to start in a
+                worktree.
+              </div>
+            ))}
+          {session && events.length === 0 && (
+            <div className="flex items-center justify-end gap-1 border-b border-border/40 px-3 py-1">
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-xs text-muted-foreground"
+                onClick={onDisconnectSession}
+                title="Detach the live feed while keeping this session and its worktree."
+              >
+                Disconnect
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={onDiscardSession}
+                disabled={!workspace?.worktreePath}
+                title="Stop the session and delete its isolated worktree."
+              >
+                Discard
+              </Button>
             </div>
+          )}
+          {session && events.length > 0 ? (
+            <BuilderActivityFeed
+              events={events}
+              error={sessionError}
+              pendingResponse={pendingResponse}
+              workspace={workspace}
+              onPermission={onPermissionDecision}
+              onDisconnect={onDisconnectSession}
+              onDiscard={onDiscardSession}
+              onForm={onFormReply}
+            />
           ) : (
             <ConversationEmptyState className="mx-auto flex w-full max-w-xl flex-1 items-stretch justify-start px-4 pb-5 pt-6 text-left sm:px-5">
               <div className="flex min-h-full w-full flex-col gap-6">
-                <div className="flex items-start gap-3">
-                  <Avatar className="size-8 shrink-0 rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                    <AvatarFallback className="rounded-xl bg-transparent text-primary">
-                      <WandSparklesIcon className="size-4" />
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 space-y-1 pt-0.5">
-                    <p className="text-sm font-semibold tracking-tight">
-                      A little idea goes a long way.
-                    </p>
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      Choose a folder, describe what you want, and watch it get
-                      built.
-                    </p>
-                  </div>
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold tracking-tight">
+                    What would you like to build?
+                  </h2>
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    {session
+                      ? 'Your workspace is ready. Describe the first change you want Builder to make.'
+                      : 'Choose a codebase in the header, or send a prompt to pick a project folder.'}
+                  </p>
                 </div>
 
-                <div>
-                  <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground/80">
-                    <span className="h-px flex-1 bg-border/50" />
-                    Pick a direction
-                    <span className="h-px flex-1 bg-border/50" />
-                  </div>
-                  <div className="grid gap-1.5">
-                    {STARTER_IDEAS.map((idea) => (
-                      <button
-                        key={idea.title}
-                        type="button"
-                        onClick={() => onPromptChange(idea.prompt)}
-                        className="group flex items-center gap-3 rounded-lg border border-border/60 bg-card/45 px-3 py-2 text-left transition-colors hover:border-primary/30 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/80 text-sm text-primary transition-colors group-hover:bg-primary/10">
-                          {idea.icon}
-                        </span>
-                        <span className="min-w-0 flex-1 text-sm font-medium">
-                          {idea.title}
-                        </span>
-                        <ArrowUpIcon className="size-3.5 rotate-45 text-muted-foreground/60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Runtime state, then the one folder call to action. */}
-                <div className="mt-auto pt-4 text-center">
-                  {!runtimeConnected ? (
-                    <>
-                      <div className="mx-auto mb-2 flex size-9 items-center justify-center rounded-full border border-border/50 bg-card/60 text-muted-foreground">
-                        <CircleHelpIcon className="size-4" />
-                      </div>
-                      <p className="text-sm font-medium">
-                        {status?.state === 'unsupported'
-                          ? 'Update needed'
-                          : status?.state === 'error'
-                            ? 'Connection needs attention'
-                            : 'Your build starts here'}
-                      </p>
-                      <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">
-                        {status?.state === 'unsupported'
-                          ? 'This OpenCode version is not supported. Update the local service to continue.'
-                          : status?.state === 'error'
-                            ? 'Qeda could not reach the local service. Check that OpenCode is running and try again.'
-                            : 'Start the local OpenCode service to prepare the Builder connection.'}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      {onChooseWorkspace ? (
-                        <Button
-                          size="sm"
-                          className="gap-2"
-                          onClick={onChooseWorkspace}
-                          disabled={creatingSession}
-                        >
-                          {creatingSession ? (
-                            <span className="size-3 animate-spin rounded-full border border-current border-t-transparent" />
-                          ) : (
-                            <FolderGit2Icon className="size-3.5" />
-                          )}
-                          {creatingSession
-                            ? 'Preparing workspace…'
-                            : 'Choose project folder'}
-                        </Button>
-                      ) : (
-                        // No picker wired: the only honest thing left is to say
-                        // what the next step is.
-                        <p className="text-sm font-medium">
-                          Choose a project folder
-                        </p>
-                      )}
-                      <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
-                        The folder must be a git repository. Builder runs there
-                        and never touches another directory.
-                      </p>
-                    </>
-                  )}
-                  {sessionError && (
-                    <p
-                      role="alert"
-                      className="mx-auto mt-2 max-w-xs text-xs text-destructive"
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs text-muted-foreground">
+                    Start with an idea
+                  </p>
+                  {STARTER_IDEAS.map((idea) => (
+                    <button
+                      key={idea.title}
+                      type="button"
+                      onClick={() => onPromptChange(idea.prompt)}
+                      className="group flex items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/80 text-sm text-primary">
+                        {idea.icon}
+                      </span>
+                      <span className="min-w-0 flex-1 text-sm font-medium">
+                        {idea.title}
+                      </span>
+                      <ArrowUpIcon className="size-3.5 rotate-45 text-muted-foreground/60 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-auto pt-2">
+                  {!runtimeConnected ? (
+                    <div className="flex items-start gap-2 rounded-md border border-border/50 bg-card/40 p-3">
+                      <CircleHelpIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                      <div>
+                        <p className="text-sm font-medium">
+                          {acpEngine
+                            ? 'ACP agent not available'
+                            : status?.state === 'unsupported'
+                              ? 'Update needed'
+                              : status?.state === 'error'
+                                ? 'Connection needs attention'
+                                : 'Start the local Builder service'}
+                        </p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                          {acpEngine
+                            ? (status?.message ??
+                              'Install the CLI, add it to PATH, or set its command in Settings → Builder & MCP.')
+                            : status?.state === 'unsupported'
+                              ? 'This OpenCode version is not supported. Update the local service to continue.'
+                              : status?.state === 'error'
+                                ? 'Qeda could not reach the local service. Check that OpenCode is running and try again.'
+                                : 'Connect to OpenCode before sending your first prompt.'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : !session && onChooseWorkspace ? (
+                    <div className="flex flex-col items-start gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-2"
+                        onClick={onChooseWorkspace}
+                        disabled={creatingSession}
+                      >
+                        {creatingSession ? (
+                          <span className="size-3 animate-spin rounded-full border border-current border-t-transparent" />
+                        ) : (
+                          <FolderGit2Icon className="size-3.5" />
+                        )}
+                        {creatingSession
+                          ? 'Preparing workspace…'
+                          : 'Choose project folder'}
+                      </Button>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        The folder must be a Git repository.
+                      </p>
+                    </div>
+                  ) : session && !workspace?.worktreePath ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-2"
+                      onClick={onChooseWorkspace}
+                    >
+                      <FolderGit2Icon className="size-3.5" />
+                      Choose another folder
+                    </Button>
+                  ) : null}
+                  {sessionError && (
+                    <p role="alert" className="mt-2 text-xs text-destructive">
                       {sessionError}
                     </p>
                   )}
                 </div>
+
+                {!session && <BuilderSessionHistory />}
               </div>
             </ConversationEmptyState>
           )}
@@ -451,52 +478,87 @@ export function BuilderChatPanel({
                 width — labels truncate before the row wraps. */}
             <PromptInputFooter className="justify-between gap-1.5 px-2.5 pb-2.5">
               <PromptInputTools className="min-w-0 shrink">
-                <Select
-                  value={
-                    selectedModel
-                      ? `${selectedModel.providerID}/${selectedModel.id}`
-                      : ''
-                  }
-                  onValueChange={(value) => onModelChange?.(value)}
-                  disabled={
-                    !session ||
-                    modelsLoading ||
-                    modelSwitching ||
-                    running ||
-                    models.length === 0
-                  }
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="Select Builder model"
-                    title={
+                {acpEngine ? (
+                                    <Select
+                    value={activeAcpAgent ?? ''}
+                    onValueChange={(value) => onAcpAgentChange?.(value)}
+                    disabled={
+                      !onAcpAgentChange || acpAgentsLoading || running || !!session
+                    }
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label="Select ACP agent"
+                      title={
+                        session
+                          ? 'The agent is fixed once a session starts. Start a new session to switch.'
+                          : 'Agent used for the next Builder session.'
+                      }
+                      className="h-7 w-[150px] min-w-0 px-2 text-xs"
+                    >
+                      <SelectValue
+                        placeholder={
+                          acpAgentsLoading ? 'Loading agents…' : 'Select agent'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {acpAgents.map((agent) => (
+                        <SelectItem key={agent.id} value={agent.id}>
+                          {agent.label}
+                          {agent.resolvedPath ? '' : ' · not found'}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select
+                    value={
                       selectedModel
                         ? `${selectedModel.providerID}/${selectedModel.id}`
-                        : 'Choose an OpenCode model'
+                        : ''
                     }
-                    className="h-7 w-[130px] min-w-0 px-2 text-xs"
+                    onValueChange={(value) => onModelChange?.(value)}
+                    disabled={
+                      !session ||
+                      modelsLoading ||
+                      modelSwitching ||
+                      running ||
+                      models.length === 0
+                    }
                   >
-                    <SelectValue
-                      placeholder={
-                        modelsLoading
-                          ? 'Loading models…'
-                          : modelSwitching
-                            ? 'Switching…'
-                            : 'Select model'
+                    <SelectTrigger
+                      size="sm"
+                      aria-label="Select Builder model"
+                      title={
+                        selectedModel
+                          ? `${selectedModel.providerID}/${selectedModel.id}`
+                          : 'Choose an OpenCode model'
                       }
-                    />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    {models.map((model) => (
-                      <SelectItem
-                        key={`${model.providerID}/${model.id}`}
-                        value={`${model.providerID}/${model.id}`}
-                      >
-                        {model.name} · {model.providerID}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                      className="h-7 w-[130px] min-w-0 px-2 text-xs"
+                    >
+                      <SelectValue
+                        placeholder={
+                          modelsLoading
+                            ? 'Loading models…'
+                            : modelSwitching
+                              ? 'Switching…'
+                              : 'Select model'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {models.map((model) => (
+                        <SelectItem
+                          key={`${model.providerID}/${model.id}`}
+                          value={`${model.providerID}/${model.id}`}
+                        >
+                          {model.name} · {model.providerID}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -523,9 +585,11 @@ export function BuilderChatPanel({
                     htmlFor="builder-run-in-sandbox"
                     className="flex items-center gap-1.5 rounded-md border border-border/60 bg-card/45 px-2 py-1 text-xs text-muted-foreground"
                     title={
-                      runInSandbox
-                        ? 'Run the next session inside an E2B sandbox.'
-                        : 'Run the next session on your local machine.'
+                      acpEngine
+                        ? 'ACP agents run on this machine, so sandbox mode is unavailable.'
+                        : runInSandbox
+                          ? 'Run the next session inside an E2B sandbox.'
+                          : 'Run the next session on your local machine.'
                     }
                   >
                     <CloudIcon
@@ -539,9 +603,9 @@ export function BuilderChatPanel({
                     <Switch
                       id="builder-run-in-sandbox"
                       size="sm"
-                      checked={runInSandbox}
+                      checked={runInSandbox && !acpEngine}
                       onCheckedChange={onToggleSandbox}
-                      disabled={creatingSession}
+                      disabled={creatingSession || acpEngine}
                       aria-label="Run in E2B sandbox"
                     />
                   </label>
@@ -557,7 +621,7 @@ export function BuilderChatPanel({
                   running
                     ? 'Stop the in-flight build.'
                     : !session
-                      ? 'Choose a project folder before sending a prompt.'
+                      ? 'Send a prompt to begin in the selected codebase or choose a project folder.'
                       : 'Send this prompt to Builder.'
                 }
               />

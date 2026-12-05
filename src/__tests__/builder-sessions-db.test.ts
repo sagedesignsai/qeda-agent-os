@@ -76,6 +76,24 @@ describe('builder_sessions database persistence', () => {
     expect(active?.engine).toBe('opencode');
   });
 
+  it('persists the ACP agent alongside an ACP session', () => {
+    saveActiveBuilderSession({
+      opencode_session_id: 'acp-session-789',
+      title: 'ACP Session',
+      repo_directory: '/data/projects/acp-app',
+      worktree_path: '/tmp/worktree-acp',
+      workspace_name: 'acp-app',
+      branch: 'main',
+      engine: 'acp',
+      acp_agent: 'gemini',
+      created_at: Date.now(),
+    });
+
+    const active = getActiveBuilderSession();
+    expect(active?.engine).toBe('acp');
+    expect(active?.acp_agent).toBe('gemini');
+  });
+
   it('updates the singleton row when saveActiveBuilderSession is called again', () => {
     saveActiveBuilderSession({
       opencode_session_id: 'first-id',

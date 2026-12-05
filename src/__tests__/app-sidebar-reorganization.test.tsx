@@ -17,6 +17,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppSidebar } from '@/components/AppSidebar';
+import type { Task } from '@/main/ipc/channels';
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -54,6 +55,8 @@ beforeEach(() => {
             });
           }
           if (channel === 'sessions:list') return Promise.resolve([]);
+          if (channel === 'projects:get')
+            return Promise.resolve({ id: 'proj-1', name: 'Project' });
           return Promise.resolve(undefined);
         }),
         on: () => () => {},
@@ -114,26 +117,116 @@ describe('AppSidebar VS Code Activity Bar + Side Panel', () => {
   it(
     'renders the Explorer panel with 4 workflow groups and Studio & Media collapsed by default',
     async () => {
-    renderSidebar('/tasks');
+      renderSidebar('/presence');
 
-    expect(await screen.findByText('Explorer')).toBeInTheDocument();
-    expect(screen.getByText('Workspace')).toBeInTheDocument();
-    expect(screen.getByText('Knowledge')).toBeInTheDocument();
-    expect(screen.getByText('Build & Outreach')).toBeInTheDocument();
-    expect(screen.getByText('Studio & Media')).toBeInTheDocument();
+      expect(await screen.findByText('Explorer')).toBeInTheDocument();
+      expect(screen.getByText('Workspace')).toBeInTheDocument();
+      expect(screen.getByText('Knowledge')).toBeInTheDocument();
+      expect(screen.getByText('Build & Outreach')).toBeInTheDocument();
+      expect(screen.getByText('Studio & Media')).toBeInTheDocument();
 
-    // Studio & Media starts collapsed on non-studio routes.
-    expect(screen.queryByText('Showcase Studio')).not.toBeInTheDocument();
+      // Studio & Media starts collapsed on non-studio routes.
+      expect(screen.queryByText('Showcase Studio')).not.toBeInTheDocument();
 
-    // Clicking Studio & Media expands it.
-    fireEvent.click(screen.getByText('Studio & Media'));
-    expect(await screen.findByText('Showcase Studio')).toBeInTheDocument();
-    expect(screen.getByText('Motion')).toBeInTheDocument();
-    expect(screen.getByText('Trace')).toBeInTheDocument();
-    expect(screen.getByText('Music')).toBeInTheDocument();
+      // Clicking Studio & Media expands it.
+      fireEvent.click(screen.getByText('Studio & Media'));
+      expect(await screen.findByText('Showcase Studio')).toBeInTheDocument();
+      expect(screen.getByText('Motion')).toBeInTheDocument();
+      expect(screen.getByText('Trace')).toBeInTheDocument();
+      expect(screen.getByText('Music')).toBeInTheDocument();
     },
     TEST_TIMEOUT,
   );
+
+  it('shows the scoped Task Queue on the Tasks route', async () => {
+    renderSidebar('/tasks?project=proj-1');
+
+    expect(await screen.findByText('Tasks')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search tasks…')).toBeInTheDocument();
+    expect(window.electron.ipc.invoke).toHaveBeenCalledWith('tasks:list', {
+      projectId: 'proj-1',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/tasks?taskAction=create&project=proj-1',
+      );
+    });
+  });
+
+  it('searches the queue and hands task actions back to the Tasks page', async () => {
+    const tasks: Task[] = [
+      {
+        id: 'recommended',
+        title: 'Recommended task',
+        description: '',
+        status: 'backlog',
+        priority: 1,
+        due_at: null,
+        estimate_mins: 15,
+        project_id: 'proj-1',
+        pomodoro_count: 0,
+        autonomous: 0,
+        position: 0,
+        created_at: 1,
+        updated_at: 1,
+      },
+      {
+        id: 'second',
+        title: 'Second task',
+        description: '',
+        status: 'backlog',
+        priority: 3,
+        due_at: null,
+        estimate_mins: null,
+        project_id: 'proj-1',
+        pomodoro_count: 0,
+        autonomous: 0,
+        position: 1,
+        created_at: 1,
+        updated_at: 1,
+      },
+    ];
+    (window.electron.ipc.invoke as jest.Mock).mockImplementation(
+      (channel: string) => {
+        if (channel === 'tasks:list') return Promise.resolve(tasks);
+        if (channel === 'tasks:steps-progress') return Promise.resolve({});
+        if (channel === 'projects:get')
+          return Promise.resolve({ id: 'proj-1', name: 'Project' });
+        if (channel === 'settings:get')
+          return Promise.resolve({
+            activeProvider: 'groq',
+            activeModel: 'llama-3.3-70b-versatile',
+          });
+        if (channel === 'projects:rollups') return Promise.resolve([]);
+        if (channel === 'sessions:list') return Promise.resolve([]);
+        return Promise.resolve(undefined);
+      },
+    );
+
+    renderSidebar('/tasks');
+
+    expect(await screen.findByText('Recommended task')).toBeInTheDocument();
+    expect(await screen.findByText('Second task')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search tasks…'), {
+      target: { value: 'Second' },
+    });
+    expect(await screen.findByText('Second task')).toBeInTheDocument();
+    expect(screen.queryByText('Recommended task')).not.toBeInTheDocument();
+
+    fireEvent.pointerDown(
+      screen.getByRole('button', { name: 'Actions for Second task' }),
+      { button: 0 },
+    );
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark complete' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/tasks?taskAction=move&taskId=second&taskStatus=done',
+      );
+    });
+  });
 
   it('auto-expands Studio & Media in Explorer when visiting a studio route', async () => {
     renderSidebar('/studio');
@@ -143,7 +236,7 @@ describe('AppSidebar VS Code Activity Bar + Side Panel', () => {
   });
 
   it('navigates to /chat via the inline New chat action while preserving project scope', async () => {
-    renderSidebar('/tasks?project=proj-1');
+    renderSidebar('/chat?project=proj-1');
 
     const newChatBtn = await screen.findByRole('button', { name: 'New chat' });
     fireEvent.click(newChatBtn);

@@ -110,6 +110,20 @@ const PROJECT = {
   updated_at: 1,
 };
 
+const DETACHED_SESSION = {
+  id: 'history-ses_1',
+  opencode_session_id: 'opencode-ses_1',
+  title: 'Review checkout flow',
+  repo_directory: '/repo/shop',
+  worktree_path: '/tmp/shop-worktree',
+  workspace_name: 'shop',
+  branch: 'builder/history-ses_1',
+  engine: 'local' as const,
+  status: 'detached' as const,
+  created_at: Math.floor(Date.now() / 1000),
+  ended_at: null,
+};
+
 /**
  * Install an IPC bridge that answers the handful of channels these tests touch.
  * `overrides` lets a test reshape `projects:get` or cancel the folder picker.
@@ -120,6 +134,13 @@ function installIpc(overrides: Record<string, unknown> = {}) {
     if (channel === 'projects:get') return Promise.resolve(PROJECT);
     if (channel === 'builder:session-state') {
       return Promise.resolve({ session: null, workspace: null, events: [] });
+    }
+    if (
+      channel === 'builder:sessions:active-list' ||
+      channel === 'builder:sessions:list' ||
+      channel === 'builder:worktrees:list'
+    ) {
+      return Promise.resolve([]);
     }
     if (
       channel === 'builder:workspace-changes' ||
@@ -288,7 +309,7 @@ describe('Builder project scope', () => {
     );
   }
 
-  it('shows the scoped project and binds its repo_path from the codebase menu', async () => {
+  it('shows the scoped project and binds its repo_path from the header picker', async () => {
     installIpc();
     renderBuilder();
 
@@ -297,14 +318,15 @@ describe('Builder project scope', () => {
       0,
     );
 
-    // The composer's codebase trigger suggests the project repo; choosing that
-    // menu entry is what actually binds it.
-    fireEvent.keyDown(
-      screen.getByTitle('Pick the codebase Builder should build in'),
-      { key: 'Enter' },
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Choose Builder codebase, currently Qeda Core',
+      }),
     );
     fireEvent.click(
-      await screen.findByRole('menuitem', { name: /^Qeda Core/ }),
+      await screen.findByRole('option', {
+        name: /Use Qeda Core repository/,
+      }),
     );
     expect(sessionApi.chooseWorkspace).toHaveBeenCalledWith(
       '/repo/qeda',
@@ -312,7 +334,33 @@ describe('Builder project scope', () => {
     );
   });
 
-  it('starts the project repo and sends the welcome draft in one action', async () => {
+  it('shows the working interface before a session exists', async () => {
+    installIpc({
+      'builder:sessions:list': [DETACHED_SESSION],
+    });
+    renderBuilder();
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'What would you like to build?',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Build canvas' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', {
+        name: 'Choose Builder codebase, currently Qeda Core',
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Recent sessions')).toBeInTheDocument();
+    expect(screen.getByText('Review checkout flow')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Restore Review checkout flow' }),
+    ).toBeInTheDocument();
+  });
+
+  it('starts the project repo and sends the first prompt in one action', async () => {
     installIpc();
     sessionApi.chooseWorkspace.mockResolvedValue({
       session: { id: 'ses_1', title: 'Builder · qeda', createdAt: 1 },
@@ -335,7 +383,9 @@ describe('Builder project scope', () => {
     renderBuilder();
     await screen.findAllByText('Qeda Core');
 
-    const textbox = screen.getByRole('textbox');
+    const textbox = screen.getByRole('textbox', {
+      name: 'Describe what you want to build',
+    });
     fireEvent.change(textbox, {
       target: { value: 'Create an internal application for sales.' },
     });
@@ -364,13 +414,15 @@ describe('Builder project scope', () => {
     });
   });
 
-  it('keeps the welcome draft when the folder picker is cancelled', async () => {
+  it('keeps the first prompt when the folder picker is cancelled', async () => {
     installIpc();
     sessionApi.chooseWorkspace.mockResolvedValue(null);
     renderBuilder();
     await screen.findAllByText('Qeda Core');
 
-    const textbox = screen.getByRole('textbox');
+    const textbox = screen.getByRole('textbox', {
+      name: 'Describe what you want to build',
+    });
     fireEvent.change(textbox, {
       target: { value: 'Create an internal application for sales.' },
     });
@@ -394,12 +446,13 @@ describe('Builder project scope', () => {
     installIpc({ 'projects:get': { ...PROJECT, repo_path: null } });
     renderBuilder();
 
-    fireEvent.keyDown(
-      screen.getByTitle('Pick the codebase Builder should build in'),
-      { key: 'Enter' },
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Choose Builder codebase, currently Qeda Core',
+      }),
     );
     fireEvent.click(
-      await screen.findByRole('menuitem', { name: /Choose a folder/ }),
+      await screen.findByRole('option', { name: /Choose a folder/ }),
     );
     // `null` means "no default of your own" — the page maps it to `undefined`
     // rather than letting the project repo become the fallback.
@@ -425,7 +478,9 @@ describe('Builder project scope', () => {
       worktreePath: '/tmp/qeda-builder-ses_1',
     };
     renderBuilder();
-    await screen.findAllByText('Qeda Core');
+    await screen.findByRole('button', {
+      name: 'Choose Builder codebase, currently qeda',
+    });
 
     fireEvent.click(screen.getByRole('button', { name: /Switch folder/ }));
     expect(
@@ -458,7 +513,9 @@ describe('Builder project scope', () => {
       worktreePath: '/tmp/qeda-builder-ses_1',
     };
     renderBuilder();
-    await screen.findAllByText('Qeda Core');
+    await screen.findByRole('button', {
+      name: 'Choose Builder codebase, currently qeda',
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     await waitFor(() =>
@@ -483,7 +540,9 @@ describe('Builder project scope', () => {
       worktreePath: '/tmp/qeda-builder-ses_1',
     };
     renderBuilder();
-    await screen.findAllByText('Qeda Core');
+    await screen.findByRole('button', {
+      name: 'Choose Builder codebase, currently qeda',
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(

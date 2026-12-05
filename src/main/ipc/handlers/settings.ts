@@ -9,16 +9,28 @@
  */
 
 import { ipcMain, type BrowserWindow } from 'electron';
-import { listProviderModels } from '../../ai/provider';
+import { listProviderModels, resolveApiKey } from '../../ai/provider';
 import { listAvailableVisionModels } from '../../ai/vision-provider';
 import { PROVIDERS, peekEnvApiKey } from '../../ai/registry';
 import {
   getSettings,
+  getRawSettings,
+  isCredentialStorageAvailable,
   saveSettings,
   setActiveProjectId,
   type AppSettings,
 } from '../../ai/settings';
-import { performChatGPTSignIn } from '../../ai/chatgpt-auth';
+import {
+  openChatGPTUsageSettings,
+  performChatGPTSignIn,
+  performChatGPTSignOut,
+  refreshChatGPTToken,
+} from '../../ai/chatgpt-auth';
+import {
+  getChatGPTStatus,
+  getActiveChatGPTAccount,
+  type ChatGPTSignInOptions,
+} from '../../ai/chatgpt-account';
 import { mcpManager } from '../../ai/mcp/manager';
 import { listServiceStatuses } from '../../services/keys';
 import { DEFAULT_E2B_SANDBOX_TEMPLATE } from '../../../lib/builder/engine';
@@ -38,6 +50,16 @@ export function registerSettingsHandlers({
 }: {
   mainWindow: BrowserWindow;
 }): void {
+  const getCurrentChatGPTSettings = () => {
+    const current = getSettings();
+    if (isCredentialStorageAvailable()) return current;
+    const raw = getRawSettings();
+    return {
+      ...current,
+      chatgptAccounts: raw.chatgptAccounts,
+      chatgptAuth: raw.chatgptAuth,
+    };
+  };
   // ── Settings ──────────────────────────────────────────────────────────────
 
   ipcMain.handle('settings:get', () => {
@@ -93,6 +115,10 @@ export function registerSettingsHandlers({
       serviceKeysSet,
       // Builder engine selection — defaults to 'local' on fresh installs.
       builderEngine: s.builderEngine ?? 'local',
+      // Custom ACP launch command. The chosen agent is per session, so this is
+      // only the executable/args for the custom profile. Not secrets.
+      builderAcpCommand: s.builderAcpCommand ?? '',
+      builderAcpArgs: s.builderAcpArgs ?? [],
       // E2B sandbox timeout. Only relevant when the Builder engine is OpenCode
       // and the user opts into running a session inside a remote sandbox.
       e2bSandboxTimeoutMs: s.e2bSandboxTimeoutMs ?? 3_600_000,
@@ -157,6 +183,12 @@ export function registerSettingsHandlers({
     // current settings rather than replacing them – otherwise saving would drop
     // unrelated configuration such as custom providers or the embedding setup.
     const current = getSettings();
+    // When the OS keychain is unavailable, `getSettings()` redacts decrypted
+    // secrets. Preserve the existing encrypted ChatGPT values instead of
+    // replacing them with `undefined` during an unrelated settings save.
+    const persistedChatGPT = isCredentialStorageAvailable()
+      ? current
+      : getRawSettings();
     const mergedProviders = { ...current.providers };
     for (const [id, providerPatch] of Object.entries(
       incoming.providers ?? {},
@@ -169,6 +201,13 @@ export function registerSettingsHandlers({
     const merged: AppSettings = {
       ...current,
       ...incoming,
+      // OAuth credentials are owned by the main-process ChatGPT auth flow;
+      // ordinary renderer settings saves cannot inject or replace tokens.
+      chatgptHostId: current.chatgptHostId,
+      chatgptAccounts: persistedChatGPT.chatgptAccounts,
+      chatgptActiveAccountId: persistedChatGPT.chatgptActiveAccountId,
+      chatgptPlanWelcomeSeen: current.chatgptPlanWelcomeSeen,
+      chatgptAuth: persistedChatGPT.chatgptAuth,
       providers: mergedProviders,
       blender: Object.prototype.hasOwnProperty.call(incoming, 'blender')
         ? {
@@ -302,12 +341,9 @@ export function registerSettingsHandlers({
 
     const builtIn: ProviderInfo[] = PROVIDERS.map((provider) => {
       // ChatGPT is an OAuth session, not an API key. Its "signed in" state
-      // lives under settings.chatgptAuth, not providers.chatgpt.apiKey.
+      // lives under the selected account registration, not providers.chatgpt.apiKey.
       if (provider.id === 'chatgpt') {
-        const auth = settings.chatgptAuth;
-        const signedIn = Boolean(
-          auth?.accessToken && (!auth.expiresAt || auth.expiresAt > Date.now()),
-        );
+        const signedIn = Boolean(resolveApiKey('chatgpt', settings));
         return {
           id: provider.id,
           name: provider.name,
@@ -379,8 +415,13 @@ export function registerSettingsHandlers({
 
   ipcMain.handle(
     'providers:models',
-    (_e, { providerId }: { providerId: string }) =>
-      listProviderModels(providerId),
+    async (_e, { providerId }: { providerId: string }) => {
+      if (providerId === 'chatgpt') {
+        const account = getActiveChatGPTAccount();
+        if (account) await refreshChatGPTToken(account.clientId);
+      }
+      return listProviderModels(providerId);
+    },
   );
 
   /**
@@ -436,27 +477,78 @@ export function registerSettingsHandlers({
 
   // ── ChatGPT OAuth ────────────────────────────────────────────────────────
 
-  ipcMain.handle('chatgpt:signin', async () => {
-    return await performChatGPTSignIn();
+  ipcMain.handle(
+    'chatgpt:signin',
+    async (_event, options: ChatGPTSignInOptions = {}) => {
+      const status = await performChatGPTSignIn(options);
+      resetAgents();
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('settings:changed');
+      }
+      return status;
+    },
+  );
+
+  ipcMain.handle('chatgpt:status', async () => {
+    const account = getActiveChatGPTAccount();
+    if (account) {
+      try {
+        await refreshChatGPTToken(account.clientId);
+      } catch {
+        // Keep status readable during transient outages; the runtime will
+        // surface an expired session if the next request cannot refresh.
+      }
+    }
+    return getChatGPTStatus();
   });
 
-  ipcMain.handle('chatgpt:status', () => {
-    const s = getSettings();
-    const auth = s.chatgptAuth;
-    return {
-      signedIn: Boolean(
-        auth?.accessToken && (!auth.expiresAt || auth.expiresAt > Date.now()),
-      ),
-      expiresAt: auth?.expiresAt,
-      clientId: auth?.clientId,
-    };
+  ipcMain.handle(
+    'chatgpt:select-account',
+    async (_event, { accountId }: { accountId: string }) => {
+      if (!getChatGPTStatus().accounts.some((account) => account.id === accountId)) {
+        throw new Error('That saved ChatGPT account is no longer available.');
+      }
+      saveSettings({
+        ...getCurrentChatGPTSettings(),
+        chatgptActiveAccountId: accountId,
+      });
+      try {
+        await refreshChatGPTToken(accountId);
+      } catch {
+        // Account selection persists even when refresh is temporarily offline.
+      }
+      resetAgents();
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('settings:changed');
+      }
+      return getChatGPTStatus();
+    },
+  );
+
+  ipcMain.handle(
+    'chatgpt:signout',
+    async (_event, { accountId }: { accountId?: string }) => {
+      const result = await performChatGPTSignOut(accountId);
+      resetAgents();
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('settings:changed');
+      }
+      return result;
+    },
+  );
+
+  ipcMain.handle('chatgpt:open-usage', async () => {
+    await openChatGPTUsageSettings();
   });
 
-  ipcMain.handle('chatgpt:signout', () => {
-    const current = getSettings();
-    const { chatgptAuth: _chatgptAuth, ...rest } = current;
-    void _chatgptAuth;
-    saveSettings(rest);
-    return;
+  ipcMain.handle('chatgpt:mark-plan-welcome-seen', () => {
+    saveSettings({
+      ...getCurrentChatGPTSettings(),
+      chatgptPlanWelcomeSeen: true,
+    });
+    if (!mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('settings:changed');
+    }
+    return getChatGPTStatus();
   });
 }

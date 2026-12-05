@@ -109,6 +109,10 @@ import { useIpcEvent } from '@/hooks/use-ipc';
 import { DURATION_PRESETS } from '@/lib/focus/presets';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { useTaskDrag } from '@/hooks/use-task-drag';
+import {
+  getTaskBoardOrderUpdates,
+  type TaskBoardDropTarget,
+} from '@/lib/task-board-order';
 
 import { useGamification } from '@/hooks/use-gamification';
 import { HeaderLevelChip } from '@/components/gamification/HeaderLevelChip';
@@ -148,7 +152,7 @@ const STATUS_META: Record<
   }
 > = {
   backlog: { label: 'Backlog', icon: CircleDashedIcon, next: 'active' },
-  active: { label: 'Active', icon: PlayIcon, next: 'done' },
+  active: { label: 'In progress', icon: PlayIcon, next: 'done' },
   done: { label: 'Done', icon: CheckIcon, next: null },
 };
 
@@ -217,6 +221,8 @@ interface TaskCardProps {
   onDraftDocument: (task: Task) => void;
   /** In-flight drag source; dims the card while it is being dragged. */
   isDragging?: boolean;
+  /** Where this card will be inserted when a task is dragged over it. */
+  dropPosition?: TaskBoardDropTarget['placement'];
   /**
    * HTML5 drag source props from `useTaskDrag`. Typed loosely because
    * `motion.div` narrows the DOM drag handlers to its own element type.
@@ -235,6 +241,7 @@ function TaskCard({
   onEdit,
   onDraftDocument,
   isDragging = false,
+  dropPosition,
   dragProps,
   nowSec,
 }: TaskCardProps & { nowSec?: number }) {
@@ -251,6 +258,7 @@ function TaskCard({
 
   return (
     <motion.div
+      data-task-id={task.id}
       layout
       initial={{ opacity: 0, scale: 0.97 }}
       animate={{ opacity: 1, scale: 1 }}
@@ -258,18 +266,27 @@ function TaskCard({
       transition={{ duration: 0.15 }}
       {...dragProps}
       className={cn(
-        'group rounded-md border border-l-2 bg-card px-2.5 py-2 shadow-xs',
+        'group relative rounded-md border border-l-2 bg-card px-2.5 py-2 shadow-xs',
         pm.border,
         'border-border/60',
         'cursor-grab transition-opacity active:cursor-grabbing',
         isDragging && 'opacity-40',
       )}
     >
+      {dropPosition && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute left-1 right-1 z-10 h-0.5 rounded-full bg-primary',
+            dropPosition === 'before' ? '-top-1' : '-bottom-1',
+          )}
+        />
+      )}
       {/* Title row */}
       <div className="flex items-start justify-between gap-1.5">
         <p
           className={cn(
-            'line-clamp-2 text-xs font-medium leading-snug text-card-foreground',
+            'line-clamp-2 text-sm font-semibold leading-snug text-card-foreground',
             task.status === 'done' && 'text-muted-foreground line-through',
           )}
         >
@@ -406,12 +423,16 @@ function TaskCard({
       {task.status !== 'done' && (
         <Button
           size="sm"
-          variant="ghost"
-          className="mt-1.5 h-5 w-full gap-1 text-[10px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
+          variant="secondary"
+          className={cn(
+            'mt-2 h-7 w-full gap-1.5 text-xs font-medium',
+            task.status !== 'active' &&
+              'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 max-sm:opacity-100',
+          )}
           onClick={() => onFocus(task)}
         >
           <FocusIcon className="size-3" />
-          Start…
+          {task.status === 'active' ? 'Continue' : 'Start'}
         </Button>
       )}
     </motion.div>
@@ -886,6 +907,9 @@ interface ColumnProps {
   onShuffle?: () => void;
   /** True while a drag hovers this column. */
   isDropTarget?: boolean;
+  /** Card insertion point currently hovered during drag. */
+  dropTarget?: TaskBoardDropTarget | null;
+  onAddTask: (status: Status) => void;
   getCardProps: (taskId: string) => {
     draggable: true;
     onDragStart: (e: React.DragEvent) => void;
@@ -916,6 +940,8 @@ function Column({
   onStartFlow,
   onShuffle,
   isDropTarget = false,
+  dropTarget = null,
+  onAddTask,
   getCardProps,
   isDragging,
   dropProps,
@@ -930,14 +956,14 @@ function Column({
       data-status={status}
       {...dropProps}
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-1.5 rounded-md transition-colors',
+        'flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-md border border-border/50 bg-muted/10 p-2 transition-colors',
         isDropTarget && 'bg-accent/40 ring-1 ring-primary/40',
       )}
     >
       {/* Column header */}
-      <div className="flex items-center gap-1.5 px-1">
+      <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/40 bg-background/40 px-2 py-1.5">
         <StatusIcon className="size-3.5 text-muted-foreground" />
-        <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-foreground/80">
           {meta.label}
         </span>
         <Badge
@@ -946,10 +972,21 @@ function Column({
         >
           {tasks.length}
         </Badge>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Add task to ${meta.label}`}
+          title={`Add task to ${meta.label}`}
+          className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={() => onAddTask(status)}
+        >
+          <PlusIcon className="size-3.5" />
+        </Button>
       </div>
 
       {/* Cards */}
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="flex min-h-full flex-col gap-1.5 pr-1 pb-4">
           <AnimatePresence initial={false}>
             {tasks.map((task) => (
@@ -965,6 +1002,11 @@ function Column({
                 onEdit={onEdit}
                 onDraftDocument={onDraftDocument}
                 isDragging={isDragging(task.id)}
+                dropPosition={
+                  dropTarget?.taskId === task.id
+                    ? dropTarget.placement
+                    : undefined
+                }
                 dragProps={getCardProps(task.id)}
                 nowSec={nowSec}
               />
@@ -984,11 +1026,25 @@ function Column({
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className="rounded-md border border-dashed border-border/40 py-6 text-center"
+                  className="rounded-md border border-dashed border-border/50 bg-background/20 py-5 text-center"
                 >
-                  <p className="text-[10px] text-muted-foreground/50">
-                    {isDropTarget ? 'Drop here' : 'Empty'}
+                  <p className="text-xs text-muted-foreground">
+                    {isDropTarget
+                      ? 'Drop task here'
+                      : `No tasks in ${meta.label.toLowerCase()}`}
                   </p>
+                  {!isDropTarget && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="mt-1 h-7 gap-1 text-xs text-muted-foreground"
+                      onClick={() => onAddTask(status)}
+                    >
+                      <PlusIcon className="size-3" />
+                      Add a task
+                    </Button>
+                  )}
                 </motion.div>
               ))}
           </AnimatePresence>
@@ -1016,6 +1072,7 @@ export default function Tasks() {
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<'today' | 'board'>('today');
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [createStatus, setCreateStatus] = useState<Status>('backlog');
   /** Set when the dialog is editing an existing task; null = create. */
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [brainDumpOpen, setBrainDumpOpen] = useState(false);
@@ -1196,7 +1253,7 @@ export default function Tasks() {
   useIpcEvent('tasks:changed', refreshAll, [refreshAll]);
 
   const mutations = useTaskMutations({
-    onCreated: (task) => setTasks((prev) => [task, ...prev]),
+    onCreated: (task) => setTasks((prev) => [...prev, task]),
     onUpdated: (id, patch) =>
       setTasks((prev) =>
         prev.map((t) => (t.id === id ? ({ ...t, ...patch } as Task) : t)),
@@ -1218,15 +1275,28 @@ export default function Tasks() {
     }
   };
 
-  const openCreate = () => {
+  const openCreate = useCallback((status: Status = 'backlog') => {
     setEditingTask(null);
+    setCreateStatus(status);
     setTaskDialogOpen(true);
-  };
+  }, []);
 
-  const openEdit = (task: Task) => {
+  const openEdit = useCallback((task: Task) => {
     setEditingTask(task);
     setTaskDialogOpen(true);
-  };
+  }, []);
+
+  const clearTaskMenuAction = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        prev.delete('taskAction');
+        prev.delete('taskId');
+        prev.delete('taskStatus');
+        return prev;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
 
   const handleDelete = async (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
@@ -1242,22 +1312,29 @@ export default function Tasks() {
   // `FocusRuntime` now: they must keep running when this page unmounts.
 
   const handleMove = useCallback(
-    async (id: string, to: Status) => {
-      const target = tasks.find((t) => t.id === id);
-      // Dropping a card back where it came from is a no-op, not an XP event.
-      if (!target || target.status === to) return;
+    async (id: string, to: Status, dropTarget?: TaskBoardDropTarget) => {
+      const task = tasks.find((row) => row.id === id);
+      if (!task) return;
+      const updates = getTaskBoardOrderUpdates(tasks, id, to, dropTarget);
+      if (updates.length === 0) return;
 
+      const updatesById = new Map(updates.map((update) => [update.id, update]));
       setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, status: to } : t)),
+        prev.map((row) => {
+          const update = updatesById.get(row.id);
+          return update
+            ? { ...row, status: update.status, position: update.position }
+            : row;
+        }),
       );
       try {
-        await window.electron.ipc.invoke('tasks:update', { id, status: to });
+        await window.electron.ipc.invoke('tasks:reorder', { updates });
         // Award only after the write succeeds — previously XP fired before
         // IPC and survived a failed update (double-award on retry).
-        if (to === 'done') {
+        if (to === 'done' && task.status !== 'done') {
           void gamification.awardXp(
-            xpForTaskPriority(target.priority),
-            `task_p${target.priority}`,
+            xpForTaskPriority(task.priority),
+            `task_p${task.priority}`,
             id,
             // One-shot: reopening and completing the same task again must not
             // pay out twice.
@@ -1269,12 +1346,52 @@ export default function Tasks() {
           if (focus.focusedTask?.id === id) focus.clearFocus();
         }
       } catch {
-        toast.error('Could not update task');
+        toast.error('Could not update task order');
         void load();
       }
     },
     [tasks, focus.focusedTask, focus.clearFocus, gamification, load],
   );
+
+  // The sidebar queue hands off task actions through the route so all writes
+  // still pass through the same page handlers as the Today and Board views.
+  useEffect(() => {
+    const action = searchParams.get('taskAction');
+    if (!action) return;
+
+    if (action === 'create') {
+      clearTaskMenuAction();
+      // Route navigation is the external event that opens this dialog.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      openCreate();
+      return;
+    }
+
+    if (loading) return;
+    const taskId = searchParams.get('taskId');
+    const task = tasks.find((row) => row.id === taskId);
+    const status = searchParams.get('taskStatus');
+    clearTaskMenuAction();
+
+    if (!task) return;
+    if (action === 'edit') openEdit(task);
+    else if (action === 'start') requestStart(task);
+    else if (
+      action === 'move' &&
+      (status === 'backlog' || status === 'active' || status === 'done')
+    ) {
+      void handleMove(task.id, status);
+    }
+  }, [
+    clearTaskMenuAction,
+    handleMove,
+    loading,
+    openCreate,
+    openEdit,
+    requestStart,
+    searchParams,
+    tasks,
+  ]);
 
   const handleStartFlow = useCallback(
     (task: Task, e: React.MouseEvent) => {
@@ -1417,7 +1534,8 @@ export default function Tasks() {
   );
 
   const drag = useTaskDrag({
-    onDrop: (taskId: string, to: Status) => void handleMove(taskId, to),
+    onDrop: (taskId, to, target) =>
+      void handleMove(taskId, to, target),
   });
 
   /**
@@ -1539,7 +1657,7 @@ export default function Tasks() {
                 size="sm"
                 data-tour="new-task-button"
                 className="h-7 gap-1.5 px-2.5 text-xs"
-                onClick={openCreate}
+                onClick={() => openCreate()}
               >
                 <PlusIcon className="size-3" />
                 <span className="hidden sm:inline">New task</span>
@@ -1565,7 +1683,10 @@ export default function Tasks() {
           />
         </TabsContent>
 
-        <TabsContent value="board" className="min-h-0 overflow-hidden">
+        <TabsContent
+          value="board"
+          className="min-h-0 overflow-hidden"
+        >
           {loading ? (
             <div className="flex h-full items-center justify-center p-4">
               <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
@@ -1592,6 +1713,7 @@ export default function Tasks() {
                   stepProgress={stepProgress}
                   recommendation={status === 'active' ? recommendation : null}
                   onMove={handleMove}
+                  onAddTask={openCreate}
                   onDelete={handleDelete}
                   onFocus={requestStart}
                   onOpenSteps={openSteps}
@@ -1601,6 +1723,7 @@ export default function Tasks() {
                   onStartFlow={handleStartFlow}
                   onShuffle={() => setShuffleIndex((prev) => prev + 1)}
                   isDropTarget={drag.overColumn === status}
+                  dropTarget={drag.dropTarget}
                   getCardProps={drag.getCardProps}
                   isDragging={drag.isDragging}
                   dropProps={drag.getColumnProps(status)}
@@ -1619,6 +1742,7 @@ export default function Tasks() {
         task={editingTask}
         projects={projects}
         defaultProjectId={projectId ?? null}
+        defaultStatus={createStatus}
         onSubmit={handleTaskSubmit}
       />
 
