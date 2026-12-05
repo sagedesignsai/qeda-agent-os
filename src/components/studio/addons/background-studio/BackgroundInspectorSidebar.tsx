@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Slider } from '@/components/ui/slider';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   BACKGROUND_PALETTES,
   type BauhausShapeMode,
@@ -92,14 +91,6 @@ export function BackgroundInspectorSidebar({
   return (
     <ScrollArea className="min-h-0 border-t border-border/50 bg-card/25 lg:border-l lg:border-t-0">
       <div className="p-5">
-        <div className="mb-5">
-          <h2 className="text-xs font-semibold tracking-tight text-foreground">
-            Adjust background
-          </h2>
-          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            Fine-tune the look before applying it to your canvas.
-          </p>
-        </div>
         {mode === 'generative' ? (
           <FieldGroup className="gap-4">
             <div className="text-[11px] font-medium text-foreground/80">
@@ -107,12 +98,10 @@ export function BackgroundInspectorSidebar({
             </div>
 
             <Field>
-              <FieldLabel>Generator style</FieldLabel>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                spacing={1}
+              <FieldLabel htmlFor="studio-addon-bg-style">
+                Generator style
+              </FieldLabel>
+              <Select
                 value={genConfig.style}
                 onValueChange={(value) => {
                   if (!value) return;
@@ -126,18 +115,23 @@ export function BackgroundInspectorSidebar({
                         : Math.min(8, current.density),
                   }));
                 }}
-                className="grid w-full grid-cols-2"
               >
-                {GENERATOR_STYLE_OPTIONS.map((opt) => (
-                  <ToggleGroupItem
-                    key={opt.value}
-                    value={opt.value}
-                    className="h-7 justify-center text-[11px]"
-                  >
-                    {opt.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+                <SelectTrigger
+                  id="studio-addon-bg-style"
+                  className="h-9 w-full text-xs"
+                >
+                  <SelectValue placeholder="Choose a style" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {GENERATOR_STYLE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </Field>
 
             {genConfig.style === 'bauhaus' && (
