@@ -28,6 +28,11 @@ import type { AgentIntent } from '../main/ipc/channels';
 
 export type AgentStatus = 'ready' | 'streaming' | 'error';
 
+export type AgentChatError = Error & {
+  code?: string;
+  action?: 'manage-chatgpt-usage';
+};
+
 /** A single `fullStream` chunk (an AI SDK TextStreamPart) after JSON parsing. */
 interface StreamPart {
   type: string;
@@ -133,7 +138,7 @@ export interface AgentDriftNotice {
 export interface UseAgentChatReturn {
   messages: UIMessage[];
   status: AgentStatus;
-  error: Error | undefined;
+  error: AgentChatError | undefined;
   /** Populated when the active provider was rate limited or unavailable. */
   fallbackNotice: FallbackNotice | undefined;
   dismissFallbackNotice: () => void;
@@ -340,7 +345,7 @@ export function useAgentChat({
 
   const failTurn = useCallback((err: unknown) => {
     streamingRef.current = false;
-    setError(err instanceof Error ? err : new Error(String(err)));
+    setError(err instanceof Error ? (err as AgentChatError) : new Error(String(err)));
     setStatus('error');
   }, []);
 
@@ -405,11 +410,18 @@ export function useAgentChat({
   useIpcEvent(
     transport.errorChannel,
     (payload: unknown) => {
-      failTurn(
-        new Error(
-          (payload as { error?: string })?.error ?? 'Unknown agent error',
-        ),
-      );
+      const details = payload as {
+        error?: string;
+        code?: string;
+        action?: AgentChatError['action'];
+      };
+      const error = new Error(details?.error ?? 'Unknown agent error') as AgentChatError;
+      error.code = details?.code;
+      error.action =
+        details?.action === 'manage-chatgpt-usage'
+          ? details.action
+          : undefined;
+      failTurn(error);
     },
     [],
   );

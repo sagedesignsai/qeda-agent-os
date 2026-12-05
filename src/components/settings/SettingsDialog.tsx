@@ -28,10 +28,15 @@
  *
  * Each section saves only its own fields — `settings:save` merges rather than
  * replaces (main/ipc/handlers.ts), so sections cannot clobber each other.
+ *
+ * Deep links: AppLayout passes `initialSection`/`initialFocusId` when a surface
+ * outside the dialog opens it (see settings-navigation.ts). Views inside the
+ * dialog use `useSettingsNavigation()`; the navigation value is created here so
+ * `section` stays the single source of truth.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -41,6 +46,7 @@ import {
 import { SettingsStoreProvider } from './settings-store';
 import { AppearanceProvider } from '@/hooks/use-appearance';
 import { ModelsView } from './views/ModelsView';
+import { IntegrationsView } from './views/IntegrationsView';
 import { BuilderMcpView } from './views/BuilderMcpView';
 import { EmbeddingsView } from './views/EmbeddingsView';
 import { AppearanceView } from './views/AppearanceView';
@@ -49,41 +55,64 @@ import { ApprovalsView } from './views/ApprovalsView';
 import { OfflineModelsView } from './views/OfflineModelsView';
 import { OllamaView } from './views/OllamaView';
 import { TerminalView } from './views/TerminalView';
-import { cn } from '@/lib/utils';
+import { ChatGPTAccountsProvider } from './chatgpt-accounts';
 import {
-  BotIcon,
-  BoxesIcon,
-  CpuIcon,
-  HardDriveIcon,
-  PaletteIcon,
-  MousePointerIcon,
-  CircleIcon,
-  TerminalIcon,
-  ShieldCheckIcon,
-} from 'lucide-react';
-
-const SECTIONS = [
-  { id: 'models', label: 'AI & Models', icon: BotIcon },
-  { id: 'ollama', label: 'Ollama Local', icon: CircleIcon },
-  { id: 'offline', label: 'Offline Models', icon: HardDriveIcon },
-  { id: 'builder', label: 'Builder & MCP', icon: CpuIcon },
-  { id: 'approvals', label: 'Approvals', icon: ShieldCheckIcon },
-  { id: 'terminal', label: 'Terminal', icon: TerminalIcon },
-  { id: 'embeddings', label: 'Embeddings', icon: BoxesIcon },
-  { id: 'computeruse', label: 'Computer Use', icon: MousePointerIcon },
-  { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
-] as const;
-
-type SectionId = (typeof SECTIONS)[number]['id'];
+  SettingsNavigationContext,
+  type SettingsNavigationValue,
+} from './settings-navigation';
+import { SECTIONS, type SettingsSectionId } from './settings-sections';
+import { cn } from '@/lib/utils';
 
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Section to show the next time the dialog opens. */
+  initialSection?: SettingsSectionId;
+  /** Element id (e.g. an integration card) to focus after switching. */
+  initialFocusId?: string;
 }
 
-export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
-  const [section, setSection] = useState<SectionId>('models');
-  const active = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+export function SettingsDialog({
+  open,
+  onOpenChange,
+  initialSection,
+  initialFocusId,
+}: SettingsDialogProps) {
+  const [section, setSection] = useState<SettingsSectionId>('models');
+  const [pendingFocus, setPendingFocus] = useState<string | null>(null);
+  const active = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0];
+
+  // A deep link can arrive while the dialog is already open (e.g. an error
+  // action), so this watches the props rather than only the open transition.
+  useEffect(() => {
+    if (!open) return;
+    if (initialSection) setSection(initialSection);
+    if (initialFocusId) setPendingFocus(initialFocusId);
+  }, [open, initialSection, initialFocusId]);
+
+  // Inactive panels are `hidden`; after the section switch commits, scroll the
+  // card into view and move focus so keyboard users land where the link said.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    const element = document.getElementById(pendingFocus);
+    if (!element) return;
+    element.scrollIntoView?.({ block: 'center' });
+    if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+    setPendingFocus(null);
+  }, [pendingFocus, section]);
+
+  const goToSection = useCallback<SettingsNavigationValue['goToSection']>(
+    (next, options) => {
+      setSection(next);
+      if (options?.focusId) setPendingFocus(options.focusId);
+    },
+    [],
+  );
+
+  const navigation = useMemo<SettingsNavigationValue>(
+    () => ({ goToSection }),
+    [goToSection],
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -95,96 +124,126 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 
         <SettingsStoreProvider active={open}>
           <AppearanceProvider>
-          <div className="flex min-h-0 flex-1">
-            {/* Section rail */}
-            <nav
-              aria-label="Settings sections"
-              className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/30 p-3"
-            >
-              {SECTIONS.map(({ id, label, icon: Icon }) => {
-                const isActive = id === section;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSection(id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={cn(
-                      'flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
-                      'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                      isActive
-                        ? 'bg-accent font-medium text-accent-foreground'
-                        : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                    )}
+            <ChatGPTAccountsProvider>
+              <SettingsNavigationContext.Provider value={navigation}>
+                <div className="flex min-h-0 flex-1">
+                  {/* Section rail */}
+                  <nav
+                    aria-label="Settings sections"
+                    className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/30 p-3"
                   >
-                    <Icon className="size-4 shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+                    {SECTIONS.map(({ id, label, icon: Icon }) => {
+                      const isActive = id === section;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setSection(id)}
+                          aria-current={isActive ? 'page' : undefined}
+                          className={cn(
+                            'flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                            'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                            isActive
+                              ? 'bg-accent font-medium text-accent-foreground'
+                              : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                          )}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
 
-            {/* Section body */}
-            <div className="flex min-w-0 flex-1 flex-col">
-              {/* `pr-12` clears the DialogContent's absolutely positioned
-                  close button, which sits at top-2 right-2. */}
-              <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4 pr-12">
-                <span className="text-xs text-muted-foreground">Settings</span>
-                <span aria-hidden className="text-xs text-muted-foreground/50">
-                  /
-                </span>
-                <h2 className="truncate text-sm font-medium">{active.label}</h2>
-              </header>
+                  {/* Section body */}
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    {/* `pr-12` clears the DialogContent's absolutely positioned
+                        close button, which sits at top-2 right-2. */}
+                    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4 pr-12">
+                      <span className="text-xs text-muted-foreground">
+                        Settings
+                      </span>
+                      <span
+                        aria-hidden
+                        className="text-xs text-muted-foreground/50"
+                      >
+                        /
+                      </span>
+                      <h2 className="truncate text-sm font-medium">
+                        {active.label}
+                      </h2>
+                    </header>
 
-              <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                {/* All three stay mounted; `hidden` keeps the inactive ones out
-                    of both layout and the accessibility tree. The ids give tests
-                    and e2e a stable handle to scope to a single section. */}
-                <div id="settings-panel-models" hidden={section !== 'models'}>
-                  <ModelsView />
+                    <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                      {/* All sections stay mounted; `hidden` keeps the inactive
+                          ones out of both layout and the accessibility tree.
+                          The ids give tests and e2e a stable handle to scope to
+                          a single section. */}
+                      <div
+                        id="settings-panel-models"
+                        hidden={section !== 'models'}
+                      >
+                        <ModelsView />
+                      </div>
+                      <div
+                        id="settings-panel-integrations"
+                        hidden={section !== 'integrations'}
+                      >
+                        <IntegrationsView />
+                      </div>
+                      <div
+                        id="settings-panel-ollama"
+                        hidden={section !== 'ollama'}
+                      >
+                        <OllamaView />
+                      </div>
+                      <div
+                        id="settings-panel-offline"
+                        hidden={section !== 'offline'}
+                      >
+                        <OfflineModelsView />
+                      </div>
+                      <div
+                        id="settings-panel-builder"
+                        hidden={section !== 'builder'}
+                      >
+                        <BuilderMcpView />
+                      </div>
+                      <div
+                        id="settings-panel-approvals"
+                        hidden={section !== 'approvals'}
+                      >
+                        <ApprovalsView />
+                      </div>
+                      <div
+                        id="settings-panel-terminal"
+                        hidden={section !== 'terminal'}
+                      >
+                        <TerminalView />
+                      </div>
+                      <div
+                        id="settings-panel-embeddings"
+                        hidden={section !== 'embeddings'}
+                      >
+                        <EmbeddingsView />
+                      </div>
+                      <div
+                        id="settings-panel-computeruse"
+                        hidden={section !== 'computeruse'}
+                      >
+                        <ComputerUseView />
+                      </div>
+                      <div
+                        id="settings-panel-appearance"
+                        hidden={section !== 'appearance'}
+                      >
+                        <AppearanceView />
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div id="settings-panel-ollama" hidden={section !== 'ollama'}>
-                  <OllamaView />
-                </div>
-                <div id="settings-panel-offline" hidden={section !== 'offline'}>
-                  <OfflineModelsView />
-                </div>
-                <div id="settings-panel-builder" hidden={section !== 'builder'}>
-                  <BuilderMcpView />
-                </div>
-                <div
-                  id="settings-panel-approvals"
-                  hidden={section !== 'approvals'}
-                >
-                  <ApprovalsView />
-                </div>
-                <div
-                  id="settings-panel-terminal"
-                  hidden={section !== 'terminal'}
-                >
-                  <TerminalView />
-                </div>
-                <div
-                  id="settings-panel-embeddings"
-                  hidden={section !== 'embeddings'}
-                >
-                  <EmbeddingsView />
-                </div>
-                <div
-                  id="settings-panel-computeruse"
-                  hidden={section !== 'computeruse'}
-                >
-                  <ComputerUseView />
-                </div>
-                <div
-                  id="settings-panel-appearance"
-                  hidden={section !== 'appearance'}
-                >
-                  <AppearanceView />
-                </div>
-              </div>
-            </div>
-          </div>
+              </SettingsNavigationContext.Provider>
+            </ChatGPTAccountsProvider>
           </AppearanceProvider>
         </SettingsStoreProvider>
       </DialogContent>

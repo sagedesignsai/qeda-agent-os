@@ -17,6 +17,7 @@ import {
 } from '../../ai/fallback';
 import { prepareModelMessages } from '../../ai/messages';
 import { resolveModelChain } from '../../ai/provider';
+import { getChatGPTErrorAction } from '../../ai/chatgpt-errors';
 import {
   type AgentIntent,
   type ChatContext,
@@ -59,8 +60,17 @@ export function registerAgentChatHandlers({
       const fail = (err: unknown) => {
         activeStreamControllers.delete(sessionId);
         if (mainWindow.isDestroyed()) return;
+        const chatGPTAction = getChatGPTErrorAction(err);
         mainWindow.webContents.send('agent:stream-error', {
-          error: err instanceof Error ? err.message : String(err),
+          error:
+            chatGPTAction?.message ??
+            (err instanceof Error ? err.message : String(err)),
+          ...(chatGPTAction
+            ? {
+                code: chatGPTAction.code,
+                action: chatGPTAction.action,
+              }
+            : {}),
         });
       };
 

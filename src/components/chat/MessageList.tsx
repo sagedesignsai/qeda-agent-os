@@ -39,6 +39,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getMessageUsage } from '@/hooks/use-message-usage';
+import type { AgentChatError } from '@/hooks/use-agent-chat';
+import { ChatGPTUsageAction } from './ChatGPTUsageAction';
 
 /** Normalised view of a `tool-*` UI part. */
 interface ToolPartView {
@@ -54,7 +56,7 @@ interface ToolPartView {
 export interface MessageListProps {
   messages: UIMessage[];
   status: 'ready' | 'streaming' | 'error';
-  error: Error | undefined;
+  error: AgentChatError | undefined;
   onApproval: (args: {
     approvalId: string;
     toolCallId: string;
@@ -328,7 +330,10 @@ export function MessageList({
       {error && (
         <Alert variant="destructive" className="mx-1">
           <AlertCircleIcon className="h-4 w-4" />
-          <AlertDescription>{error.message}</AlertDescription>
+          <AlertDescription className="space-y-2">
+            <p>{error.message}</p>
+            <ChatGPTUsageAction action={error.action} />
+          </AlertDescription>
         </Alert>
       )}
     </div>

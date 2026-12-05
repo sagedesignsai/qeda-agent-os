@@ -1,9 +1,14 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { Outlet, useNavigate } from 'react-router';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/AppSidebar';
 import { CommandPalette } from '@/components/CommandPalette';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
+import {
+  OPEN_SETTINGS_EVENT,
+  type OpenSettingsDetail,
+} from '@/components/settings/settings-navigation';
+import type { SettingsSectionId } from '@/components/settings/settings-sections';
 import { GenerateNotebookProvider } from '@/components/GenerateNotebookDialog';
 import { OnboardingDialog } from '@/components/onboarding/OnboardingDialog';
 import { SpotlightTour } from '@/components/tour/SpotlightTour';
@@ -19,6 +24,41 @@ const INBOX_PROJECT_ID = 'inbox';
 export function AppLayout() {
   const navigate = useNavigate();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<
+    SettingsSectionId | undefined
+  >();
+  const [settingsFocusId, setSettingsFocusId] = useState<string | undefined>();
+
+  const openSettings = useCallback(
+    (section?: SettingsSectionId, focusId?: string) => {
+      setSettingsSection(section);
+      setSettingsFocusId(focusId);
+      setSettingsOpen(true);
+    },
+    [],
+  );
+
+  const handleSettingsOpenChange = useCallback((next: boolean) => {
+    setSettingsOpen(next);
+    // Drop a one-shot deep link once the dialog closes; a plain ⌘, reopen keeps
+    // whichever section the user last looked at.
+    if (!next) {
+      setSettingsSection(undefined);
+      setSettingsFocusId(undefined);
+    }
+  }, []);
+
+  // Surfaces outside the dialog can open a specific card without importing the
+  // dialog (see settings-navigation.ts#openSettingsSection).
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<OpenSettingsDetail | undefined>)
+        .detail;
+      openSettings(detail?.section, detail?.focusId);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, [openSettings]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** null while we don't yet know; false until the user finishes onboarding. */
   const [onboardingCompleted, setOnboardingCompleted] = useState<
@@ -75,12 +115,12 @@ export function AppLayout() {
       }
       if (mod && event.key === ',') {
         event.preventDefault();
-        setSettingsOpen(true);
+        openSettings();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [openSettings]);
 
   // Synchronize the cross-feature app store with IPC change broadcasts
   useEffect(() => {
@@ -123,7 +163,7 @@ export function AppLayout() {
       >
         <AppSidebar
           onOpenCommandPalette={() => setPaletteOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
         />
 
         {/* The floating variant no longer frames the main area, so the inset
@@ -135,14 +175,19 @@ export function AppLayout() {
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => openSettings()}
         />
 
         <FocusRuntime />
 
         <AutonomousHUD />
 
-        <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+        <SettingsDialog
+          open={settingsOpen}
+          onOpenChange={handleSettingsOpenChange}
+          initialSection={settingsSection}
+          initialFocusId={settingsFocusId}
+        />
 
         <OnboardingDialog
           open={showOnboarding}
