@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BuilderModelOption } from '@/main/ipc/channels';
 
-export function useBuilderModels(sessionId?: string) {
+export function useBuilderModels(sessionId?: string, enabled = true) {
   const [models, setModels] = useState<BuilderModelOption[]>([]);
   const [selected, setSelected] = useState<BuilderModelOption | null>(null);
   const [loading, setLoading] = useState(false);
@@ -18,10 +18,13 @@ export function useBuilderModels(sessionId?: string) {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!sessionId) {
+    // ACP agents own their model selection; there is no Qeda model catalog to
+    // list for that engine, and asking would be an error, not an empty list.
+    if (!sessionId || !enabled) {
       setModels([]);
       setSelected(null);
       setError(null);
+      setLoading(false);
       return;
     }
 
@@ -39,7 +42,7 @@ export function useBuilderModels(sessionId?: string) {
     } finally {
       setLoading(false);
     }
-  }, [sessionId]);
+  }, [sessionId, enabled]);
 
   useEffect(() => {
     void refresh();
@@ -50,7 +53,7 @@ export function useBuilderModels(sessionId?: string) {
       const model = models.find(
         (option) => `${option.providerID}/${option.id}` === key,
       );
-      if (!model || !sessionId) return;
+      if (!model || !sessionId || !enabled) return;
 
       setSwitching(true);
       setError(null);
@@ -66,7 +69,7 @@ export function useBuilderModels(sessionId?: string) {
         setSwitching(false);
       }
     },
-    [models, sessionId],
+    [models, sessionId, enabled],
   );
 
   return { models, selected, loading, switching, error, refresh, select };

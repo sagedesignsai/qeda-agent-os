@@ -48,7 +48,7 @@ function renderHeader(overrides: Partial<BuilderMainHeaderProps> = {}) {
     previewUrl: null,
     previewStarting: false,
     canStartPreview: true,
-    runtimeStatus: { state: 'connected' },
+    runtimeStatus: { state: 'connected', message: 'Connected.' },
     runtimeLoading: false,
     onChooseWorkspace: jest.fn(),
     onLinkExistingCodeProject: jest.fn(),

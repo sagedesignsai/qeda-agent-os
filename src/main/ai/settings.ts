@@ -69,6 +69,13 @@ export interface AppSettings {
    */
   builderEngine?: BuilderEngine;
   /**
+   * Launch command for the `custom` ACP agent. Built-in agents are chosen per
+   * session in the Builder composer; this only describes the custom profile.
+   */
+  builderAcpCommand?: string;
+  /** Argument override for the ACP agent. Empty means "use the profile's". */
+  builderAcpArgs?: string[];
+  /**
    * Maximum model/tool steps in one Local Builder turn. The default is high
    * enough for install → test → fix loops; the Settings UI clamps it to a
    * supported range.
@@ -234,6 +241,8 @@ function defaultSettings(): AppSettings {
     fallbackEnabled: true,
     approvalMode: DEFAULT_APPROVAL_MODE,
     builderEngine: 'local',
+    builderAcpCommand: '',
+    builderAcpArgs: [],
     builderMaxSteps: DEFAULT_BUILDER_MAX_STEPS,
     e2bSandboxTemplate: DEFAULT_E2B_SANDBOX_TEMPLATE,
     terminal: DEFAULT_TERMINAL_SETTINGS,

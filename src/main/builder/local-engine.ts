@@ -101,6 +101,20 @@ export class LocalBuilderSession {
   private worktreePath: string | null = null;
   private onEvent: (event: BuilderSessionEvent) => void;
   private eventSeq = 0;
+  /**
+   * Shell output waiting to be flushed to the console feed, keyed by
+   * `callId + stream`. A build can emit hundreds of tiny data events; coalescing
+   * them keeps the live console smooth without flooding the 1000-event buffer.
+   */
+  private consoleBuffers = new Map<
+    string,
+    {
+      callId: string;
+      stream: 'stdout' | 'stderr';
+      text: string;
+      timer: NodeJS.Timeout;
+    }
+  >();
   private messages: ModelMessage[] = [];
   private activeAbortController: AbortController | null = null;
   private onMessagesChanged?: (messages: ModelMessage[]) => void;
@@ -187,6 +201,12 @@ export class LocalBuilderSession {
         }
       | { type: 'tool-completed'; callId: string; output: string }
       | { type: 'tool-failed'; callId: string; error: string }
+      | {
+          type: 'console-output';
+          callId: string;
+          stream: 'stdout' | 'stderr';
+          text: string;
+        }
       | { type: 'permission'; request: any }
       | {
           type: 'interaction-resolved';
@@ -202,6 +222,17 @@ export class LocalBuilderSession {
       | { type: 'plan-created'; plan: AgentPlan }
       | { type: 'plan-item-updated'; itemId: string; status: PlanItemStatus },
   ): void {
+    // A tool ending (or the turn ending) is the natural moment to flush the tail
+    // of a command's output, so nothing is left waiting on the coalesce timer.
+    if (
+      partial.type !== 'console-output' &&
+      (partial.type === 'tool-completed' ||
+        partial.type === 'tool-failed' ||
+        partial.type === 'status')
+    ) {
+      this.flushConsoleOutput();
+    }
+
     const event: BuilderSessionEvent = {
       sessionId: this.id,
       eventId: `local-${Date.now()}-${++this.eventSeq}`,
@@ -210,6 +241,43 @@ export class LocalBuilderSession {
     } as BuilderSessionEvent;
 
     this.onEvent(event);
+  }
+
+  /** Buffer live shell output for one call/stream. */
+  private queueConsoleOutput(
+    callId: string,
+    text: string,
+    stream: 'stdout' | 'stderr',
+  ): void {
+    const key = `${callId}\u0000${stream}`;
+    const buffered = this.consoleBuffers.get(key);
+    if (buffered) {
+      buffered.text += text;
+      return;
+    }
+    this.consoleBuffers.set(key, {
+      callId,
+      stream,
+      text,
+      timer: setTimeout(() => this.flushConsoleOutput(key), 80),
+    });
+  }
+
+  /** Emit coalesced console chunks, for one key or all of them. */
+  private flushConsoleOutput(key?: string): void {
+    const keys = key ? [key] : Array.from(this.consoleBuffers.keys());
+    for (const entryKey of keys) {
+      const buffered = this.consoleBuffers.get(entryKey);
+      if (!buffered) continue;
+      clearTimeout(buffered.timer);
+      this.consoleBuffers.delete(entryKey);
+      this.emit({
+        type: 'console-output',
+        callId: buffered.callId,
+        stream: buffered.stream,
+        text: buffered.text,
+      });
+    }
   }
 
   /**
@@ -238,6 +306,8 @@ export class LocalBuilderSession {
         onFileChanged: (filePath) => {
           this.emit({ type: 'file-changed', path: filePath });
         },
+        onShellOutput: (callId, chunk, stream) =>
+          this.queueConsoleOutput(callId, chunk, stream),
         requestPermission: ({ toolName, description, details }) => {
           const requestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
           return new Promise<BuilderPermissionDecision>((resolve, reject) => {

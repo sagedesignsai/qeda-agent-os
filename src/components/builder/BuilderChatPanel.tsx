@@ -59,6 +59,8 @@ import {
   PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import type { BuilderConnectionStatus } from '@/lib/builder/types';
+import type { BuilderEngine } from '@/lib/builder/engine';
+import type { AcpAgentAvailability } from '@/lib/acp/types';
 import type { BuilderModelOption } from '@/main/ipc/channels';
 
 /**
@@ -100,6 +102,12 @@ interface BuilderChatPanelProps {
    * "Conversation" action). A number, not a boolean, so repeated clicks work.
    */
   focusPromptSignal?: number;
+  /** The engine this composer is bound to; ACP sessions swap the model picker. */
+  engine?: BuilderEngine;
+  acpAgents?: AcpAgentAvailability[];
+  acpAgent?: string | null;
+  acpAgentsLoading?: boolean;
+  onAcpAgentChange?: (agentId: string) => void;
   models?: BuilderModelOption[];
   selectedModel?: BuilderModelOption | null;
   modelsLoading?: boolean;
@@ -146,6 +154,11 @@ export function BuilderChatPanel({
   sessionError = null,
   pendingResponse = null,
   focusPromptSignal = 0,
+  engine,
+  acpAgents = [],
+  acpAgent = null,
+  acpAgentsLoading = false,
+  onAcpAgentChange,
   models = [],
   selectedModel = null,
   modelsLoading = false,
@@ -172,22 +185,39 @@ export function BuilderChatPanel({
   }, [focusPromptSignal]);
 
   const runtimeConnected = status?.state === 'connected';
+  const acpEngine = engine === 'acp';
+  // While a session is bound, its recorded agent wins over the next-session
+  // choice; the picker is disabled so the two cannot disagree.
+  const activeAcpAgent = session ? (session.acpAgent ?? null) : acpAgent;
+  const acpAgentReady =
+    !acpEngine ||
+    (!!activeAcpAgent &&
+      acpAgents.some(
+        (agent) => agent.id === activeAcpAgent && agent.resolvedPath,
+      ));
   const canSend =
     runtimeConnected &&
+    acpAgentReady &&
     (session ? !!workspace?.worktreePath : !!onStartBuild) &&
     prompt.trim().length > 0 &&
     !creatingSession;
   const blockedReason = !runtimeConnected
-    ? status?.state === 'unsupported'
-      ? 'Update OpenCode to continue'
-      : status?.state === 'error'
-        ? 'Check the local connection'
-        : 'Waiting for the local agent'
-    : !session && !onStartBuild
-      ? 'Choose a project folder first'
-      : session && !workspace?.worktreePath
-        ? 'Start a new isolated workspace to continue'
-        : '';
+    ? acpEngine
+      ? 'No ACP agent is installed'
+      : status?.state === 'unsupported'
+        ? 'Update OpenCode to continue'
+        : status?.state === 'error'
+          ? 'Check the local connection'
+          : 'Waiting for the local agent'
+    : acpEngine && !activeAcpAgent
+      ? 'This session has no recorded ACP agent'
+      : acpEngine && !acpAgentReady
+        ? 'That ACP agent is not installed'
+        : !session && !onStartBuild
+          ? 'Choose a project folder first'
+          : session && !workspace?.worktreePath
+            ? 'Start a new isolated workspace to continue'
+            : '';
 
   // One line, three states: why sending is blocked, what a run is doing, or the
   // promise that holds when the composer is idle. It never wraps into a column
@@ -199,7 +229,7 @@ export function BuilderChatPanel({
     : modelError
       ? modelError
       : blockedReason ||
-        (session && !modelsLoading && models.length === 0
+        (!acpEngine && session && !modelsLoading && models.length === 0
           ? 'No models available. Configure a model in OpenCode.'
           : SUPERVISED_COPY);
   const statusIconNode = running ? (
@@ -230,8 +260,8 @@ export function BuilderChatPanel({
     >
       <Conversation className="flex-1">
         <ConversationContent className="min-h-full p-0 pb-20">
-          {session && (
-            workspace?.worktreePath ? (
+          {session &&
+            (workspace?.worktreePath ? (
               <div className="border-b border-emerald-600/15 bg-emerald-500/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 <span className="font-medium text-foreground">
                   Isolated worktree ready.
@@ -257,8 +287,7 @@ export function BuilderChatPanel({
                 this session and choose a repository again to start in a
                 worktree.
               </div>
-            )
-          )}
+            ))}
           {session && events.length === 0 && (
             <div className="flex items-center justify-end gap-1 border-b border-border/40 px-3 py-1">
               <Button
@@ -335,18 +364,23 @@ export function BuilderChatPanel({
                       <CircleHelpIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       <div>
                         <p className="text-sm font-medium">
-                          {status?.state === 'unsupported'
-                            ? 'Update needed'
-                            : status?.state === 'error'
-                              ? 'Connection needs attention'
-                              : 'Start the local Builder service'}
+                          {acpEngine
+                            ? 'ACP agent not available'
+                            : status?.state === 'unsupported'
+                              ? 'Update needed'
+                              : status?.state === 'error'
+                                ? 'Connection needs attention'
+                                : 'Start the local Builder service'}
                         </p>
                         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                          {status?.state === 'unsupported'
-                            ? 'This OpenCode version is not supported. Update the local service to continue.'
-                            : status?.state === 'error'
-                              ? 'Qeda could not reach the local service. Check that OpenCode is running and try again.'
-                              : 'Connect to OpenCode before sending your first prompt.'}
+                          {acpEngine
+                            ? (status?.message ??
+                              'Install the CLI, add it to PATH, or set its command in Settings → Builder & MCP.')
+                            : status?.state === 'unsupported'
+                              ? 'This OpenCode version is not supported. Update the local service to continue.'
+                              : status?.state === 'error'
+                                ? 'Qeda could not reach the local service. Check that OpenCode is running and try again.'
+                                : 'Connect to OpenCode before sending your first prompt.'}
                         </p>
                       </div>
                     </div>
@@ -444,52 +478,87 @@ export function BuilderChatPanel({
                 width — labels truncate before the row wraps. */}
             <PromptInputFooter className="justify-between gap-1.5 px-2.5 pb-2.5">
               <PromptInputTools className="min-w-0 shrink">
-                <Select
-                  value={
-                    selectedModel
-                      ? `${selectedModel.providerID}/${selectedModel.id}`
-                      : ''
-                  }
-                  onValueChange={(value) => onModelChange?.(value)}
-                  disabled={
-                    !session ||
-                    modelsLoading ||
-                    modelSwitching ||
-                    running ||
-                    models.length === 0
-                  }
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="Select Builder model"
-                    title={
+                {acpEngine ? (
+                                    <Select
+                    value={activeAcpAgent ?? ''}
+                    onValueChange={(value) => onAcpAgentChange?.(value)}
+                    disabled={
+                      !onAcpAgentChange || acpAgentsLoading || running || !!session
+                    }
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label="Select ACP agent"
+                      title={
+                        session
+                          ? 'The agent is fixed once a session starts. Start a new session to switch.'
+                          : 'Agent used for the next Builder session.'
+                      }
+                      className="h-7 w-[150px] min-w-0 px-2 text-xs"
+                    >
+                      <SelectValue
+                        placeholder={
+                          acpAgentsLoading ? 'Loading agents…' : 'Select agent'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {acpAgents.map((agent) => (
+                        <SelectItem key={agent.id} value={agent.id}>
+                          {agent.label}
+                          {agent.resolvedPath ? '' : ' · not found'}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select
+                    value={
                       selectedModel
                         ? `${selectedModel.providerID}/${selectedModel.id}`
-                        : 'Choose an OpenCode model'
+                        : ''
                     }
-                    className="h-7 w-[130px] min-w-0 px-2 text-xs"
+                    onValueChange={(value) => onModelChange?.(value)}
+                    disabled={
+                      !session ||
+                      modelsLoading ||
+                      modelSwitching ||
+                      running ||
+                      models.length === 0
+                    }
                   >
-                    <SelectValue
-                      placeholder={
-                        modelsLoading
-                          ? 'Loading models…'
-                          : modelSwitching
-                            ? 'Switching…'
-                            : 'Select model'
+                    <SelectTrigger
+                      size="sm"
+                      aria-label="Select Builder model"
+                      title={
+                        selectedModel
+                          ? `${selectedModel.providerID}/${selectedModel.id}`
+                          : 'Choose an OpenCode model'
                       }
-                    />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    {models.map((model) => (
-                      <SelectItem
-                        key={`${model.providerID}/${model.id}`}
-                        value={`${model.providerID}/${model.id}`}
-                      >
-                        {model.name} · {model.providerID}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                      className="h-7 w-[130px] min-w-0 px-2 text-xs"
+                    >
+                      <SelectValue
+                        placeholder={
+                          modelsLoading
+                            ? 'Loading models…'
+                            : modelSwitching
+                              ? 'Switching…'
+                              : 'Select model'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {models.map((model) => (
+                        <SelectItem
+                          key={`${model.providerID}/${model.id}`}
+                          value={`${model.providerID}/${model.id}`}
+                        >
+                          {model.name} · {model.providerID}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -516,9 +585,11 @@ export function BuilderChatPanel({
                     htmlFor="builder-run-in-sandbox"
                     className="flex items-center gap-1.5 rounded-md border border-border/60 bg-card/45 px-2 py-1 text-xs text-muted-foreground"
                     title={
-                      runInSandbox
-                        ? 'Run the next session inside an E2B sandbox.'
-                        : 'Run the next session on your local machine.'
+                      acpEngine
+                        ? 'ACP agents run on this machine, so sandbox mode is unavailable.'
+                        : runInSandbox
+                          ? 'Run the next session inside an E2B sandbox.'
+                          : 'Run the next session on your local machine.'
                     }
                   >
                     <CloudIcon
@@ -532,9 +603,9 @@ export function BuilderChatPanel({
                     <Switch
                       id="builder-run-in-sandbox"
                       size="sm"
-                      checked={runInSandbox}
+                      checked={runInSandbox && !acpEngine}
                       onCheckedChange={onToggleSandbox}
-                      disabled={creatingSession}
+                      disabled={creatingSession || acpEngine}
                       aria-label="Run in E2B sandbox"
                     />
                   </label>

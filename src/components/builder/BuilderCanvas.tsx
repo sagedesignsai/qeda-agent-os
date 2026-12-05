@@ -104,6 +104,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BuilderCodeWorkspace } from '@/components/builder/BuilderCodeWorkspace';
 import { BuilderChangesWorkspace } from '@/components/builder/BuilderChangesWorkspace';
+import { BuilderConsole } from '@/components/builder/BuilderConsole';
 import {
   WebPreview,
   WebPreviewBody,
@@ -122,6 +123,7 @@ import type {
   BuilderWorkspace,
 } from '@/lib/builder/workspace';
 import type { BuilderAgentActivity } from '@/lib/builder/activity';
+import type { BuilderSessionEvent } from '@/lib/builder/session';
 
 interface BuilderCanvasProps {
   surface: BuilderSurface;
@@ -163,6 +165,8 @@ interface BuilderCanvasProps {
   onFileSaved?: () => void;
   onKeepAll?: () => void;
   onDiscardAll?: () => void;
+  /** Session events, used by the Console surface for live command output. */
+  events?: BuilderSessionEvent[];
   // ── Workspace identity ────────────────────────────────────────────────────
   /** The bound workspace, or null when none has been selected. */
   workspace?: BuilderWorkspace | null;
@@ -396,6 +400,7 @@ export function BuilderCanvas({
   onFileSaved,
   onKeepAll,
   onDiscardAll,
+  events = [],
   workspace = null,
 }: BuilderCanvasProps) {
   // Remounting the frame is the only honest "reload" an iframe gives us without
@@ -595,7 +600,7 @@ export function BuilderCanvas({
             onFileSaved={onFileSaved}
           />
         </div>
-      ) : (
+      ) : surface === 'changes' ? (
         <BuilderChangesWorkspace
           changes={changes}
           loading={changesLoading}
@@ -604,6 +609,8 @@ export function BuilderCanvas({
           onKeepAll={workspace?.sandbox ? undefined : onKeepAll}
           onDiscardAll={workspace?.sandbox ? undefined : onDiscardAll}
         />
+      ) : (
+        <BuilderConsole events={events} />
       )}
     </section>
   );

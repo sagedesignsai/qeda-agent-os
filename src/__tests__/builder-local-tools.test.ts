@@ -52,6 +52,11 @@ function runShell(
 describe('Local Builder shell approvals', () => {
   it('reuses an Always allow for the exact command and asks again for a different one', async () => {
     const asked: string[] = [];
+    const streamed: {
+      callId: string;
+      chunk: string;
+      stream: 'stdout' | 'stderr';
+    }[] = [];
     const tools = createWorkspaceCodingTools({
       workspaceDirectory: dir,
       onFileChanged: () => undefined,
@@ -59,12 +64,20 @@ describe('Local Builder shell approvals', () => {
         asked.push(String(details.command));
         return 'always';
       },
+      onShellOutput: (callId, chunk, stream) =>
+        streamed.push({ callId, chunk, stream }),
     });
 
     const first = await runShell(tools, 'printf first');
     expect(first.success).toBe(true);
     expect(first.stdout).toBe('first');
     expect(asked).toEqual(['printf first']);
+
+    // The console gets the same run as it happens, tagged with the tool call.
+    expect(streamed.length).toBeGreaterThan(0);
+    expect(streamed.every((entry) => entry.callId === 'call-1')).toBe(true);
+    expect(streamed.map((entry) => entry.chunk).join('')).toContain('first');
+    expect(streamed.some((entry) => entry.stream === 'stdout')).toBe(true);
 
     // Same exact command: no second card, even though this is a new tool call
     // from a later step.

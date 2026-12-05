@@ -5,6 +5,7 @@ import {
   Globe2Icon,
   Loader2Icon,
   PlayIcon,
+  TerminalSquareIcon,
   WandSparklesIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -56,6 +57,7 @@ const SURFACES: Array<{
   { id: 'preview', label: 'Preview', icon: Globe2Icon },
   { id: 'code', label: 'Code', icon: Code2Icon },
   { id: 'changes', label: 'Changes', icon: GitCompareArrowsIcon },
+  { id: 'console', label: 'Console', icon: TerminalSquareIcon },
 ];
 
 export function BuilderMainHeader({

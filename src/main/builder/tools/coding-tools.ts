@@ -30,6 +30,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type { BuilderPermissionDecision } from '../../../lib/builder/interactions';
+import { getTerminalService } from '../../terminal/service.js';
 
 const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 15_000;
@@ -127,6 +128,15 @@ export interface BuilderToolingContext {
    * shell grant.
    */
   allowedShellCommands?: Set<string>;
+  /**
+   * Live shell output as it arrives. `callId` is the originating tool call so a
+   * console can group chunks under the command that produced them.
+   */
+  onShellOutput?: (
+    callId: string,
+    chunk: string,
+    stream: 'stdout' | 'stderr',
+  ) => void;
 }
 
 export function createWorkspaceCodingTools(
@@ -137,6 +147,7 @@ export function createWorkspaceCodingTools(
     onFileChanged,
     requestPermission,
     allowedShellCommands = new Set<string>(),
+    onShellOutput,
   } = ctx;
 
   // ─── 1. readFile ─────────────────────────────────────────────────────────────
@@ -529,7 +540,7 @@ export function createWorkspaceCodingTools(
         .string()
         .describe('The command to run, e.g. "npm install express".'),
     }),
-    execute: async ({ command }) => {
+    execute: async ({ command }, { toolCallId }) => {
       const trimmed = command.trim();
       if (!trimmed) return { error: 'Empty command.' };
 
@@ -553,43 +564,35 @@ export function createWorkspaceCodingTools(
         }
       }
 
-      try {
-        const isWindows = process.platform === 'win32';
-        const shell = isWindows ? 'cmd.exe' : '/bin/sh';
-        const shellArg = isWindows ? '/c' : '-c';
+      // The Terminal's command runner, not a second spawn: login shell
+      // environment, project `.env`, the cwd probe, timeouts, and a group kill
+      // that also reaches grandchildren.
+      const result = await getTerminalService().runCommand(trimmed, {
+        cwd: workspaceDirectory,
+        timeoutMs: SHELL_TIMEOUT_MS,
+        env: {
+          NODE_ENV: 'development',
+          CI: '1',
+        },
+        onChunk: (chunk, stream) =>
+          onShellOutput?.(toolCallId, chunk, stream),
+      });
 
-        const { stdout, stderr } = await execFileAsync(
-          shell,
-          [shellArg, trimmed],
-          {
-            cwd: workspaceDirectory,
-            timeout: SHELL_TIMEOUT_MS,
-            maxBuffer: 512 * 1024,
-            encoding: 'utf8',
-            env: {
-              ...process.env,
-              NODE_ENV: 'development',
-              CI: '1',
-            },
-          },
-        );
+      const error = result.timedOut
+        ? `Command timed out after ${SHELL_TIMEOUT_MS}ms`
+        : result.exitCode === 0
+          ? undefined
+          : result.exitCode === null
+            ? 'The command was terminated.'
+            : `Command exited with code ${result.exitCode}`;
 
-        return {
-          success: true,
-          command: trimmed,
-          stdout: stdout.slice(0, 16_000),
-          stderr: stderr.slice(0, 8_000),
-        };
-      } catch (err) {
-        const e = err as { stdout?: string; stderr?: string; message?: string };
-        return {
-          success: false,
-          command: trimmed,
-          error: e.message ?? String(err),
-          stdout: (e.stdout ?? '').slice(0, 8_000),
-          stderr: (e.stderr ?? '').slice(0, 8_000),
-        };
-      }
+      return {
+        success: result.exitCode === 0 && !result.timedOut,
+        command: trimmed,
+        ...(error ? { error } : {}),
+        stdout: result.stdout.slice(0, 16_000),
+        stderr: result.stderr.slice(0, 8_000),
+      };
     },
   });
 

@@ -1,3 +1,5 @@
+import type { BuilderEngine } from './engine';
+
 /**
  * lib/builder/types.ts
  * ─────────────────────────────────────────────────────────────────────────────
@@ -8,11 +10,12 @@
 
 export type BuilderConnectionState =
   'connected' | 'not-running' | 'unsupported' | 'error';
-
 export interface BuilderConnectionStatus {
   state: BuilderConnectionState;
   version?: string;
   message: string;
+  /** Which engine the next session will use, so the composer can adapt. */
+  engine?: BuilderEngine;
 }
 
 /** A model the active OpenCode project makes available to Builder. */

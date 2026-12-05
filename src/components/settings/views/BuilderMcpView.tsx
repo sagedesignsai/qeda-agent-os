@@ -102,6 +102,12 @@ const ENGINE_OPTIONS: {
     description:
       'Attach to a running OpenCode v2 service for its server-side tooling, session history, and Zen models.',
   },
+  {
+    value: 'acp',
+    label: 'ACP Agent',
+    description:
+      'Launch an installed coding agent over the Agent Client Protocol in an isolated worktree. Choose OpenCode, Cline, Kiro CLI, Gemini CLI, or a custom command per session in the composer.',
+  },
 ];
 
 function EngineCard({
@@ -707,6 +713,8 @@ export function BuilderMcpView() {
   const { snapshot, saving, save } = useSettingsStore();
 
   const [engine, setEngine] = useState<BuilderEngine>('local');
+  const [acpCommand, setAcpCommand] = useState('');
+  const [acpArgs, setAcpArgs] = useState('');
   const [maxSteps, setMaxSteps] = useState(DEFAULT_BUILDER_MAX_STEPS);
   const [e2bTimeoutMs, setE2bTimeoutMs] = useState(3_600_000);
   const [e2bTemplate, setE2bTemplate] = useState(DEFAULT_E2B_SANDBOX_TEMPLATE);
@@ -729,6 +737,8 @@ export function BuilderMcpView() {
     if (!snapshot || seeded.current) return;
     seeded.current = true;
     setEngine(snapshot.builderEngine ?? 'local');
+    setAcpCommand(snapshot.builderAcpCommand ?? '');
+    setAcpArgs((snapshot.builderAcpArgs ?? []).join(' '));
     setMaxSteps(normalizeBuilderMaxSteps(snapshot.builderMaxSteps));
     setE2bTimeoutMs(snapshot.e2bSandboxTimeoutMs ?? 3_600_000);
     setE2bTemplate(snapshot.e2bSandboxTemplate || DEFAULT_E2B_SANDBOX_TEMPLATE);
@@ -770,7 +780,7 @@ export function BuilderMcpView() {
       try {
         await save({ builderEngine: next });
         toast.success(
-          `Builder engine switched to "${next === 'local' ? 'Local Agent' : 'OpenCode'}".`,
+          `Builder engine switched to "${next === 'local' ? 'Local Agent' : next === 'acp' ? 'ACP Agent' : 'OpenCode'}".`,
         );
       } catch (err) {
         toast.error(
@@ -780,6 +790,23 @@ export function BuilderMcpView() {
     },
     [save],
   );
+
+  const handleAcpCustomSave = useCallback(async () => {
+    try {
+      await save({
+        builderAcpCommand: acpCommand.trim(),
+        builderAcpArgs: acpArgs
+          .split(/\s+/)
+          .map((arg) => arg.trim())
+          .filter(Boolean),
+      });
+      toast.success('Custom ACP command saved.');
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to save ACP command.',
+      );
+    }
+  }, [acpCommand, acpArgs, save]);
 
   const handleE2bTimeoutSave = useCallback(
     async (raw: number) => {
@@ -1024,7 +1051,7 @@ export function BuilderMcpView() {
               effect when you open your next Builder session.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {ENGINE_OPTIONS.map((opt) => (
               <EngineCard
                 key={opt.value}
@@ -1036,6 +1063,54 @@ export function BuilderMcpView() {
               />
             ))}
           </div>
+
+          {engine === 'acp' && (
+            <div className="space-y-3 rounded-lg border border-border bg-card p-3">
+              <div>
+                <Label
+                  htmlFor="builder-acp-command"
+                  className="text-sm font-medium"
+                >
+                  Custom ACP agent
+                </Label>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Built-in agents (OpenCode, Cline, Kiro CLI, Gemini CLI) are
+                  chosen per session in the Builder composer. Configure a
+                  command here only for the custom profile.
+                </p>
+              </div>
+              <Input
+                id="builder-acp-command"
+                value={acpCommand}
+                onChange={(event) => setAcpCommand(event.target.value)}
+                placeholder="Executable, e.g. /opt/my-agent"
+                className="h-8 font-mono text-xs"
+              />
+              <Input
+                id="builder-acp-args"
+                value={acpArgs}
+                onChange={(event) => setAcpArgs(event.target.value)}
+                placeholder="Arguments (space-separated), e.g. --serve-acp"
+                className="h-8 font-mono text-xs"
+              />
+              <div className="flex items-center justify-between gap-3">
+                <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  {acpCommand.trim()
+                    ? 'Used when the custom agent is chosen for a session.'
+                    : 'No custom command set.'}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleAcpCustomSave()}
+                  disabled={saving}
+                >
+                  Save command
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
             <div className="min-w-0 flex-1">
               <Label

@@ -69,6 +69,7 @@ import { useBuilderSession } from '@/hooks/use-builder-session';
 import { useBuilderChanges } from '@/hooks/use-builder-changes';
 import { useBuilderFiles } from '@/hooks/use-builder-files';
 import { useBuilderModels } from '@/hooks/use-builder-models';
+import { useBuilderAcpAgents } from '@/hooks/use-builder-acp-agents';
 import { useBuilderCodeProjects } from '@/hooks/use-builder-code-projects';
 import { useBuilderWorkspace } from '@/hooks/use-builder-workspace';
 import { useBuilderSandboxPatchFailureToast } from '@/hooks/use-builder-sandbox-patch-failure';
@@ -94,7 +95,13 @@ export default function Builder() {
     // baseline. Both should refresh the tree the same way a tool does.
     builderChanges.revision,
   );
-  const builderModels = useBuilderModels(builderSession.session?.id);
+  const builderModels = useBuilderModels(
+    builderSession.session?.id,
+    runtime.status?.engine !== 'acp',
+  );
+  const builderAcpAgents = useBuilderAcpAgents(
+    runtime.status?.engine === 'acp',
+  );
   const workspace = useBuilderWorkspace();
   const layout = useDefaultLayout({ id: 'qeda-builder-workspace-v1' });
   const {
@@ -109,12 +116,7 @@ export default function Builder() {
   // `activeProject` is the project an agent would act on (explicit scope, else
   // the persisted default), while `projectName` is only the explicit scope — so
   // the chip stays quiet for a restored default, exactly as on other pages.
-  const {
-    projectName,
-    activeProject,
-    clear: clearProjectScope,
-    withScope,
-  } = useProjectScope();
+  const { projectName, activeProject, withScope } = useProjectScope();
   const activeProjectId = activeProject?.id ?? null;
   const activeProjectName = activeProject?.name ?? projectName;
   const {
@@ -129,7 +131,8 @@ export default function Builder() {
   } = useBuilderCodeProjects(activeProjectId);
 
   const agentActivity = useMemo(
-    () => describeBuilderActivity(builderSession.events, builderSession.running),
+    () =>
+      describeBuilderActivity(builderSession.events, builderSession.running),
     [builderSession.events, builderSession.running],
   );
 
@@ -180,7 +183,7 @@ export default function Builder() {
         defaultPath === null
           ? undefined
           : (defaultPath ?? activeProject?.repo_path ?? undefined),
-        { runInSandbox: workspace.runInSandbox },
+        { runInSandbox: workspace.runInSandbox, agentId: workspace.acpAgent },
       );
       if (
         started?.workspace &&
@@ -197,6 +200,7 @@ export default function Builder() {
       activeProject?.id,
       registerCodeProject,
       workspace.runInSandbox,
+      workspace.acpAgent,
     ],
   );
 
@@ -254,9 +258,11 @@ export default function Builder() {
         setPendingWorkspaceSwitch({ codeProjectPath: codeProject.directory });
         return;
       }
-      void createBuilderSession(codeProject.directory);
+      void createBuilderSession(codeProject.directory, {
+        agentId: workspace.acpAgent,
+      });
     },
-    [builderSession.session, createBuilderSession],
+    [builderSession.session, createBuilderSession, workspace.acpAgent],
   );
 
   const openCodeProjectTerminal = useCallback(
@@ -440,6 +446,11 @@ export default function Builder() {
       running={builderSession.running}
       sessionError={builderSession.error || codeProjectsError}
       pendingResponse={builderSession.pendingResponse}
+      engine={runtime.status?.engine}
+      acpAgents={builderAcpAgents.agents}
+      acpAgent={builderSession.session?.acpAgent ?? workspace.acpAgent}
+      acpAgentsLoading={builderAcpAgents.loading}
+      onAcpAgentChange={workspace.setAcpAgent}
       models={builderModels.models}
       selectedModel={builderModels.selected}
       modelsLoading={builderModels.loading}
@@ -493,6 +504,7 @@ export default function Builder() {
       filesLoading={builderFiles.loading}
       agentActivity={agentActivity}
       onFocusConversation={focusConversation}
+      events={builderSession.events}
       changes={builderChanges.changes}
       changesLoading={builderChanges.loading}
       keeping={builderChanges.keeping}
@@ -626,7 +638,10 @@ export default function Builder() {
                 const pending = pendingWorkspaceSwitch;
                 setPendingWorkspaceSwitch(null);
                 if (pending?.codeProjectPath) {
-                  void createBuilderSession(pending.codeProjectPath);
+                  void createBuilderSession(pending.codeProjectPath, {
+                    runInSandbox: workspace.runInSandbox,
+                    agentId: workspace.acpAgent,
+                  });
                 } else {
                   void openWorkspace(pending?.defaultPath);
                 }
