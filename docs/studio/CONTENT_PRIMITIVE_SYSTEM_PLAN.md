@@ -807,14 +807,6 @@ The Author agent produces these offline, then they pass QA (phase 6).
 
 Higher-level compositions that place primitives for the user (phase 3+).
 
-The Studio template gallery reads compiled `template` manifests. A template
-pins each child primitive to a version, maps parent variables into child
-settings, and defines relative timing. The gallery previews the composed story
-and lets the user set its template-level variables before inserting it. Applying
-one expands it into ordinary editable timeline clips. The initial built-in
-examples are Guided App Tour and Feature Proof. Saved Studio composition
-templates remain a separate project workflow.
-
 | Template | Composition |
 |---|---|
 | 30s Product Demo | Logo close → problem chapter → app stage + auto-zoom → before/after → CTA |

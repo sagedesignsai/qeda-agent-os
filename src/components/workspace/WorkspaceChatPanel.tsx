@@ -51,7 +51,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { MessageList } from '@/components/chat/MessageList';
-import { ChatGPTUsageAction } from '@/components/chat/ChatGPTUsageAction';
 import { PlanPanel } from '@/components/plan/PlanPanel';
 import { useAgentChat } from '@/hooks/use-agent-chat';
 import { useIpcPlan } from '@/hooks/use-agent-plan';
@@ -242,7 +241,7 @@ export function WorkspaceChatPanel({
               <MessageList
                 messages={messages}
                 status={status}
-                error={undefined}
+                error={error}
                 onApproval={respondToApproval}
                 emptyState={null}
                 onRetry={(text) => sendMessage(text)}
@@ -286,10 +285,7 @@ export function WorkspaceChatPanel({
       {error && (
         <Alert variant="destructive" className="mx-2 mb-1.5 text-xs">
           <AlertTitle>Chat error</AlertTitle>
-          <AlertDescription className="space-y-2">
-            <p>{error.message}</p>
-            <ChatGPTUsageAction action={error.action} />
-          </AlertDescription>
+          <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       )}
 

@@ -1,7 +1,7 @@
 /**
  * __tests__/motion-export-app.test.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * The hidden export stage must use the document scene only: editor grid,
+ * The hidden export stage must use the document scene only: editor floor/grid,
  * selection, and gizmo props are absent even though the preview shares its graph.
  */
 
@@ -17,6 +17,7 @@ jest.mock('@/components/motion/scene/MotionSceneCanvas', () => ({
     <div
       data-testid="export-scene-canvas"
       data-grid-visible={String(props.gridVisible)}
+      data-editor-stage={String(props.showEditorStage)}
       data-selected-node={String(props.selectedNodeId ?? '')}
       data-preserve-buffer={String(props.preserveDrawingBuffer)}
       data-view-mode={String(props.viewMode)}
@@ -49,6 +50,7 @@ describe('MotionExportApp stage', () => {
     expect(canvases).toHaveLength(1);
     for (const canvas of canvases) {
       expect(canvas).toHaveAttribute('data-grid-visible', 'false');
+      expect(canvas).toHaveAttribute('data-editor-stage', 'false');
       expect(canvas).toHaveAttribute('data-selected-node', '');
       expect(canvas).toHaveAttribute('data-preserve-buffer', 'true');
       expect(canvas).toHaveAttribute('data-view-mode', 'cinematic');

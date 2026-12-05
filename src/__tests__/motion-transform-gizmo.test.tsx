@@ -1,9 +1,8 @@
 import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
-import type { ForwardedRef, ReactElement, ReactNode, RefObject } from 'react';
+import type { RefObject } from 'react';
 
 const mockTransformControlProps: Array<Record<string, unknown>> = [];
-const mockTransformControlsObject = { parent: null };
 
 jest.mock('@react-three/fiber', () => {
   const React = require('react');
@@ -31,16 +30,10 @@ jest.mock('@react-three/drei', () => {
 
   return {
     OrbitControls: () => null,
-    TransformControls: React.forwardRef(
-      (
-        { children, ...props }: { children: ReactNode },
-        ref: ForwardedRef<unknown>,
-      ) => {
-        mockTransformControlProps.push({ ...props, children });
-        React.useImperativeHandle(ref, () => mockTransformControlsObject);
-        return React.createElement(React.Fragment, null, children);
-      },
-    ),
+    TransformControls: ({ children, ...props }: { children: unknown }) => {
+      mockTransformControlProps.push(props);
+      return React.createElement(React.Fragment, null, children);
+    },
   };
 });
 
@@ -88,6 +81,7 @@ describe('Motion scene transform gizmo', () => {
         gridVisible={false}
         zoom={1}
         selectedNodeId="product"
+        showEditorStage={false}
       />,
     );
 
@@ -97,46 +91,5 @@ describe('Motion scene transform gizmo', () => {
     expect(controlObject?.current).toBe(
       container.querySelector('group[name="Product"]'),
     );
-    expect(container.querySelector('mesh')).not.toBeInTheDocument();
-  });
-
-  it('ignores gizmo hits when selecting nodes without blocking normal selection', () => {
-    const onSelectNode = jest.fn();
-    render(
-      <MotionSceneCanvas
-        doc={createStarterMotionDocument('2026-01-01T00:00:00.000Z')}
-        clock={{ subscribe: () => () => {} } as never}
-        viewMode="editorial"
-        stageColor="#171a22"
-        gridVisible={false}
-        zoom={1}
-        selectedNodeId="product"
-        onSelectNode={onSelectNode}
-      />,
-    );
-
-    const nodeElement = mockTransformControlProps[0]?.children as
-      | ReactElement<{ onPointerDown?: (event: unknown) => void }>
-      | undefined;
-    const onPointerDown = nodeElement?.props.onPointerDown;
-
-    onPointerDown?.({
-      intersections: [{ object: { parent: null } }],
-      nativeEvent: { shiftKey: false, ctrlKey: false, metaKey: false },
-      stopPropagation: jest.fn(),
-    });
-    expect(onSelectNode).toHaveBeenCalledWith('product', {
-      shiftKey: false,
-      ctrlKey: false,
-      metaKey: false,
-    });
-
-    onPointerDown?.({
-      intersections: [{ object: { parent: mockTransformControlsObject } }],
-      nativeEvent: { shiftKey: false, ctrlKey: false, metaKey: false },
-      stopPropagation: jest.fn(),
-    });
-
-    expect(onSelectNode).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,9 +15,6 @@ const VALID_STYLES = new Set<GenerativeBackgroundStyle>([
   'terrain',
   'orbits',
   'trails',
-  'contours',
-  'prism',
-  'moire',
 ]);
 
 const VALID_SHAPES = new Set<BauhausShapeMode>([
@@ -27,10 +24,7 @@ const VALID_SHAPES = new Set<BauhausShapeMode>([
   'circles',
 ]);
 
-function normalizeHex(
-  input: string | null | undefined,
-  fallback: string,
-): string {
+function normalizeHex(input: string | null | undefined, fallback: string): string {
   if (!input) return fallback;
   const trimmed = input.trim().replace(/^#/, '');
   if (/^[\da-f]{6}$/i.test(trimmed) || /^[\da-f]{3}$/i.test(trimmed)) {

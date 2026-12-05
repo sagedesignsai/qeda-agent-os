@@ -46,7 +46,9 @@ const videoTrack: TimelineTrack = {
 
 describe('Showcase Studio addons', () => {
   it('only offers the device mockup addon for video clips', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'clip');
+    const addon = BUILTIN_STUDIO_ADDONS.find(
+      (item) => item.scope === 'clip',
+    );
     if (!addon || addon.scope !== 'clip') throw new Error('Clip addon missing');
     expect(addon.canRun(videoTrack, videoClip)).toBe(true);
 
@@ -76,7 +78,9 @@ describe('Showcase Studio addons', () => {
   });
 
   it('applies the selected mockup as clip data without changing global styling', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'clip');
+    const addon = BUILTIN_STUDIO_ADDONS.find(
+      (item) => item.scope === 'clip',
+    );
     if (!addon || addon.scope !== 'clip') throw new Error('Clip addon missing');
     const AddonDialog = addon.Dialog;
     const onApply = jest.fn(() => true);
@@ -109,7 +113,9 @@ describe('Showcase Studio addons', () => {
   });
 
   it('clears an existing clip frame without replacing other clip payload data', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'clip');
+    const addon = BUILTIN_STUDIO_ADDONS.find(
+      (item) => item.scope === 'clip',
+    );
     if (!addon || addon.scope !== 'clip') throw new Error('Clip addon missing');
     const AddonDialog = addon.Dialog;
     const onApply = jest.fn(() => true);
@@ -142,37 +148,9 @@ describe('Showcase Studio addons', () => {
   });
 
   it('applies a selected canvas background through the background addon', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'canvas');
-    expect(addon).toBeDefined();
-    if (!addon || addon.scope !== 'canvas') return;
-
-    const onApply = jest.fn();
-    const onOpenChange = jest.fn();
-
-    render(
-      <addon.Dialog
-        open
-        styling={{ ...DEFAULT_STUDIO_STYLING, background: '#09090b' }}
-        onApply={onApply}
-        onOpenChange={onOpenChange}
-      />,
+    const addon = BUILTIN_STUDIO_ADDONS.find(
+      (item) => item.scope === 'canvas',
     );
-
-    fireEvent.click(screen.getByRole('combobox', { name: 'Background style' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Gradient' }));
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Emerald Aurora' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
-
-    expect(onApply).toHaveBeenCalledWith(
-      'linear-gradient(135deg, #064e3b 0%, #022c22 50%, #020617 100%)',
-    );
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
-  it('selects and customizes an animated generative preset through the background addon', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'canvas');
     expect(addon).toBeDefined();
     if (!addon || addon.scope !== 'canvas') return;
 
@@ -188,25 +166,36 @@ describe('Showcase Studio addons', () => {
       />,
     );
 
-    expect(screen.queryByText('Adjust background')).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        'Fine-tune the look before applying it to your canvas.',
-      ),
-    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Emerald Aurora' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Background style' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Plasma Shader' }));
-    expect(screen.getByText('Plasma shader')).toBeInTheDocument();
+    expect(onApply).toHaveBeenCalledWith(
+      'linear-gradient(135deg, #064e3b 0%, #022c22 50%, #020617 100%)',
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
-    expect(
-      screen.getByRole('list', { name: 'Procedural treatments' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('list', { name: 'Gradient and solid treatments' }),
-    ).toBeInTheDocument();
+  it('selects and customizes an animated generative preset through the background addon', () => {
+    const addon = BUILTIN_STUDIO_ADDONS.find(
+      (item) => item.scope === 'canvas',
+    );
+    expect(addon).toBeDefined();
+    if (!addon || addon.scope !== 'canvas') return;
+
+    const onApply = jest.fn();
+    const onOpenChange = jest.fn();
+
+    render(
+      <addon.Dialog
+        open
+        styling={DEFAULT_STUDIO_STYLING}
+        onApply={onApply}
+        onOpenChange={onOpenChange}
+      />,
+    );
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Generator/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Generator/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Neon Plasma' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply background' }));
 

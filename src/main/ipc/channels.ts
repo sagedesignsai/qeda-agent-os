@@ -10,7 +10,6 @@
 import type { UIMessage } from 'ai';
 import type { Session } from '../db/sessions.js';
 import type { AppSettings } from '../ai/settings.js';
-import type { ChatGPTSignInOptions, ChatGPTStatus } from '../ai/chatgpt-account';
 import type { MotionDocument } from '../../lib/motion/types';
 import type { BuilderModeId } from '../../lib/builder/modes';
 import type { AcpAgentAvailability } from '../../lib/acp/types.js';
@@ -1320,25 +1319,22 @@ export interface IpcChannels {
    * local callback, exchanges the code for tokens, and persists them.
    */
   'chatgpt:signin': {
-    req: ChatGPTSignInOptions;
-    res: ChatGPTStatus;
+    req: void;
+    res: {
+      accessToken: string;
+      refreshToken?: string;
+      expiresAt: number;
+      clientId: string;
+      hostId: string;
+    } | null;
   };
-  /** Safe account labels and sign-in state; no OAuth credentials cross IPC. */
+  /** Whether a ChatGPT session is currently stored, and when it expires. */
   'chatgpt:status': {
     req: void;
-    res: ChatGPTStatus;
+    res: { signedIn: boolean; expiresAt?: number; clientId?: string } | null;
   };
-  /** Revoke and sign out one ChatGPT registration. */
-  'chatgpt:signout': {
-    req: { accountId?: string };
-    res: { revocationConfirmed: boolean };
-  };
-  /** Set the ChatGPT registration used for models and inference. */
-  'chatgpt:select-account': { req: { accountId: string }; res: ChatGPTStatus };
-  /** Open the official ChatGPT usage and app-management page. */
-  'chatgpt:open-usage': { req: void; res: void };
-  /** Persist dismissal of the first-time plan-use confirmation. */
-  'chatgpt:mark-plan-welcome-seen': { req: void; res: ChatGPTStatus };
+  /** Drop the stored ChatGPT credentials. */
+  'chatgpt:signout': { req: void; res: void };
 
   // ── MCP server management ─────────────────────────────────────────────────
   /**
@@ -1363,14 +1359,10 @@ export interface IpcChannels {
 
   // Providers
   'providers:list': { req: void; res: ProviderInfo[] };
-  /** Live `/models` lookup, with account-specific labels when available. */
+  /** Live `/models` lookup, with curated free models as the fallback. */
   'providers:models': {
     req: { providerId: string };
-    res: {
-      models: string[];
-      modelLabels?: Record<string, string>;
-      error?: string;
-    };
+    res: { models: string[]; error?: string };
   };
   /**
    * Vision-capable models currently available (keyed providers + installed
@@ -1563,11 +1555,7 @@ export interface IpcChannels {
   // Streamed events pushed from main → renderer during a chat turn
   'agent:stream-chunk': { data: string }; // JSON-serialised fullStream chunk
   'agent:stream-done': { sessionId: string };
-  'agent:stream-error': {
-    error: string;
-    code?: string;
-    action?: 'manage-chatgpt-usage';
-  };
+  'agent:stream-error': { error: string };
   /**
    * The user stopped the turn. Separate from `agent:stream-error` so the UI can
    * return to a ready composer instead of showing a red failure card.

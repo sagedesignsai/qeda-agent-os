@@ -162,7 +162,6 @@ interface ManifestInput {
   capabilities?: PrimitiveManifest['capabilities'];
   space?: PrimitiveSpace;
   layer?: PrimitiveLayer;
-  composition?: PrimitiveManifest['composition'];
 }
 
 function manifest(input: ManifestInput): PrimitiveManifest {
@@ -178,7 +177,6 @@ function manifest(input: ManifestInput): PrimitiveManifest {
     durationMs: input.durationMs,
     aspects: ['16:9', '9:16', '1:1', '4:3'],
     variables: input.variables,
-    composition: input.composition,
     useWhen: input.useWhen,
     avoidWhen: input.avoidWhen,
     pairsWith: input.pairsWith,
@@ -1648,142 +1646,6 @@ function codeManifests(): PrimitiveManifest[] {
   ];
 }
 
-// ── Primitive-composed templates ────────────────────────────────────────────
-
-function templateManifests(): PrimitiveManifest[] {
-  return [
-    manifest({
-      slug: 'template-guided-app-tour',
-      title: 'Guided App Tour',
-      description:
-        'A title, three spotlighted steps and a clear closing action, composed from editable primitives.',
-      kind: 'template',
-      category: 'template',
-      tags: ['app-showcase', 'tour', 'onboarding', 'spotlight', 'sequence'],
-      durationMs: 16_000,
-      useWhen: 'An existing app recording needs a short guided tour with three clear actions.',
-      avoidWhen: 'The steps use different footage or need more than a short instruction each.',
-      capabilities: { recordingAware: true },
-      entry: 'template/composition',
-      space: 'content',
-      variables: [
-        textVar('productName', 'Product name', 'Workspace', { group: 'Opening' }),
-        textVar('stepOne', 'Step 1 instruction', 'Choose a project', { group: 'Tour steps' }),
-        rectVar('focusOne', 'Step 1 target', { x: 0.12, y: 0.22, width: 0.28, height: 0.22 }, { group: 'Tour steps' }),
-        textVar('stepTwo', 'Step 2 instruction', 'Adjust the settings', { group: 'Tour steps' }),
-        rectVar('focusTwo', 'Step 2 target', { x: 0.57, y: 0.3, width: 0.24, height: 0.2 }, { group: 'Tour steps' }),
-        textVar('stepThree', 'Step 3 instruction', 'Share the result', { group: 'Tour steps' }),
-        rectVar('focusThree', 'Step 3 target', { x: 0.35, y: 0.62, width: 0.3, height: 0.16 }, { group: 'Tour steps' }),
-        textVar('closingLine', 'Closing action', 'Try it with your team', { group: 'Closing' }),
-        colorVar('accent', 'Accent colour', '#60a5fa'),
-      ],
-      composition: [
-        {
-          primitiveId: 'qeda.core/native-titlecard-lockup',
-          primitiveVersion: CORE_VERSION,
-          startMs: 0,
-          durationMs: 2500,
-          vars: { kicker: 'PRODUCT TOUR', label: 'THREE QUICK STEPS' },
-          bindings: { wordmark: 'productName', accent: 'accent' },
-        },
-        {
-          primitiveId: 'qeda.core/native-guided-sequence',
-          primitiveVersion: CORE_VERSION,
-          startMs: 2500,
-          durationMs: 10_000,
-          vars: {},
-          bindings: {
-            step1: 'stepOne',
-            region1: 'focusOne',
-            step2: 'stepTwo',
-            region2: 'focusTwo',
-            step3: 'stepThree',
-            region3: 'focusThree',
-            accent: 'accent',
-          },
-        },
-        {
-          primitiveId: 'qeda.core/cta-close',
-          primitiveVersion: CORE_VERSION,
-          startMs: 12_500,
-          durationMs: 3500,
-          vars: { buttonLabel: 'Get started', accent: '#60a5fa' },
-          bindings: { actionLine: 'closingLine' },
-        },
-      ],
-    }),
-    manifest({
-      slug: 'template-feature-proof',
-      title: 'Feature Proof',
-      description:
-        'A bold hook leads into a guided feature focus, a proof metric and a closing action.',
-      kind: 'template',
-      category: 'template',
-      tags: ['app-showcase', 'feature', 'spotlight', 'metric', 'launch'],
-      durationMs: 14_500,
-      useWhen: 'One feature and a measurable outcome should anchor a prerecorded demo.',
-      avoidWhen: 'There is no real result to support the metric or the footage lacks the feature.',
-      capabilities: { recordingAware: true },
-      entry: 'template/composition',
-      space: 'content',
-      variables: [
-        textVar('headline', 'Opening headline', 'Built for the way you work', { group: 'Opening' }),
-        textVar('featureName', 'Feature label', 'Smart workspace', { group: 'Feature' }),
-        rectVar('focusFrom', 'Starting focus area', { x: 0.24, y: 0.26, width: 0.28, height: 0.2 }, { group: 'Feature' }),
-        rectVar('focusTo', 'Ending focus area', { x: 0.48, y: 0.32, width: 0.3, height: 0.22 }, { group: 'Feature' }),
-        percentVar('focusX', 'Zoom focus X', 62, { group: 'Feature' }),
-        percentVar('focusY', 'Zoom focus Y', 42, { group: 'Feature' }),
-        numberVar('improvement', 'Improvement', 38, { min: -9999, max: 9999, step: 1, group: 'Proof' }),
-        textVar('metricLabel', 'Metric label', 'Less time spent switching', { group: 'Proof' }),
-        textVar('closingLine', 'Closing action', 'See what your team can do', { group: 'Closing' }),
-        colorVar('accent', 'Accent colour', '#a5b4fc'),
-      ],
-      composition: [
-        {
-          primitiveId: 'qeda.core/native-headline-slam',
-          primitiveVersion: CORE_VERSION,
-          startMs: 0,
-          durationMs: 2500,
-          vars: { accentWord: 1 },
-          bindings: { text: 'headline', accent: 'accent' },
-        },
-        {
-          primitiveId: 'qeda.core/native-target-spotlight',
-          primitiveVersion: CORE_VERSION,
-          startMs: 2300,
-          durationMs: 5000,
-          vars: {},
-          bindings: { from: 'focusFrom', to: 'focusTo', label: 'featureName', accent: 'accent' },
-        },
-        {
-          primitiveId: 'qeda.core/zoom-feature-push',
-          primitiveVersion: CORE_VERSION,
-          startMs: 2400,
-          durationMs: 2800,
-          vars: { scale: 1.8 },
-          bindings: { targetX: 'focusX', targetY: 'focusY' },
-        },
-        {
-          primitiveId: 'qeda.core/native-count-up',
-          primitiveVersion: CORE_VERSION,
-          startMs: 7800,
-          durationMs: 3000,
-          vars: { start: 0, suffix: '%', x: 50, y: 50 },
-          bindings: { end: 'improvement', label: 'metricLabel', accent: 'accent' },
-        },
-        {
-          primitiveId: 'qeda.core/cta-close',
-          primitiveVersion: CORE_VERSION,
-          startMs: 11_000,
-          durationMs: 3500,
-          vars: { buttonLabel: 'Learn more' },
-          bindings: { actionLine: 'closingLine', accent: 'accent' },
-        },
-      ],
-    }),
-  ];
-}
-
 // ── Pack ─────────────────────────────────────────────────────────────────────
 
 registerBuiltinCodePrimitives();
@@ -1803,7 +1665,6 @@ function buildCorePack(): PrimitivePack {
       ...recipeManifests(),
       ...nativeManifests(),
       ...codeManifests(),
-      ...templateManifests(),
     ],
   };
 }

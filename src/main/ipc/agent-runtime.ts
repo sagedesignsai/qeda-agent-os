@@ -17,7 +17,6 @@
 import { type UIMessage } from 'ai';
 import { createDesktopAgent, type WorkspaceContext } from '../ai/agent';
 import { getSettings } from '../ai/settings';
-import { getActiveChatGPTAccount } from '../ai/chatgpt-account';
 import { resolveActiveProjectId } from '../ai/project-context';
 import { type ModelTarget } from '../ai/fallback';
 import { type ChatContext } from './channels';
@@ -57,9 +56,7 @@ function cacheKey(
   ].filter(Boolean);
   const authEpoch =
     target.providerId === 'chatgpt'
-      ? getActiveChatGPTAccount()?.clientId ??
-        getSettings().chatgptActiveAccountId ??
-        '-'
+      ? getSettings().chatgptAuth?.expiresAt ?? '-'
       : '-';
   return `${target.providerId}::${target.modelId}::${mode}::${authEpoch}::${parts.join('|') || '-'}`;
 }

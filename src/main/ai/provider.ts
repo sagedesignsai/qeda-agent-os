@@ -22,14 +22,8 @@ import { createGateway } from '@ai-sdk/gateway';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createCohere } from '@ai-sdk/cohere';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel, type EmbeddingModel, type LanguageModel } from 'ai';
 import { getSettings, type AppSettings } from './settings';
-import {
-  getActiveChatGPTAccount,
-  hasChatGPTPlanScope,
-} from './chatgpt-account';
-import { createChatGPTResponseFetch } from './chatgpt-response';
 import {
   PROVIDERS,
   chooseProviderApiKey,
@@ -130,46 +124,6 @@ function requireApiKey(
   return apiKey;
 }
 
-const RETRYABLE_CHATGPT_AVAILABILITY_CODES = new Set([
-  'subscription_sharing_usage_unavailable',
-  'subscription_sharing_user_unavailable',
-]);
-
-function isTemporaryChatGPTAvailabilityError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const details = error as Error & {
-    isRetryable?: boolean;
-    statusCode?: number;
-    responseBody?: string;
-  };
-  if (!details.isRetryable || details.statusCode !== 503) return false;
-
-  let code: string | undefined;
-  if (details.responseBody) {
-    try {
-      const body = JSON.parse(details.responseBody) as {
-        code?: string;
-        error?: { code?: string };
-      };
-      code = body.error?.code ?? body.code;
-    } catch {
-      // Direct-admission 503s can use a non-JSON diagnostic body.
-    }
-  }
-  return !code || RETRYABLE_CHATGPT_AVAILABILITY_CODES.has(code);
-}
-
-function disableUnapprovedChatGPTRetry(error: unknown): never {
-  if (isTemporaryChatGPTAvailabilityError(error)) throw error;
-  if (
-    error instanceof Error &&
-    (error as Error & { isRetryable?: boolean }).isRetryable === true
-  ) {
-    throw new Error(error.message, { cause: error });
-  }
-  throw error;
-}
-
 /**
  * Build the OpenAI-compatible provider handle for an id.
  *
@@ -260,14 +214,8 @@ export function resolveApiKey(
   settings: AppSettings = getSettings(),
 ): string | undefined {
   if (providerId === 'chatgpt') {
-    const auth = getActiveChatGPTAccount(settings);
-    if (
-      !auth?.accessToken ||
-      !hasChatGPTPlanScope(auth) ||
-      (auth.expiresAt !== undefined && auth.expiresAt <= Date.now())
-    ) {
-      return undefined;
-    }
+    const auth = settings.chatgptAuth;
+    if (auth?.expiresAt && auth.expiresAt <= Date.now()) return undefined;
     return auth?.accessToken;
   }
   const custom = settings.customProviders?.find((c) => c.id === providerId);
@@ -387,40 +335,6 @@ export function resolveModel(
       ...(baseURL ? { baseURL } : {}),
     });
     return anthropic(modelId) as unknown as LanguageModel;
-  }
-
-  // Sign in with ChatGPT supports the public Responses API, not the private
-  // ChatGPT/Codex backend or the Chat Completions endpoint. The transport also
-  // applies the plan-flow's stream/store requirements for every generation.
-  // The account plan must not receive the AI SDK's default automatic retries:
-  // rate-limit responses are actionable plan state, not transient API-key
-  // failures, and retrying can consume additional plan capacity.
-  if (providerId === 'chatgpt') {
-    const openai = createOpenAI({
-      apiKey,
-      baseURL: 'https://api.openai.com/v1',
-      fetch: createChatGPTResponseFetch(),
-    });
-    return wrapLanguageModel({
-      model: openai.responses(modelId) as any,
-      middleware: {
-        specificationVersion: 'v4',
-        wrapGenerate: async ({ doGenerate }) => {
-          try {
-            return await doGenerate();
-          } catch (error) {
-            disableUnapprovedChatGPTRetry(error);
-          }
-        },
-        wrapStream: async ({ doStream }) => {
-          try {
-            return await doStream();
-          } catch (error) {
-            disableUnapprovedChatGPTRetry(error);
-          }
-        },
-      },
-    }) as unknown as LanguageModel;
   }
 
   // ── OpenAI-compatible (every other provider) ────────────────────────────────
@@ -565,20 +479,6 @@ function isProviderConfigured(
 export async function resolveModelChain(
   settings: AppSettings = getSettings(),
 ): Promise<ModelTarget[]> {
-  // ChatGPT plan use is a separate billing path. Never silently move a failed
-  // ChatGPT request to a configured API-key provider, even when generic
-  // automatic fallback is enabled.
-  if (settings.activeProvider === 'chatgpt') {
-    const modelId = settings.activeModel.trim();
-    if (!modelId) return [];
-    const account = getActiveChatGPTAccount(settings);
-    if (account) {
-      const { refreshChatGPTToken } = await import('./chatgpt-auth.js');
-      await refreshChatGPTToken(account.clientId);
-    }
-    return [{ providerId: 'chatgpt', modelId }];
-  }
-
   return resolveChain({
     activeProvider: settings.activeProvider,
     activeModel: settings.activeModel ?? '',
@@ -602,8 +502,6 @@ export async function resolveModelChain(
 
 export interface ProviderModelList {
   models: string[];
-  /** Friendly labels keyed by model id when a provider supplies them. */
-  modelLabels?: Record<string, string>;
   /** Present when the live lookup failed; `models` then holds suggestions. */
   error?: string;
 }
@@ -652,51 +550,7 @@ export async function listProviderModels(
   }
 
   if (providerId === 'chatgpt') {
-    const account = getActiveChatGPTAccount(settings);
-    const accessToken = resolveApiKey(providerId, settings);
-    if (!account || !accessToken) {
-      return { models: [], error: 'Sign in with ChatGPT to load available models.' };
-    }
-
-    try {
-      const response = await fetch('https://api.openai.com/v1/models', {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) {
-        return {
-          models: [],
-          error: `ChatGPT returned HTTP ${response.status} while loading models.`,
-        };
-      }
-
-      const payload = (await response.json()) as {
-        models?: Array<{
-          slug?: string;
-          display_name?: string;
-          visibility?: string;
-        }>;
-      };
-      const models: string[] = [];
-      const modelLabels: Record<string, string> = {};
-      for (const entry of payload.models ?? []) {
-        if (entry.visibility !== 'list' || typeof entry.slug !== 'string') {
-          continue;
-        }
-        models.push(entry.slug);
-        if (typeof entry.display_name === 'string' && entry.display_name.trim()) {
-          modelLabels[entry.slug] = entry.display_name.trim();
-        }
-      }
-      return models.length > 0
-        ? { models, ...(Object.keys(modelLabels).length ? { modelLabels } : {}) }
-        : { models: [], error: 'ChatGPT returned no models available for this account.' };
-    } catch (error) {
-      return {
-        models: [],
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
+    return { models: suggestions };
   }
 
   // Ollama: Use native API endpoint (/api/tags) for more reliable model listing

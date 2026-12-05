@@ -234,9 +234,12 @@ export const PROVIDERS: ProviderConfig[] = [
   {
     id: 'chatgpt',
     name: 'ChatGPT (subscription, browser sign-in)',
-    baseURL: 'https://api.openai.com/v1',
-    freeModels: [],
-    note: 'Uses your ChatGPT plan through browser sign-in and the public Responses API. No API key required.',
+    baseURL: 'https://chatgpt.com/backend-api/codex',
+    freeModels: ['gpt-5'],
+    note: 'Uses your ChatGPT Plus/Pro/Business plan via browser OAuth. No API key required.',
+    modelContextWindows: {
+      'gpt-5': 128000,
+    },
   },
 ];
 

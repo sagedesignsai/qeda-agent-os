@@ -146,7 +146,7 @@ export function planPrimitiveInsertion(
   const variableProblem = describeVariableProblems(manifest, resolved);
   if (variableProblem) return { ok: false, error: variableProblem };
 
-  if (manifest.kind === 'recipe' || manifest.kind === 'template') {
+  if (manifest.kind === 'recipe') {
     const materialized = materializePrimitive(manifest, resolved.vars);
     if (!materialized.success) return { ok: false, error: materialized.error };
     return {

@@ -1,27 +1,41 @@
 /**
  * Showcase Studio voiceover writer and speech generator.
  *
- * The dialog is a compact studio in its own right: a large editable script with
- * section-aware dimming, a real take history with decoded waveforms, and one
- * transport that drives the script playhead and the section timeline. TTS
- * generation, drafting, favourites, export and timeline insertion are all wired
- * to the existing persistence and IPC surfaces.
+ * The script editor and real TTS controls are the primary workflow. The
+ * project-scoped copilot remains available for drafting, while generated audio
+ * is persisted by the TTS service and can be copied into the project timeline.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLinesIcon, Clock3Icon, Mic2Icon, XIcon } from 'lucide-react';
+import {
+  AudioLinesIcon,
+  Clock3Icon,
+  DownloadIcon,
+  Loader2Icon,
+  Mic2Icon,
+  PlusIcon,
+  SparklesIcon,
+  Volume2Icon,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { timelineStore } from '@/hooks/use-timeline-store';
 import { useVoiceoverCopilotChat } from '@/hooks/use-voiceover-copilot-chat';
-import { useVoiceoverTransport } from '@/hooks/use-voiceover-transport';
 import { ttsClient } from '@/lib/tts';
 import {
   DEFAULT_TTS_VOICE,
@@ -31,24 +45,7 @@ import {
   type TtsVoice,
 } from '@/lib/tts/types';
 import type { StudioMediaAsset } from '@/lib/studio/types';
-import {
-  readFavoriteVoiceoverIds,
-  writeFavoriteVoiceoverIds,
-} from '@/lib/studio/voiceover/history';
-import {
-  analyseVoiceoverScript,
-  formatSecondsLabel,
-  timeVoiceoverSections,
-  voiceoverSectionAtTime,
-} from '@/lib/studio/voiceover/script';
 import { toast } from 'sonner';
-import { VoiceoverDraftPopover } from './VoiceoverDraftPopover';
-import type { VoiceoverScriptStyle } from './VoiceoverDraftPopover';
-import { VoiceoverGenerateBar } from './VoiceoverGenerateBar';
-import { VoiceoverHistoryPanel } from './VoiceoverHistoryPanel';
-import { VoiceoverScriptStage } from './VoiceoverScriptStage';
-import { VoiceoverTransportBar } from './VoiceoverTransportBar';
-import { VoiceoverVoicePopover } from './VoiceoverVoicePopover';
 
 export interface VoiceoverCopilotDialogProps {
   open: boolean;
@@ -62,25 +59,17 @@ export interface VoiceoverCopilotDialogProps {
   ) => Promise<boolean>;
 }
 
-interface AssistantMessageLike {
-  id?: string;
-  role: string;
-  parts?: unknown[];
-}
+type ScriptStyle =
+  'narrative' | 'instructional' | 'promotional' | 'conversational';
 
-function latestAssistantMessage(
-  messages: AssistantMessageLike[],
-): AssistantMessageLike | null {
-  return (
-    [...messages].reverse().find((message) => message.role === 'assistant') ??
-    null
-  );
-}
-
-function assistantText(messages: AssistantMessageLike[]): string {
-  const latest = latestAssistantMessage(messages);
+function assistantText(
+  messages: Array<{ role: string; parts: unknown[] }>,
+): string {
+  const latest = [...messages]
+    .reverse()
+    .find((message) => message.role === 'assistant');
   if (!latest) return '';
-  return (latest.parts ?? [])
+  return latest.parts
     .filter((part): part is { type: 'text'; text: string } => {
       return (
         Boolean(part) &&
@@ -94,6 +83,12 @@ function assistantText(messages: AssistantMessageLike[]): string {
     .trim();
 }
 
+function formatDuration(durationMs: number | null): string {
+  if (!durationMs || durationMs <= 0) return 'Duration unavailable';
+  const seconds = Math.round(durationMs / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 export function VoiceoverCopilotDialog({
   open,
   onOpenChange,
@@ -104,8 +99,7 @@ export function VoiceoverCopilotDialog({
 }: VoiceoverCopilotDialogProps) {
   const [script, setScript] = useState('');
   const [brief, setBrief] = useState('');
-  const [scriptStyle, setScriptStyle] =
-    useState<VoiceoverScriptStyle>('narrative');
+  const [scriptStyle, setScriptStyle] = useState<ScriptStyle>('narrative');
   const [targetDuration, setTargetDuration] = useState(20);
   const [label, setLabel] = useState('Voiceover');
   const [voices, setVoices] = useState<TtsVoice[]>([]);
@@ -116,12 +110,7 @@ export function VoiceoverCopilotDialog({
   );
   const [assets, setAssets] = useState<TtsAsset[]>([]);
   const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
-  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() =>
-    readFavoriteVoiceoverIds(projectId),
-  );
   const [isLoading, setIsLoading] = useState(false);
-  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
   const [isDrafting, setIsDrafting] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [insertingAssetId, setInsertingAssetId] = useState<string | null>(null);
@@ -132,10 +121,7 @@ export function VoiceoverCopilotDialog({
     null,
   );
   const pendingDraftRef = useRef(false);
-  const draftBaselineRef = useRef<string | null>(null);
   const activeRequestRef = useRef<string | null>(null);
-  const autoplayAssetRef = useRef<string | null>(null);
-  const transport = useVoiceoverTransport();
 
   const trackNotes = useMemo(() => {
     if (!selectedTrackId) return '';
@@ -153,62 +139,25 @@ export function VoiceoverCopilotDialog({
     voices.find((voice) => voice.id === voiceId) ?? voices[0];
   const activeAsset =
     assets.find((asset) => asset.id === activeAssetId) ?? assets[0];
+  const wordCount = script.trim() ? script.trim().split(/\s+/).length : 0;
+  const estimatedSeconds = Math.round(wordCount / 2.5);
   const speed = capabilities?.speed;
 
-  const analysis = useMemo(() => analyseVoiceoverScript(script), [script]);
-  const timedSections = useMemo(
-    () =>
-      timeVoiceoverSections(
-        analysis.sections,
-        transport.durationMs || activeAsset?.durationMs || 0,
-        analysis.estimatedDurationMs,
-      ),
-    [
-      analysis.sections,
-      analysis.estimatedDurationMs,
-      transport.durationMs,
-      activeAsset?.durationMs,
-    ],
-  );
-  const activeSectionIndex = useMemo(
-    () =>
-      activeAsset
-        ? voiceoverSectionAtTime(timedSections, transport.currentMs)
-        : -1,
-    [timedSections, transport.currentMs, activeAsset],
-  );
-
   const refreshHistory = useCallback(async () => {
-    setIsHistoryLoading(true);
-    setHistoryError(null);
-    try {
-      const page = await ttsClient.list({
-        ...(projectId ? { projectId } : {}),
-        origin: 'studio',
-        limit: 50,
-      });
-      const voiceovers = page.assets.filter(
-        (asset) => asset.originId === 'voiceover-copilot',
-      );
-      setAssets(voiceovers);
-      setActiveAssetId((current) =>
-        current && voiceovers.some((asset) => asset.id === current)
-          ? current
-          : (voiceovers[0]?.id ?? null),
-      );
-    } catch (cause) {
-      setHistoryError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not load voiceover history.',
-      );
-    } finally {
-      setIsHistoryLoading(false);
-    }
-  }, [projectId]);
-
-  useEffect(() => {
-    setFavoriteIds(readFavoriteVoiceoverIds(projectId));
+    const page = await ttsClient.list({
+      ...(projectId ? { projectId } : {}),
+      origin: 'studio',
+      limit: 50,
+    });
+    const voiceovers = page.assets.filter(
+      (asset) => asset.originId === 'voiceover-copilot',
+    );
+    setAssets(voiceovers);
+    setActiveAssetId((current) =>
+      current && voiceovers.some((asset) => asset.id === current)
+        ? current
+        : (voiceovers[0]?.id ?? null),
+    );
   }, [projectId]);
 
   useEffect(() => {
@@ -257,7 +206,15 @@ export function VoiceoverCopilotDialog({
         if (!cancelled) setIsLoading(false);
       });
 
-    void refreshHistory();
+    void refreshHistory().catch((cause: unknown) => {
+      if (!cancelled) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not load voiceover history.',
+        );
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -273,22 +230,6 @@ export function VoiceoverCopilotDialog({
   );
 
   useEffect(() => {
-    if (!open) {
-      transport.pause();
-      pendingDraftRef.current = false;
-      setIsDrafting(false);
-    }
-  }, [open, transport.pause]);
-
-  useEffect(() => {
-    const shouldAutoplay = activeAsset
-      ? autoplayAssetRef.current === activeAsset.id
-      : false;
-    autoplayAssetRef.current = null;
-    transport.load(activeAsset ?? null, { autoplay: shouldAutoplay });
-  }, [activeAsset?.id, activeAsset?.url, transport.load]);
-
-  useEffect(() => {
     if (!pendingDraftRef.current) return;
     if (status === 'error') {
       pendingDraftRef.current = false;
@@ -296,10 +237,6 @@ export function VoiceoverCopilotDialog({
       return;
     }
     if (status !== 'ready') return;
-    const latest = latestAssistantMessage(messages);
-    // Ignore the previous answer: only a new assistant turn is the draft for
-    // this brief. Without this, a fast send could apply the prior script.
-    if (!latest || latest.id === draftBaselineRef.current) return;
     const nextScript = assistantText(messages);
     if (nextScript) {
       setScript(nextScript);
@@ -313,15 +250,14 @@ export function VoiceoverCopilotDialog({
     setError(null);
     setIsDrafting(true);
     pendingDraftRef.current = true;
-    draftBaselineRef.current = latestAssistantMessage(messages)?.id ?? null;
     const notesContext = trackNotes ? `\nTrack notes:\n${trackNotes}` : '';
     sendMessage(
-      `Write a ${scriptStyle} voiceover script for this brief. Target about ${targetDuration} seconds. Return only the spoken script, with no heading or commentary. You may use whole-line section tags such as [Intro] or [Verse 1] to organise it. Do not generate audio.\n\nBrief: ${brief.trim()}${notesContext}`,
+      `Write a ${scriptStyle} voiceover script for this brief. Target about ${targetDuration} seconds. Return only the spoken script, with no heading or commentary. Do not generate audio.\n\nBrief: ${brief.trim()}${notesContext}`,
     );
   };
 
   const handleGenerateVoiceover = async () => {
-    const text = analysis.plainText.trim();
+    const text = script.trim();
     if (!text || isGenerating) return;
 
     const nextRequestId = crypto.randomUUID();
@@ -416,207 +352,374 @@ export function VoiceoverCopilotDialog({
     }
   };
 
-  const handleToggleFavorite = useCallback(
-    (assetId: string) => {
-      setFavoriteIds((current) => {
-        const next = new Set(current);
-        if (next.has(assetId)) next.delete(assetId);
-        else next.add(assetId);
-        writeFavoriteVoiceoverIds(projectId, next);
-        return next;
-      });
-    },
-    [projectId],
-  );
-
-  const handlePlayAsset = useCallback(
-    (asset: TtsAsset) => {
-      if (activeAsset?.id === asset.id) {
-        transport.toggle();
-        return;
-      }
-      autoplayAssetRef.current = asset.id;
-      setActiveAssetId(asset.id);
-    },
-    [activeAsset?.id, transport.toggle],
-  );
-
   const progressPercent = progress?.charsTotal
     ? Math.min(
         100,
         Math.round(((progress.charsDone ?? 0) / progress.charsTotal) * 100),
       )
     : 0;
-  const markerCount = analysis.sections.filter((section) => section.tag).length;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        className="flex h-[94vh] max-h-[70rem] w-[min(96vw,90rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden rounded-xl border border-border/50 bg-popover p-0 shadow-2xl sm:max-w-[90rem]"
-      >
-        <DialogHeader className="shrink-0 flex-row items-center gap-3 border-b border-border/50 px-5 py-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Mic2Icon className="size-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <DialogTitle className="text-sm font-semibold tracking-tight">
-              Voiceover Studio
-            </DialogTitle>
-            <DialogDescription className="mt-0.5 truncate text-[11px]">
-              Shape the script, generate real speech, and build the section
-              timeline for this project.
-            </DialogDescription>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-full border border-border/50 bg-card/40 px-2.5 py-1 text-[10px] font-medium text-muted-foreground md:flex">
-              <AudioLinesIcon className="size-3 text-primary" />
-              {assets.length} take{assets.length === 1 ? '' : 's'}
-            </span>
-            <VoiceoverVoicePopover
-              voices={voices}
-              selectedVoice={selectedVoice}
-              voiceId={voiceId}
-              onVoiceIdChange={setVoiceId}
-              isLoading={isLoading}
-              error={voiceCatalogError}
-              speed={speed}
-              speedValue={speedValue}
-              onSpeedChange={setSpeedValue}
-            />
-            <DialogClose asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 text-muted-foreground hover:text-foreground"
-                aria-label="Close Voiceover Studio"
-              >
-                <XIcon className="size-4" />
-              </Button>
-            </DialogClose>
+      <DialogContent className="flex h-[88vh] max-h-[52rem] w-[min(96vw,72rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl">
+        <DialogHeader className="shrink-0 border-b border-border/50 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Mic2Icon className="size-4" />
+            </div>
+            <div>
+              <DialogTitle>Voiceover Studio</DialogTitle>
+              <DialogDescription className="mt-1">
+                Shape the script, choose a voice, and generate speech for this
+                project.
+              </DialogDescription>
+            </div>
           </div>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_17rem] lg:grid-cols-[minmax(0,1fr)_23rem] lg:grid-rows-1">
-          <section className="flex min-h-0 min-w-0 flex-col bg-background/20">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/50 px-5 py-2.5 md:px-6">
-              <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="font-medium uppercase tracking-[0.14em] text-foreground/80">
-                  Script
-                </span>
-                <span className="h-3 w-px bg-border/70" />
-                <span>{analysis.wordCount} words</span>
-                <span>·</span>
-                <span className="inline-flex items-center gap-1">
-                  <Clock3Icon className="size-3" />
-                  {formatSecondsLabel(analysis.estimatedDurationMs)} read
-                </span>
-                {markerCount > 0 ? (
-                  <>
-                    <span>·</span>
-                    <span title="Section tags are not spoken">
-                      {markerCount} section{markerCount === 1 ? '' : 's'}
-                    </span>
-                  </>
-                ) : null}
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(14rem,18rem)] md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-1">
+          <section className="flex min-h-0 flex-col border-b border-border/50 md:border-b-0 md:border-r">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 md:p-6">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="voiceover-brief"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    What should the voiceover say?
+                  </label>
+                  <Textarea
+                    id="voiceover-brief"
+                    value={brief}
+                    onChange={(event) => setBrief(event.target.value)}
+                    placeholder="Describe the message, audience, and delivery…"
+                    className="min-h-20 resize-y text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground">
+                    Script style
+                  </label>
+                  <Select
+                    value={scriptStyle}
+                    onValueChange={(value) =>
+                      setScriptStyle(value as ScriptStyle)
+                    }
+                  >
+                    <SelectTrigger aria-label="Script style">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="narrative">Narrative</SelectItem>
+                      <SelectItem value="instructional">
+                        Instructional
+                      </SelectItem>
+                      <SelectItem value="promotional">Promotional</SelectItem>
+                      <SelectItem value="conversational">
+                        Conversational
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <label
+                    htmlFor="voiceover-duration"
+                    className="block pt-1 text-xs text-muted-foreground"
+                  >
+                    Target length · {targetDuration}s
+                  </label>
+                  <input
+                    id="voiceover-duration"
+                    type="range"
+                    min={5}
+                    max={60}
+                    step={5}
+                    value={targetDuration}
+                    onChange={(event) =>
+                      setTargetDuration(Number(event.target.value))
+                    }
+                    className="w-full accent-primary"
+                  />
+                </div>
               </div>
-              <VoiceoverDraftPopover
-                brief={brief}
-                onBriefChange={setBrief}
-                scriptStyle={scriptStyle}
-                onScriptStyleChange={setScriptStyle}
-                targetDuration={targetDuration}
-                onTargetDurationChange={setTargetDuration}
-                onDraft={handleDraftScript}
-                drafting={isDrafting || status === 'streaming'}
-                disabled={isDrafting || status === 'streaming'}
-                trackContext={
-                  trackNotes
-                    ? 'The selected track notes are included as context.'
-                    : ''
-                }
-                error={copilotError?.message ?? null}
-              />
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+                  <SparklesIcon className="size-3.5 shrink-0 text-primary" />
+                  {trackNotes
+                    ? 'Selected track notes will guide the draft'
+                    : 'AI can draft a script from your brief'}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 gap-1.5"
+                  disabled={
+                    !brief.trim() || isDrafting || status === 'streaming'
+                  }
+                  onClick={handleDraftScript}
+                >
+                  {isDrafting || status === 'streaming' ? (
+                    <Loader2Icon className="size-3.5 animate-spin" />
+                  ) : (
+                    <SparklesIcon className="size-3.5" />
+                  )}
+                  Draft with AI
+                </Button>
+              </div>
+
+              {copilotError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {copilotError.message}
+                </p>
+              )}
+
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="voiceover-script"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    Script
+                  </label>
+                  <Input
+                    aria-label="Voiceover name"
+                    value={label}
+                    onChange={(event) => setLabel(event.target.value)}
+                    className="h-7 max-w-52 text-xs"
+                  />
+                </div>
+                <Textarea
+                  id="voiceover-script"
+                  value={script}
+                  onChange={(event) => setScript(event.target.value)}
+                  placeholder="Your editable voiceover script will appear here…"
+                  className="min-h-48 flex-1 resize-y border-border/50 bg-background/50 p-4 text-base leading-7 focus-visible:ring-primary/30"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>
+                    {wordCount} words · {script.length} characters
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock3Icon className="size-3" />
+                    {estimatedSeconds}s estimated read
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {copilotError && !isDrafting ? (
-              <p
-                role="alert"
-                className="shrink-0 border-b border-destructive/20 bg-destructive/10 px-5 py-1.5 text-[11px] text-destructive md:px-6"
-              >
-                {copilotError.message}
-              </p>
-            ) : null}
-
-            <VoiceoverScriptStage
-              script={script}
-              analysis={analysis}
-              activeSectionIndex={activeSectionIndex}
-              onScriptChange={setScript}
-            />
-
-            <VoiceoverGenerateBar
-              label={label}
-              onLabelChange={setLabel}
-              canGenerate={Boolean(analysis.plainText.trim())}
-              isGenerating={isGenerating}
-              isBusy={isLoading}
-              progressPercent={progressPercent}
-              progressPhase={progress?.phase ?? null}
-              error={error}
-              onGenerate={() => void handleGenerateVoiceover()}
-              onCancel={() => void handleCancelGeneration()}
-            />
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/50 px-5 py-4 md:px-6">
+              <div className="min-w-0 flex-1">
+                {error && (
+                  <p role="alert" className="truncate text-xs text-destructive">
+                    {error}
+                  </p>
+                )}
+                {isGenerating && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2Icon className="size-3.5 animate-spin" />
+                      {progress?.phase === 'chunk'
+                        ? 'Synthesizing speech'
+                        : 'Preparing voiceover'}
+                      {progressPercent > 0 && <span>{progressPercent}%</span>}
+                    </div>
+                    <div className="h-1 overflow-hidden rounded bg-secondary">
+                      <div
+                        className="h-full bg-primary transition-[width]"
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+              {isGenerating ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleCancelGeneration()}
+                >
+                  Cancel generation
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  className="gap-2"
+                  disabled={!script.trim() || isLoading}
+                  onClick={() => void handleGenerateVoiceover()}
+                >
+                  <AudioLinesIcon className="size-4" />
+                  Generate voiceover
+                </Button>
+              )}
+            </div>
           </section>
 
-          <VoiceoverHistoryPanel
-            assets={assets}
-            favoriteIds={favoriteIds}
-            activeAssetId={activeAsset?.id ?? null}
-            currentMs={transport.currentMs}
-            durationMs={transport.durationMs}
-            isPlaying={transport.isPlaying}
-            loading={isHistoryLoading}
-            error={historyError}
-            insertingAssetId={insertingAssetId}
-            onToggleFavorite={handleToggleFavorite}
-            onToggleAsset={handlePlayAsset}
-            onSeekActive={transport.seekRatio}
-            onInsertAsset={(asset) => void handleInsert(asset)}
-            onExportAsset={(asset) => void handleExport(asset)}
-          />
-        </div>
+          <aside className="flex min-h-0 flex-col overflow-hidden bg-secondary/10">
+            <div className="shrink-0 space-y-4 border-b border-border/50 p-5">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold">Voice</h3>
+                  <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                    Deepgram Aura
+                  </span>
+                </div>
+                <Select
+                  value={selectedVoice?.id ?? voiceId}
+                  onValueChange={setVoiceId}
+                  disabled={isLoading || voices.length === 0}
+                >
+                  <SelectTrigger aria-label="Voice">
+                    <SelectValue
+                      placeholder={
+                        isLoading ? 'Loading voices…' : 'Choose a voice'
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    {voices.map((voice) => (
+                      <SelectItem key={voice.id} value={voice.id}>
+                        {voice.name} · {voice.locale}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {selectedVoice && (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {[
+                      selectedVoice.accent,
+                      selectedVoice.gender,
+                      selectedVoice.age,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                )}
+                {voiceCatalogError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {voiceCatalogError}
+                  </p>
+                )}
+                {selectedVoice?.previewUrl ? (
+                  <audio
+                    aria-label={`${selectedVoice.name} voice sample`}
+                    controls
+                    preload="none"
+                    src={selectedVoice.previewUrl}
+                    className="h-9 w-full"
+                  />
+                ) : (
+                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <Volume2Icon className="size-3.5" /> Voice sample
+                    unavailable
+                  </div>
+                )}
+              </div>
 
-        <VoiceoverTransportBar
-          asset={activeAsset ?? null}
-          sections={timedSections}
-          currentMs={transport.currentMs}
-          durationMs={transport.durationMs}
-          isPlaying={transport.isPlaying}
-          isLoading={transport.isLoading}
-          volume={transport.volume}
-          muted={transport.muted}
-          favorite={Boolean(activeAsset && favoriteIds.has(activeAsset.id))}
-          inserting={Boolean(
-            activeAsset && insertingAssetId === activeAsset.id,
-          )}
-          error={transport.error}
-          onTogglePlay={transport.toggle}
-          onSeekRatio={transport.seekRatio}
-          onVolumeChange={transport.setVolume}
-          onToggleMute={transport.toggleMuted}
-          onToggleFavorite={() => {
-            if (activeAsset) handleToggleFavorite(activeAsset.id);
-          }}
-          onExport={() => {
-            if (activeAsset) void handleExport(activeAsset);
-          }}
-          onInsert={() => {
-            if (activeAsset) void handleInsert(activeAsset);
-          }}
-        />
+              {speed && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="voiceover-speed" className="font-medium">
+                      Speaking speed
+                    </label>
+                    <span className="text-muted-foreground">
+                      {speedValue.toFixed(2).replace(/0$/, '')}×
+                    </span>
+                  </div>
+                  <input
+                    id="voiceover-speed"
+                    type="range"
+                    min={speed.min}
+                    max={speed.max}
+                    step={speed.step}
+                    value={speedValue}
+                    onChange={(event) =>
+                      setSpeedValue(Number(event.target.value))
+                    }
+                    className="w-full accent-primary"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Normal speed
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-5 py-3">
+                <h3 className="text-xs font-semibold">Recent voiceovers</h3>
+                <span className="text-[10px] text-muted-foreground">
+                  {assets.length}
+                </span>
+              </div>
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+                {assets.length === 0 ? (
+                  <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 px-4 text-center text-muted-foreground">
+                    <AudioLinesIcon className="size-6 opacity-60" />
+                    <p className="text-xs">
+                      Generated takes for this project will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  assets.map((asset) => (
+                    <article
+                      key={asset.id}
+                      className={`space-y-2 rounded-lg border p-3 ${asset.id === activeAsset?.id ? 'border-primary/50 bg-primary/5' : 'border-border/50 bg-card/40'}`}
+                    >
+                      <button
+                        type="button"
+                        className="block w-full truncate text-left text-xs font-medium hover:text-primary"
+                        onClick={() => setActiveAssetId(asset.id)}
+                      >
+                        {asset.label || 'Voiceover'}
+                      </button>
+                      <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">
+                        {asset.text}
+                      </p>
+                      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                        <span>{asset.voiceName || asset.voiceId}</span>
+                        <span>{formatDuration(asset.durationMs)}</span>
+                      </div>
+                      <audio
+                        aria-label={`Preview ${asset.label || 'voiceover'}`}
+                        controls
+                        preload="none"
+                        src={asset.url}
+                        className="h-9 w-full"
+                      />
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 flex-1 gap-1.5 text-[11px]"
+                          onClick={() => void handleInsert(asset)}
+                          disabled={insertingAssetId === asset.id}
+                        >
+                          {insertingAssetId === asset.id ? (
+                            <Loader2Icon className="size-3 animate-spin" />
+                          ) : (
+                            <PlusIcon className="size-3" />
+                          )}
+                          Add to timeline
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          className="size-7"
+                          aria-label="Save voiceover file"
+                          title="Save voiceover file"
+                          onClick={() => void handleExport(asset)}
+                        >
+                          <DownloadIcon className="size-3.5" />
+                        </Button>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+            </div>
+          </aside>
+        </div>
       </DialogContent>
     </Dialog>
   );

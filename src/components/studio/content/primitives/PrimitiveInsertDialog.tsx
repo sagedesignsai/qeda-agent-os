@@ -15,7 +15,6 @@ import {
   Code2Icon,
   Layers3Icon,
   PackageCheckIcon,
-  PanelsTopLeftIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
 import { PrimitivePreview } from './PrimitivePreview';
@@ -82,11 +81,6 @@ export function PrimitiveInsertDialog({
       description:
         'Adds one versioned item rendered in Studio’s restricted visual runtime.',
       icon: Code2Icon,
-    },
-    template: {
-      label: 'Template',
-      description: 'Builds a complete editable sequence from pinned primitives.',
-      icon: PanelsTopLeftIcon,
     },
   }[manifest.kind];
   const KindIcon = kindDetails.icon;

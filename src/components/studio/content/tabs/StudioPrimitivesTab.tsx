@@ -129,12 +129,6 @@ const KIND_DETAILS = {
     icon: Code2Icon,
     className: 'text-amber-300',
   },
-  template: {
-    label: 'Template',
-    description: 'Composes pinned primitives into an editable timeline sequence',
-    icon: BlocksIcon,
-    className: 'text-indigo-300',
-  },
 } as const;
 
 export function StudioPrimitivesTab({
@@ -202,7 +196,7 @@ export function StudioPrimitivesTab({
                 signals,
                 { intent: intent.trim() || undefined, limit: 8 },
                 registry,
-              ).filter((item) => item.kind !== 'template'),
+              ),
             ),
           );
         })
@@ -216,7 +210,7 @@ export function StudioPrimitivesTab({
                 signals,
                 { intent: intent.trim() || undefined, limit: 8 },
                 registry,
-              ).filter((item) => item.kind !== 'template'),
+              ),
             ),
           );
         })
@@ -231,17 +225,11 @@ export function StudioPrimitivesTab({
     };
   }, [activeTake, intent, registry, withoutAppliedSuggestions]);
 
-  const categories = useMemo(
-    () => registry.categories().filter(({ category: value }) => value !== 'template'),
-    [registry],
-  );
+  const categories = useMemo(() => registry.categories(), [registry]);
   const recommendations = useMemo(
     () =>
       selectionContext && !searchQuery.trim() && category === 'all'
-        ? registry
-            .suggest(selectionContext, 8)
-            .filter((item) => item.entry.manifest.kind !== 'template')
-            .slice(0, 4)
+        ? registry.suggest(selectionContext, 4)
         : [],
     [registry, selectionContext, searchQuery, category],
   );
@@ -250,16 +238,13 @@ export function StudioPrimitivesTab({
       query: searchQuery,
       category: category === 'all' ? undefined : category,
     });
-    const primitives = listed.filter((item) => item.kind !== 'template');
     return kind === 'all'
-      ? primitives
-      : primitives.filter((item) => item.kind === kind);
+      ? listed
+      : listed.filter((item) => item.kind === kind);
   }, [registry, searchQuery, category, kind]);
   const categoryManifests = useMemo(
     () =>
-      registry
-        .list({ category: category === 'all' ? undefined : category })
-        .filter((item) => item.kind !== 'template'),
+      registry.list({ category: category === 'all' ? undefined : category }),
     [registry, category],
   );
   const kindCounts = useMemo(() => {
@@ -269,9 +254,7 @@ export function StudioPrimitivesTab({
       native: 0,
       code: 0,
     };
-    for (const item of categoryManifests) {
-      if (item.kind !== 'template') counts[item.kind] += 1;
-    }
+    for (const item of categoryManifests) counts[item.kind] += 1;
     return counts;
   }, [categoryManifests]);
 
@@ -286,7 +269,7 @@ export function StudioPrimitivesTab({
       return;
     }
 
-    if (manifest.kind !== 'recipe' && manifest.kind !== 'template') {
+    if (manifest.kind !== 'recipe') {
       const [spec] = plan.clips;
       const inserted = await onAddClip(toContentPayload(spec), startMs);
       if (inserted === false) return;

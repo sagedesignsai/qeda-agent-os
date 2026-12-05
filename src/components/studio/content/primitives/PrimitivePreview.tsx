@@ -35,7 +35,7 @@ function buildPreviewTracks(
   vars: Record<string, unknown>,
 ): { tracks: TimelineTrack[]; timeMs: number } {
   const items =
-    manifest.kind === 'recipe' || manifest.kind === 'template'
+    manifest.kind === 'recipe'
       ? (() => {
           const materialized = materializePrimitive(manifest, vars);
           return materialized.success ? materialized.primitive.items : [];

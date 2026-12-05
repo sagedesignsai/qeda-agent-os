@@ -182,7 +182,7 @@ export function createStudioPrimitiveTools(ctx: StudioPrimitiveToolContext) {
 
     insertPrimitive: tool({
       description:
-        'Insert a recipe, composition template, native or sandboxed code primitive into the project timeline. Recipes and templates materialise into editable clips; native and code primitives land as a single editable primitive clip. Provide only the variables the user chose; unknown variable ids are rejected.',
+        'Insert a recipe, native or sandboxed code primitive into the project timeline. Recipe primitives materialise into editable clips; native and code primitives land as a single editable primitive clip. Provide only the variables the user chose; unknown variable ids are rejected.',
       inputSchema: z.object({
         takeId: takeIdSchema,
         primitiveId: z.string().describe('Primitive id from listPrimitives'),

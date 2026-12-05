@@ -4,13 +4,10 @@ jest.mock('../main/ai/settings', () => ({
 
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { createOpenAI } from '@ai-sdk/openai';
-import { wrapLanguageModel } from 'ai';
 import { getSettings } from '../main/ai/settings';
 import {
   listProviderModels,
   resolveApiKey,
-  resolveModelChain,
   resolveModel,
 } from '../main/ai/provider';
 import type { AppSettings } from '../main/ai/settings';
@@ -30,134 +27,6 @@ describe('provider model resolution', () => {
     expect(createAnthropic).toHaveBeenCalledWith({ apiKey: 'test-key' });
     expect(anthropicModel).toHaveBeenCalledWith('claude-test');
     expect(createOpenAICompatible).not.toHaveBeenCalled();
-  });
-
-  it('uses the public Responses API with a signed-in plan account and disables SDK retries', async () => {
-    jest.clearAllMocks();
-    const model = { modelId: 'codex-mini' };
-    const responses = jest.fn(() => model);
-    (createOpenAI as jest.Mock).mockReturnValue({ responses });
-    (wrapLanguageModel as jest.Mock).mockImplementation(({ model: wrapped }) => wrapped);
-    const settings = {
-      activeProvider: 'chatgpt',
-      activeModel: 'codex-mini',
-      chatgptActiveAccountId: 'oaiapp_account',
-      chatgptAccounts: [
-        {
-          clientId: 'oaiapp_account',
-          accessToken: 'plan-access-token',
-          expiresAt: Date.now() + 60_000,
-          scopes: 'openid offline_access chatgpt.tokens.use.direct',
-        },
-      ],
-      providers: {},
-    } satisfies AppSettings;
-    (getSettings as jest.Mock).mockReturnValue(settings);
-
-    expect(resolveModel('chatgpt', 'codex-mini')).toBe(model);
-    expect(createOpenAI).toHaveBeenCalledWith(
-      expect.objectContaining({
-        apiKey: 'plan-access-token',
-        baseURL: 'https://api.openai.com/v1',
-        fetch: expect.any(Function),
-      }),
-    );
-    expect(responses).toHaveBeenCalledWith('codex-mini');
-    expect(createOpenAICompatible).not.toHaveBeenCalled();
-
-    const middleware = (wrapLanguageModel as jest.Mock).mock.calls[0][0]
-      .middleware;
-    const retryableError = Object.assign(new Error('ChatGPT plan limit'), {
-      isRetryable: true,
-    });
-    await expect(
-      middleware.wrapGenerate({
-        doGenerate: () => Promise.reject(retryableError),
-      }),
-    ).rejects.toMatchObject({ cause: retryableError });
-    await expect(
-      middleware.wrapStream({
-        doStream: () => Promise.reject(retryableError),
-      }),
-    ).rejects.toMatchObject({ cause: retryableError });
-
-    const temporaryAvailabilityError = Object.assign(
-      new Error('ChatGPT usage temporarily unavailable'),
-      {
-        isRetryable: true,
-        statusCode: 503,
-        responseBody: JSON.stringify({
-          error: { code: 'subscription_sharing_usage_unavailable' },
-        }),
-      },
-    );
-    await expect(
-      middleware.wrapGenerate({
-        doGenerate: () => Promise.reject(temporaryAvailabilityError),
-      }),
-    ).rejects.toBe(temporaryAvailabilityError);
-  });
-
-  it('does not fall back from ChatGPT plan use to another billing provider', async () => {
-    await expect(
-      resolveModelChain({
-        activeProvider: 'chatgpt',
-        activeModel: 'codex-mini',
-        fallbackEnabled: true,
-        providers: { anthropic: { apiKey: 'separate-api-key' } },
-      } as AppSettings),
-    ).resolves.toEqual([
-      { providerId: 'chatgpt', modelId: 'codex-mini' },
-    ]);
-  });
-
-  it('lists only ChatGPT models visible to the active account', async () => {
-    const previousFetch = global.fetch;
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        models: [
-          {
-            slug: 'codex-mini',
-            display_name: 'Codex Mini',
-            visibility: 'list',
-          },
-          { slug: 'codex-hidden', visibility: 'hidden' },
-        ],
-      }),
-    });
-    global.fetch = fetchMock as typeof fetch;
-    const settings = {
-      activeProvider: 'chatgpt',
-      activeModel: 'codex-mini',
-      chatgptActiveAccountId: 'oaiapp_account',
-      chatgptAccounts: [
-        {
-          clientId: 'oaiapp_account',
-          accessToken: 'plan-access-token',
-          expiresAt: Date.now() + 60_000,
-          scopes: 'chatgpt.tokens.use.direct',
-        },
-      ],
-      providers: {},
-    } satisfies AppSettings;
-    (getSettings as jest.Mock).mockReturnValue(settings);
-
-    try {
-      await expect(listProviderModels('chatgpt')).resolves.toEqual({
-        models: ['codex-mini'],
-        modelLabels: { 'codex-mini': 'Codex Mini' },
-      });
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://api.openai.com/v1/models',
-        expect.objectContaining({
-          headers: { Authorization: 'Bearer plan-access-token' },
-          signal: expect.any(AbortSignal),
-        }),
-      );
-    } finally {
-      global.fetch = previousFetch;
-    }
   });
 
   it('uses OLLAMA_BASE_URL when listing locally installed models', async () => {

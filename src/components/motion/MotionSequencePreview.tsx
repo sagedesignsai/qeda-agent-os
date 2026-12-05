@@ -106,10 +106,10 @@ export function MotionSequencePreview({ doc, onClose }: { doc: MotionDocument; o
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: doc.brand.colors.background }}>
         <div className="absolute inset-0" style={{ opacity: alphaA }}>
-          <MotionSceneCanvas doc={sceneDocs[0]} clock={clockA} viewMode="cinematic" stageColor={doc.brand.colors.background} gridVisible={false} zoom={1} dpr={1.25} />
+          <MotionSceneCanvas doc={sceneDocs[0]} clock={clockA} viewMode="cinematic" stageColor={doc.brand.colors.background} gridVisible={false} zoom={1} showEditorStage={false} dpr={1.25} />
         </div>
         <div className="absolute inset-0" style={{ opacity: alphaB }}>
-          <MotionSceneCanvas doc={sceneDocs[1]} clock={clockB} viewMode="cinematic" stageColor={doc.brand.colors.background} gridVisible={false} zoom={1} dpr={1.25} />
+          <MotionSceneCanvas doc={sceneDocs[1]} clock={clockB} viewMode="cinematic" stageColor={doc.brand.colors.background} gridVisible={false} zoom={1} showEditorStage={false} dpr={1.25} />
         </div>
         {dip && <div className="pointer-events-none absolute inset-0" style={{ backgroundColor: slots.frame.transition?.color ?? '#000000', opacity: dipOpacity }} />}
       </div>

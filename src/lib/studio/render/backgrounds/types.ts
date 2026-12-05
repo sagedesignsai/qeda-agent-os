@@ -5,12 +5,13 @@ export type GenerativeBackgroundStyle =
   | 'aurora'
   | 'terrain'
   | 'orbits'
-  | 'trails'
-  | 'contours'
-  | 'prism'
-  | 'moire';
+  | 'trails';
 
-export type BauhausShapeMode = 'mixed' | 'quarters' | 'petals' | 'circles';
+export type BauhausShapeMode =
+  | 'mixed'
+  | 'quarters'
+  | 'petals'
+  | 'circles';
 
 export interface GenerativeBackgroundConfig {
   style: GenerativeBackgroundStyle;

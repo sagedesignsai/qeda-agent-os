@@ -10,7 +10,6 @@
  *   - `recipe` — materialises into existing timeline clips. No render change.
  *   - `native` — a single clip rendered by a future native dispatch.
  *   - `code`   — sandboxed HTML/Canvas/WebGL composition captured per frame.
- *   - `template` — version-pinned composition of other primitives.
  *
  * The rules every manifest must obey are encoded in `primitiveManifestSchema`
  * and enforced at module load for built-in packs:
@@ -27,7 +26,7 @@ import { z } from 'zod';
 
 export const PRIMITIVE_SCHEMA_VERSION = 1;
 
-export const PRIMITIVE_KINDS = ['recipe', 'native', 'code', 'template'] as const;
+export const PRIMITIVE_KINDS = ['recipe', 'native', 'code'] as const;
 export type PrimitiveKind = (typeof PRIMITIVE_KINDS)[number];
 
 export const PRIMITIVE_CATEGORIES = [
@@ -92,17 +91,6 @@ const rectValueSchema = z.object({
   height: z.number(),
 });
 
-export const primitiveTemplateComponentSchema = z.object({
-  primitiveId: z.string().regex(/^[a-z0-9][a-z0-9.-]*\/[a-z0-9][a-z0-9-]*$/),
-  primitiveVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
-  startMs: z.number().int().min(0),
-  durationMs: z.number().int().min(100).optional(),
-  /** Literal child values, overridden by any `bindings` below. */
-  vars: z.record(z.string(), z.unknown()).default({}),
-  /** Child variable id → variable id on the parent template. */
-  bindings: z.record(z.string(), z.string()).default({}),
-});
-
 export const primitiveVariableSchema = z.object({
   id: z
     .string()
@@ -146,8 +134,6 @@ export const primitiveManifestSchema = z
     durationMs: z.number().int().min(100).max(600_000),
     aspects: z.array(z.enum(PRIMITIVE_ASPECTS)).optional(),
     variables: z.array(primitiveVariableSchema),
-    /** Ordered, version-pinned composition for whole-template primitives. */
-    composition: z.array(primitiveTemplateComponentSchema).optional(),
     useWhen: z.string().min(1),
     avoidWhen: z.string().min(1),
     pairsWith: z.array(z.string()).optional(),
@@ -209,39 +195,6 @@ export const primitiveManifestSchema = z
         message: 'Code primitives must not require the network while rendering',
       });
     }
-    if (manifest.kind === 'template' && (!manifest.composition || manifest.composition.length === 0)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['composition'],
-        message: 'Template primitives need at least one composed primitive.',
-      });
-    }
-    if (manifest.kind !== 'template' && manifest.composition !== undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['composition'],
-        message: 'Only template primitives can declare a composition.',
-      });
-    }
-    manifest.composition?.forEach((component, index) => {
-      if (component.startMs >= manifest.durationMs) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['composition', index, 'startMs'],
-          message: 'Template components must start before the template ends.',
-        });
-      }
-      if (
-        component.durationMs !== undefined &&
-        component.startMs + component.durationMs > manifest.durationMs
-      ) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['composition', index, 'durationMs'],
-          message: 'Template component timing must fit inside the template duration.',
-        });
-      }
-    });
   });
 
 export type PrimitiveVariable = z.infer<typeof primitiveVariableSchema>;
