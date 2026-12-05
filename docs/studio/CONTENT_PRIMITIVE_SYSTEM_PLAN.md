@@ -807,13 +807,13 @@ The Author agent produces these offline, then they pass QA (phase 6).
 
 Higher-level compositions that place primitives for the user (phase 3+).
 
-The primitive shelf now supports compiled `template` manifests. A template pins
-each child primitive to a version, maps parent variables into child settings,
-and defines relative timing. Inserting one expands it into ordinary editable
-timeline clips, so users can adjust or remove each part after insertion. The
-initial built-in examples are Guided App Tour and Feature Proof. This is the
-primitive-shelf composition format; saved Studio composition templates remain
-a separate project workflow.
+The Studio template gallery reads compiled `template` manifests. A template
+pins each child primitive to a version, maps parent variables into child
+settings, and defines relative timing. The gallery previews the composed story
+and lets the user set its template-level variables before inserting it. Applying
+one expands it into ordinary editable timeline clips. The initial built-in
+examples are Guided App Tour and Feature Proof. Saved Studio composition
+templates remain a separate project workflow.
 
 | Template | Composition |
 |---|---|

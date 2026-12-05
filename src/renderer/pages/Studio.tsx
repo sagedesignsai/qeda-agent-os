@@ -69,6 +69,8 @@ import { StudioSocialKitModal } from '@/components/studio/StudioSocialKitModal';
 import { ShowcasePresetsModal } from '@/components/studio/ShowcasePresetsModal';
 import { StudioContentPanel } from '@/components/studio/content/StudioContentPanel';
 import type { ContentTab } from '@/components/studio/content/StudioContentPanel';
+import { StudioTemplateGalleryDialog } from '@/components/studio/templates/StudioTemplateGalleryDialog';
+import { usePrimitiveRegistry } from '@/hooks/use-primitive-registry';
 import { StudioCopilotPanel } from '@/components/studio/copilot/StudioCopilotPanel';
 import { StudioCommandBar } from '@/components/studio/StudioCommandBar';
 import { StudioSceneSelector } from '@/components/studio/scenes/StudioSceneSelector';
@@ -148,6 +150,7 @@ import { toast } from 'sonner';
 export default function Studio() {
   const { takeId } = useParams<{ takeId?: string }>();
   const navigate = useNavigate();
+  const primitiveRegistry = usePrimitiveRegistry();
   const { projectId, projectName, withScope } = useProjectScope();
   const [compositions, setCompositions] = useState<StudioCompositionSummary[]>([]);
   const [compositionTemplates, setCompositionTemplates] = useState<
@@ -363,6 +366,7 @@ export default function Studio() {
   >(null);
   const [videoCropDialogOpen, setVideoCropDialogOpen] = useState(false);
   const [commandBarOpen, setCommandBarOpen] = useState(false);
+  const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
   const [voiceoverDialogOpen, setVoiceoverDialogOpen] = useState(false);
   const [contentTab, setContentTab] = useState<ContentTab>('media');
   // Feature dialogs opened from the command bar / inline entry points.
@@ -2474,6 +2478,13 @@ export default function Studio() {
       )}
 
       {/* ── Feature Dialogs (command bar + inline entry points) ─────────────── */}
+      <StudioTemplateGalleryDialog
+        open={templateGalleryOpen}
+        onOpenChange={setTemplateGalleryOpen}
+        registry={primitiveRegistry}
+        onAddClip={handleInsertClip}
+      />
+
       {selectedClip && (
         <BlendModeDialog
           open={blendDialogOpen}
@@ -2669,6 +2680,7 @@ export default function Studio() {
           }
           onShowShapesTab={openShapesLibrary}
           onOpenBackgroundStudio={() => setBackgroundStudioOpen(true)}
+          onOpenTemplates={() => setTemplateGalleryOpen(true)}
           onAddKeyframe={
             selectedClip &&
             (selectedTrack?.type === 'video' ||

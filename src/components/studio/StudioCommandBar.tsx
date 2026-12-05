@@ -60,6 +60,7 @@ import {
   Wand2Icon,
   ZoomInIcon,
   ClapperboardIcon,
+  PanelsTopLeftIcon,
 } from 'lucide-react';
 import type { TimelineClip, TimelineTrack, StudioEffectType } from '@/lib/studio/types';
 import { STUDIO_EFFECTS } from '@/lib/studio/effects/catalog';
@@ -115,6 +116,7 @@ interface StudioCommandBarProps {
   onOpenShapeEditor?: () => void;
   onShowShapesTab?: () => void;
   onOpenBackgroundStudio?: () => void;
+  onOpenTemplates?: () => void;
   onAddKeyframe?: () => void;
   onClearKeyframes?: () => void;
   onCopyKeyframes?: () => void;
@@ -164,6 +166,7 @@ export function StudioCommandBar({
   onOpenShapeEditor,
   onShowShapesTab,
   onOpenBackgroundStudio,
+  onOpenTemplates,
   onAddKeyframe,
   onClearKeyframes,
   onCopyKeyframes,
@@ -561,6 +564,16 @@ export function StudioCommandBar({
 
           {/* ── Primary Actions ─────────────────────────────────────────────── */}
           <CommandGroup heading="Actions">
+            {onOpenTemplates && (
+              <CommandItem
+                onSelect={() => run(onOpenTemplates)}
+                className="cursor-pointer"
+                keywords={['templates', 'story', 'sequence', 'showcase', 'tour', 'feature']}
+              >
+                <PanelsTopLeftIcon className="size-4 text-indigo-300" />
+                <span>Browse video templates</span>
+              </CommandItem>
+            )}
             {onRecord && (
               <CommandItem
                 onSelect={() => run(onRecord)}

@@ -255,3 +255,9 @@ for the structured manifest.
 - `.slim/clonedeps/repos/Yusuke710__manim-skill/` — `Yusuke710/manim-skill` at
   `a0048d9`; narration-first TTS→timeline pipeline and the timestamped
   video-notes review loop, cloned for the same purpose.
+- `.slim/clonedeps/repos/omgovich__react-colorful/` — `omgovich/react-colorful`
+  at `v5.9.0`; source of the pointer/keyboard interaction core and HSVA helpers
+  adapted into `src/components/ui/color-picker/`.
+- `.slim/clonedeps/repos/hxf31891__react-gradient-color-picker/` —
+  `hxf31891/react-gradient-color-picker` at `v3.0.14`; reference for the gradient
+  stop bar and gradient-string parsing behavior adapted into the same component.

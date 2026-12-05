@@ -13,10 +13,16 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import {
+  ColorPickerField,
+  isGradientValue,
+  parseGradient,
+} from '@/components/ui/color-picker';
 import { Slider } from '@/components/ui/slider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   BACKGROUND_PALETTES,
+  CLASSIC_BACKGROUND_PRESETS,
   type BauhausShapeMode,
   type GenerativeBackgroundConfig,
   type GenerativeBackgroundStyle,
@@ -57,6 +63,10 @@ const BAUHAUS_SHAPE_OPTIONS: Array<{
   { value: 'circles', label: 'Circles & Arches' },
 ];
 
+const CLASSIC_GRADIENT_PRESETS = CLASSIC_BACKGROUND_PRESETS.filter((preset) =>
+  preset.value.includes('gradient'),
+).map((preset) => preset.value);
+
 function densityLabelForStyle(style: GenerativeBackgroundStyle): string {
   if (style === 'bauhaus') return 'Rows';
   if (style === 'waves') return 'Wave bands';
@@ -88,7 +98,6 @@ export interface BackgroundInspectorSidebarProps {
   style: BackgroundTreatmentStyle;
   genConfig: GenerativeBackgroundConfig;
   classicBackground: string;
-  classicColorValue: string;
   onUpdateGenConfig: (
     updater: (
       current: GenerativeBackgroundConfig,
@@ -106,7 +115,6 @@ export function BackgroundInspectorSidebar({
   style,
   genConfig,
   classicBackground,
-  classicColorValue,
   onUpdateGenConfig,
   onApplyPalette,
   onUpdatePaletteColor,
@@ -404,31 +412,39 @@ export function BackgroundInspectorSidebar({
                     </div>
                     <Field>
                       <FieldLabel htmlFor="studio-addon-canvas-background-color">
-                        Solid color
+                        Background
                       </FieldLabel>
-                      <Input
+                      <ColorPickerField
                         id="studio-addon-canvas-background-color"
-                        type="color"
-                        value={classicColorValue}
-                        onChange={(event) =>
-                          onClassicChange(event.target.value)
-                        }
-                        className="h-9 cursor-pointer p-1"
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="studio-addon-canvas-background-css">
-                        Color or CSS gradient
-                      </FieldLabel>
-                      <Input
-                        id="studio-addon-canvas-background-css"
+                        label="Background"
                         value={classicBackground}
-                        onChange={(event) =>
-                          onClassicChange(event.target.value)
-                        }
-                        placeholder="#101827 or linear-gradient(...)"
+                        onChange={onClassicChange}
+                        allowGradient
+                        allowAlpha
+                        gradientPresets={CLASSIC_GRADIENT_PRESETS}
                       />
                     </Field>
+                    {isGradientValue(classicBackground) &&
+                    !parseGradient(classicBackground) ? (
+                      <Field>
+                        <FieldLabel htmlFor="studio-addon-canvas-background-css">
+                          Raw CSS value
+                        </FieldLabel>
+                        <Input
+                          id="studio-addon-canvas-background-css"
+                          value={classicBackground}
+                          onChange={(event) =>
+                            onClassicChange(event.target.value)
+                          }
+                          placeholder="#101827 or linear-gradient(...)"
+                        />
+                        <p className="text-[10px] leading-snug text-muted-foreground">
+                          This gradient uses syntax the visual editor
+                          doesn&apos;t understand yet. Edit it here, or use the
+                          picker to replace it.
+                        </p>
+                      </Field>
+                    ) : null}
                   </FieldGroup>
                 )}
               </div>

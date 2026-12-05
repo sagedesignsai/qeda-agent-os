@@ -58,9 +58,6 @@ export function StudioCanvasBackgroundAddonDialog({
     }
   }, [open, styling.background]);
 
-  const colorValue = /^#[\da-f]{6}$/i.test(classicBackground)
-    ? classicBackground
-    : '#1e1b4b';
   const currentSerializedGen = serializeGenerativeBackground(genConfig);
   const activeClassicCss = classicBackground.trim() || '#090a0f';
   const selectedStyle: BackgroundTreatmentStyle =
@@ -190,7 +187,6 @@ export function StudioCanvasBackgroundAddonDialog({
               style={selectedStyle}
               genConfig={genConfig}
               classicBackground={classicBackground}
-              classicColorValue={colorValue}
               onUpdateGenConfig={setGenConfig}
               onApplyPalette={applyPalette}
               onUpdatePaletteColor={updatePaletteColor}

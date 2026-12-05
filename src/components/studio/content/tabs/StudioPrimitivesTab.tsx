@@ -202,7 +202,7 @@ export function StudioPrimitivesTab({
                 signals,
                 { intent: intent.trim() || undefined, limit: 8 },
                 registry,
-              ),
+              ).filter((item) => item.kind !== 'template'),
             ),
           );
         })
@@ -216,7 +216,7 @@ export function StudioPrimitivesTab({
                 signals,
                 { intent: intent.trim() || undefined, limit: 8 },
                 registry,
-              ),
+              ).filter((item) => item.kind !== 'template'),
             ),
           );
         })
@@ -231,11 +231,17 @@ export function StudioPrimitivesTab({
     };
   }, [activeTake, intent, registry, withoutAppliedSuggestions]);
 
-  const categories = useMemo(() => registry.categories(), [registry]);
+  const categories = useMemo(
+    () => registry.categories().filter(({ category: value }) => value !== 'template'),
+    [registry],
+  );
   const recommendations = useMemo(
     () =>
       selectionContext && !searchQuery.trim() && category === 'all'
-        ? registry.suggest(selectionContext, 4)
+        ? registry
+            .suggest(selectionContext, 8)
+            .filter((item) => item.entry.manifest.kind !== 'template')
+            .slice(0, 4)
         : [],
     [registry, selectionContext, searchQuery, category],
   );
@@ -244,13 +250,16 @@ export function StudioPrimitivesTab({
       query: searchQuery,
       category: category === 'all' ? undefined : category,
     });
+    const primitives = listed.filter((item) => item.kind !== 'template');
     return kind === 'all'
-      ? listed
-      : listed.filter((item) => item.kind === kind);
+      ? primitives
+      : primitives.filter((item) => item.kind === kind);
   }, [registry, searchQuery, category, kind]);
   const categoryManifests = useMemo(
     () =>
-      registry.list({ category: category === 'all' ? undefined : category }),
+      registry
+        .list({ category: category === 'all' ? undefined : category })
+        .filter((item) => item.kind !== 'template'),
     [registry, category],
   );
   const kindCounts = useMemo(() => {
@@ -259,9 +268,10 @@ export function StudioPrimitivesTab({
       recipe: 0,
       native: 0,
       code: 0,
-      template: 0,
     };
-    for (const item of categoryManifests) counts[item.kind] += 1;
+    for (const item of categoryManifests) {
+      if (item.kind !== 'template') counts[item.kind] += 1;
+    }
     return counts;
   }, [categoryManifests]);
 
@@ -495,7 +505,7 @@ export function StudioPrimitivesTab({
         role="group"
         aria-label="Filter primitive type"
       >
-        {(['all', 'recipe', 'native', 'code', 'template'] as const).map((value) => {
+        {(['all', 'recipe', 'native', 'code'] as const).map((value) => {
           const count = kindCounts[value];
           return (
             <Button
