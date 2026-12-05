@@ -92,8 +92,7 @@ export function BackgroundTreatmentList({
                   preset.config,
                 );
                 const isSelected =
-                  mode === 'generative' &&
-                  currentSerializedGen === presetValue;
+                  mode === 'generative' && currentSerializedGen === presetValue;
                 return (
                   <li key={preset.id}>
                     <TreatmentRow

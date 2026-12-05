@@ -8,8 +8,11 @@ import {
 const STYLE_LABELS: Record<GenerativeBackgroundStyle, string> = {
   aurora: 'Aurora mesh',
   bauhaus: 'Bauhaus tiles',
+  contours: 'Topographic contours',
+  moire: 'Moire loom',
   orbits: 'Orbital rings',
   plasma: 'Plasma shader',
+  prism: 'Prismatic cells',
   terrain: 'Dot terrain',
   trails: 'Silk trails',
   waves: 'Color waves',

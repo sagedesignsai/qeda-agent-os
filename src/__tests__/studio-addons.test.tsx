@@ -46,9 +46,7 @@ const videoTrack: TimelineTrack = {
 
 describe('Showcase Studio addons', () => {
   it('only offers the device mockup addon for video clips', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find(
-      (item) => item.scope === 'clip',
-    );
+    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'clip');
     if (!addon || addon.scope !== 'clip') throw new Error('Clip addon missing');
     expect(addon.canRun(videoTrack, videoClip)).toBe(true);
 
@@ -78,9 +76,7 @@ describe('Showcase Studio addons', () => {
   });
 
   it('applies the selected mockup as clip data without changing global styling', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find(
-      (item) => item.scope === 'clip',
-    );
+    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'clip');
     if (!addon || addon.scope !== 'clip') throw new Error('Clip addon missing');
     const AddonDialog = addon.Dialog;
     const onApply = jest.fn(() => true);
@@ -113,9 +109,7 @@ describe('Showcase Studio addons', () => {
   });
 
   it('clears an existing clip frame without replacing other clip payload data', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find(
-      (item) => item.scope === 'clip',
-    );
+    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'clip');
     if (!addon || addon.scope !== 'clip') throw new Error('Clip addon missing');
     const AddonDialog = addon.Dialog;
     const onApply = jest.fn(() => true);
@@ -148,9 +142,7 @@ describe('Showcase Studio addons', () => {
   });
 
   it('applies a selected canvas background through the background addon', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find(
-      (item) => item.scope === 'canvas',
-    );
+    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'canvas');
     expect(addon).toBeDefined();
     if (!addon || addon.scope !== 'canvas') return;
 
@@ -166,9 +158,7 @@ describe('Showcase Studio addons', () => {
       />,
     );
 
-    fireEvent.click(
-      screen.getByRole('combobox', { name: 'Background style' }),
-    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Background style' }));
     fireEvent.click(screen.getByRole('option', { name: 'Gradient' }));
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Treatments' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Treatments' }));
@@ -182,9 +172,7 @@ describe('Showcase Studio addons', () => {
   });
 
   it('selects and customizes an animated generative preset through the background addon', () => {
-    const addon = BUILTIN_STUDIO_ADDONS.find(
-      (item) => item.scope === 'canvas',
-    );
+    const addon = BUILTIN_STUDIO_ADDONS.find((item) => item.scope === 'canvas');
     expect(addon).toBeDefined();
     if (!addon || addon.scope !== 'canvas') return;
 
@@ -207,9 +195,7 @@ describe('Showcase Studio addons', () => {
       ),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole('combobox', { name: 'Background style' }),
-    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Background style' }));
     fireEvent.click(screen.getByRole('option', { name: 'Plasma Shader' }));
     expect(screen.getByText('Plasma shader')).toBeInTheDocument();
 
