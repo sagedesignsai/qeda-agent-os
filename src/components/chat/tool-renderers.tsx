@@ -11,8 +11,11 @@
  */
 
 import { useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
+  ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -1476,6 +1479,65 @@ export function BlenderGuideCard({
   );
 }
 
+// ─── Workspace handoffs ───────────────────────────────────────────────────────
+
+/**
+ * A handoff tool performs nothing: it names the workspace that owns the work and
+ * the route to it. The generic card turned that into a JSON blob with no way to
+ * get there, so an honest route looked like a failed edit. This card says what
+ * was handed off, states plainly that nothing happened here, and links to the
+ * destination — which is the whole point of the tool.
+ *
+ * Used by both chat (`motionEdit`, `traceEdit`, `presenceCoach`) and the Focus
+ * Copilot (`openWorkspace`), since they share one result shape.
+ */
+export function HandoffCard({ output }: { output: Output }) {
+  const navigate = useNavigate();
+  const destination = (output.destination ?? {}) as Output;
+  const label = asString(destination.label) || 'Workspace';
+  const route = asString(destination.route);
+  const task = asString(output.task);
+
+  return (
+    <CardShell className="w-full max-w-lg">
+      <CardHeader
+        icon={<ArrowUpRightIcon className="h-3.5 w-3.5" />}
+        label={`Handed to ${label}`}
+        meta={
+          <Badge variant="outline" className="text-xs">
+            nothing edited here
+          </Badge>
+        }
+      />
+      <div className="space-y-2 p-3">
+        {task ? (
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
+              Next step there
+            </div>
+            <p className="text-xs leading-relaxed text-foreground/90">{task}</p>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            The work happens in {label}.
+          </p>
+        )}
+        {route && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1.5 text-xs"
+            onClick={() => navigate(route)}
+          >
+            Open {label}
+            <ArrowUpRightIcon className="size-3" />
+          </Button>
+        )}
+      </div>
+    </CardShell>
+  );
+}
+
 // ─── Dispatch ─────────────────────────────────────────────────────────────────
 
 /** Tool names that have a purpose-built renderer. */
@@ -1513,6 +1575,10 @@ export const SPECIALIZED_TOOLS = new Set([
   'gitLog',
   'gitDiffStat',
   'grepSearch',
+  'motionEdit',
+  'traceEdit',
+  'presenceCoach',
+  'openWorkspace',
   'startResearchRun',
   'recordSource',
   'recordEvidence',
@@ -1601,6 +1667,11 @@ export function renderSpecializedTool(
       return <GitLogCard output={data} />;
     case 'gitDiffStat':
       return <DiffStatCard output={data} />;
+    case 'motionEdit':
+    case 'traceEdit':
+    case 'presenceCoach':
+    case 'openWorkspace':
+      return <HandoffCard output={data} />;
     case 'grepSearch':
       return <GrepResultsCard output={data} />;
     default:

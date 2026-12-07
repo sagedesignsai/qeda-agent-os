@@ -113,11 +113,11 @@ export function MessageList({
           <div className="rounded-full bg-primary/10 p-4">
             <span className="text-3xl">🤖</span>
           </div>
-          <h2 className="text-lg font-semibold">Desktop AI Agent</h2>
+          <h2 className="text-lg font-semibold">Qeda</h2>
           <p className="max-w-sm text-sm text-muted-foreground">
-            I have access to your file system, terminal, clipboard, and local
-            document search. Ask me anything, or try:{' '}
-            <em>&quot;List the files in my home directory&quot;</em>
+            Ask what Qeda can do, research a topic, draft a document, or find
+            the workspace that owns the job. Try:{' '}
+            <em>&quot;What can Qeda do?&quot;</em>
           </p>
         </div>
       </div>

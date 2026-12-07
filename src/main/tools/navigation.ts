@@ -21,6 +21,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { BrowserWindow } from 'electron';
+import { APP_MODULE_ROUTES } from '../ai/app-knowledge.js';
 
 function getMainWindow(): BrowserWindow | null {
   return (
@@ -28,23 +29,15 @@ function getMainWindow(): BrowserWindow | null {
   );
 }
 
-/** Known top-level routes for schema validation and agent guidance. */
-const KNOWN_ROUTES = [
-  '/tasks',
-  '/projects',
-  '/presence',
-  '/motion',
-  '/trace',
-  '/builder',
-  '/documents',
-  '/studio',
-  '/music',
-  '/terminal',
-  '/chat',
-  '/workspace',
-  '/offline-ai',
-  '/onboarding',
-] as const;
+/**
+ * Known top-level routes for schema validation and agent guidance.
+ *
+ * Derived from the application knowledgebase so there is ONE list. A workspace
+ * added to `APP_MODULES` becomes navigable (and describable) here without a
+ * second edit, and `__tests__/app-knowledge.test.ts` fails if a route in
+ * renderer/routes.tsx has no record.
+ */
+const KNOWN_ROUTES: readonly string[] = ['/onboarding', ...APP_MODULE_ROUTES];
 
 export const navigationTools = {
   /**

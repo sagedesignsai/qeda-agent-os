@@ -1,11 +1,22 @@
 /**
  * tools/policies/chat.ts
  * ─────────────────────────────────────────────────────────────────────────────
- * Capability classification for the chat agent (createDesktopAgent).
+ * Capability classification for the DESKTOP tool union (`allTools`).
  *
- * The chat agent is the general surface: it gets every registered tool group
- * via `allTools`. This map MUST therefore stay in exact sync with `allTools`
- * — `__tests__/agent-capabilities.test.ts` fails the build if it drifts.
+ * The filename is historical: this table used to be the chat agent's map, back
+ * when chat received `allTools` wholesale. Chat now takes an explicit subset
+ * (`chatTools`, four rings in tools/index.ts) and its policy is derived from
+ * this map by name.
+ *
+ * The table keeps classifying the WHOLE union because two consumers still need
+ * every name:
+ *   • the Tools page, which can execute any registered tool directly — it must
+ *     gate `runShell` even though chat no longer holds it, or narrowing chat
+ *     would have opened an approval bypass;
+ *   • the autonomous operator's union view and the capability tests.
+ *
+ * So this map MUST stay in exact sync with `allTools` —
+ * `__tests__/agent-capabilities.test.ts` fails if it drifts in either direction.
  *
  * Four of these entries carry overrides, and the reasons are load-bearing:
  *
@@ -35,7 +46,7 @@ const t = (
 ): ToolPolicyMap[string] =>
   approval ? { capability, approval, reason } : { capability };
 
-export const chatToolPolicies: ToolPolicyMap = {
+export const desktopToolPolicies: ToolPolicyMap = {
   // ── Vision (tools/vision.ts) ──────────────────────────────────────────────
   // Read-only inspection; composed from the shared vision map so the chat
   // policy is exhaustive over `allTools` and cannot drift from it.
@@ -136,6 +147,7 @@ export const chatToolPolicies: ToolPolicyMap = {
   createTasks: t('write-local'),
   createProject: t('write-local'),
   addSteps: t('write-local'),
+  completeStep: t('write-local'),
   scheduleBlock: t('write-local'),
   handToTerminal: t('write-local'),
   updateTask: t('destructive'),
@@ -165,6 +177,23 @@ export const chatToolPolicies: ToolPolicyMap = {
   appendBlocks: t('write-local'),
   insertBlocksAt: t('write-local'),
   replaceBlock: t('destructive'),
+
+  // ── Application knowledgebase (tools/app-knowledge.ts) ─────────────────────
+  // Pure reads over static product data plus best-effort counts. No mutation, no
+  // network, no cost — the index chat is built around.
+  queryAppKnowledge: t('read'),
+  getModuleDetails: t('read'),
+  // Registry-driven routing held by the Focus Copilot, not chat. It is in the
+  // union so the Tools page can execute it; it performs no edit, so it is read.
+  openWorkspace: t('read'),
+
+  // ── Domain capability reads (capability-simple-tools / motion / document) ──
+  // These describe what a domain can do. They are how chat holds deep product
+  // knowledge without holding a single verb in that domain.
+  getStudioCapability: t('read'),
+  getMotionCapability: t('read'),
+  getMusicCapability: t('read'),
+  getCorrespondenceCapability: t('read'),
 
   // ── In-app navigation (tools/navigation.ts) ────────────────────────────────
   navigatePage: t('write-local'),

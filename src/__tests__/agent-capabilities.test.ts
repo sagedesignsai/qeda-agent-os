@@ -30,30 +30,31 @@ import {
   setApprovalMode,
 } from '../main/tools/approval-mode';
 import {
-  chatToolPolicies,
-  copilotToolPolicies,
+  CHAT_TOOL_NAMES,
   allTools,
+  chatToolPolicies,
+  chatTools,
+  copilotToolPolicies,
+  desktopToolPolicies,
+  missingChatTools,
 } from '../main/tools/index';
 import { documentDrafterToolPolicies } from '../main/tools/policies/drafter';
 import { studioToolPolicies } from '../main/tools/policies/studio';
 import { copilotTools } from '../main/ai/task-copilot-agent';
 
 /**
- * Ceilings from spec §8.
+ * Ceilings from spec §8, re-based on chat's four-ring tool set.
  *
- * Chat is at 159 today and copilot 34. `allTools` spreads EVERY registered group —
- * filesystem, shell, clipboard, rag, web, workspace, services, repo, resources,
- * tasks (17), documents-drafter (10), computer-use (14), browser-use (7), studio
- * (43: 10 take-array verbs + 25 multi-track project verbs + 8 content primitive
- * verbs), planning (2), and sub-agent delegation (3: focusPlan, studioEdit,
- * correspondenceDraft) — plus `indexPage`. The three sub-agent tools delegate to
- * specialized copilot agents (Focus, Studio, Correspondence) that run in
- * isolated context and return summaries. That is deliberate: chat is the
- * orchestrator.
- * Do not lower it to "make room"; raise it in docs/agent-tooling-spec.md §8
- * in the same review that adds the tool.
+ * Chat used to receive `allTools` — the union of every group, 163 tools — which
+ * is why its ceiling was 163. It now receives `chatTools`: application knowledge,
+ * context/reads, research/authoring, and delegation. The union is still ceiling'd
+ * separately because the autonomous operator and the Tools page still use it.
+ *
+ * A ceiling is a budget, not a target: chat's set should get SMALLER when a verb
+ * can be replaced by routing to the surface that owns it. Raise a ceiling only
+ * in the same change that adds a capability, and say why in the commit.
  */
-const CEILING = { chat: 163, copilot: 50 } as const;
+const CEILING = { chat: 92, all: 176, copilot: 54 } as const;
 
 // The policy reads the process-wide mode lazily. These tests pin it to the
 // default so a mode test can never leak into the classification assertions.
@@ -224,10 +225,23 @@ describe('Studio project execution approvals', () => {
 });
 
 describe('§5.2 exhaustiveness — every exposed tool is classified', () => {
-  it('classifies every tool the chat agent exposes, with no stale entries', () => {
-    const drift = policyDrift(chatToolPolicies, Object.keys(allTools));
+  it('classifies every tool in the desktop union, with no stale entries', () => {
+    const drift = policyDrift(desktopToolPolicies, Object.keys(allTools));
     expect(drift.unclassified).toEqual([]);
     expect(drift.stale).toEqual([]);
+  });
+
+  it('classifies every tool the chat agent exposes, with no stale entries', () => {
+    const drift = policyDrift(chatToolPolicies, CHAT_TOOL_NAMES);
+    expect(drift.unclassified).toEqual([]);
+    expect(drift.stale).toEqual([]);
+  });
+
+  it('names only tools that the registry actually provides', () => {
+    // A ring name with no tool is silently dropped from `chatTools`; without this
+    // assertion a renamed tool would vanish from chat and look like a policy bug.
+    expect(missingChatTools()).toEqual([]);
+    expect(Object.keys(chatTools).sort()).toEqual([...CHAT_TOOL_NAMES].sort());
   });
 
   it('classifies every tool the copilot exposes, with no stale entries', () => {
@@ -260,9 +274,25 @@ describe('behaviour preserved from the previous hand-maintained policies', () =>
     'writeClipboard',
   ];
 
-  it('still gates the four tools the chat agent always gated', () => {
-    const chatGate = createApprovalPolicy(chatToolPolicies);
+  it('keeps the old guardrails on the surface that can still execute them', () => {
+    // Chat no longer holds these tools; the Tools page still can, so the
+    // guardrail must survive on the union policy. If it did not, narrowing chat
+    // would have quietly removed the confirmation dialog from direct execution.
+    const desktopGate = createApprovalPolicy(desktopToolPolicies);
     for (const name of LEGACY_CHAT_GUARDRAILS) {
+      expect(desktopGate({ toolCall: { toolName: name } })).toBe('user-approval');
+    }
+  });
+
+  it('gates every destructive tool chat does hold', () => {
+    const chatGate = createApprovalPolicy(chatToolPolicies);
+    const destructive = Object.entries(chatToolPolicies)
+      .filter(([, policy]) => policy.capability === 'destructive')
+      .map(([name]) => name);
+
+    // deleteTask / updateTask / completeTask / replaceBlock at minimum.
+    expect(destructive.length).toBeGreaterThan(3);
+    for (const name of destructive) {
       expect(chatGate({ toolCall: { toolName: name } })).toBe('user-approval');
     }
   });
@@ -272,11 +302,11 @@ describe('behaviour preserved from the previous hand-maintained policies', () =>
     // gating every image/speech call would be noise rather than safety.
     const chatGate = createApprovalPolicy(chatToolPolicies);
     for (const name of [
-      'indexFile',
-      'indexPage',
       'findImages',
       'textToSpeech',
       'transcribeAudio',
+      'searchImages',
+      'downloadResource',
     ]) {
       expect(chatGate({ toolCall: { toolName: name } })).toBe('not-applicable');
     }
@@ -294,13 +324,134 @@ describe('behaviour preserved from the previous hand-maintained policies', () =>
 
 describe('§8 tool-count ceilings', () => {
   it('keeps the chat agent under its ceiling', () => {
-    expect(Object.keys(allTools).length).toBeLessThanOrEqual(CEILING.chat);
+    expect(Object.keys(chatTools).length).toBeLessThanOrEqual(CEILING.chat);
+  });
+
+  it('keeps the desktop union under its ceiling', () => {
+    expect(Object.keys(allTools).length).toBeLessThanOrEqual(CEILING.all);
   });
 
   it('keeps the copilot under its ceiling', () => {
     expect(Object.keys(copilotTools).length).toBeLessThanOrEqual(
       CEILING.copilot,
     );
+  });
+});
+
+describe('chat tool scope — the four-ring contract', () => {
+  /**
+   * These are the tools chat held when it received `allTools`. Every one of them
+   * is now the property of a specialist surface. Re-appearing here means chat is
+   * competing with that surface again, which is the exact regression this file
+   * exists to prevent.
+   */
+  const ACTUATION_TOOLS = [
+    // Direct machine access.
+    'readFile',
+    'listDir',
+    'writeFile',
+    'deleteFile',
+    'runShell',
+    'readClipboard',
+    'writeClipboard',
+    // Screen and browser actuation.
+    'moveMouse',
+    'click',
+    'doubleClick',
+    'typeText',
+    'setValue',
+    'pressKey',
+    'hotkey',
+    'scroll',
+    'startDemoRecording',
+    'markHighlight',
+    'stopDemoRecording',
+    'openBrowser',
+    'navigateBrowser',
+    'clickSelector',
+    'typeSelector',
+    'evaluateBrowser',
+  ];
+
+  /** Deep domain edits that belong to Studio / Music / Presence / Builder. */
+  const DOMAIN_MUTATIONS = [
+    'addKineticZoom',
+    'removeKineticZoom',
+    'cutSilenceOrRange',
+    'setCaptions',
+    'updateStyling',
+    'generateSocialKit',
+    'applyShowcasePreset',
+    'createTrack',
+    'updateTrack',
+    'deleteTrack',
+    'reorderTracks',
+    'addClip',
+    'removeClip',
+    'moveClip',
+    'setClipProperties',
+    'addClipEffect',
+    'removeClipEffect',
+    'addEffectKeyframe',
+    'applyColorLut',
+    'setClipMask',
+    'addCaption',
+    'removeCaption',
+    'addOverlay',
+    'removeOverlay',
+    'importRecording',
+    'autoCreateTracks',
+    'insertPrimitive',
+    'setPrimitiveVars',
+    'autoComposeTake',
+    'addProceduralScore',
+    'startProjectPreview',
+    'stopProjectPreview',
+  ];
+
+  it('leaves machine access to the surfaces that own it', () => {
+    for (const name of ACTUATION_TOOLS) {
+      expect(chatTools).not.toHaveProperty(name);
+    }
+  });
+
+  it('leaves deep domain editing to the specialist workspaces', () => {
+    for (const name of DOMAIN_MUTATIONS) {
+      expect(chatTools).not.toHaveProperty(name);
+    }
+  });
+
+  it('still answers product questions from the knowledgebase', () => {
+    expect(chatTools).toHaveProperty('queryAppKnowledge');
+    expect(chatTools).toHaveProperty('getModuleDetails');
+    expect(chatTools).toHaveProperty('getStudioCapability');
+    expect(chatTools).toHaveProperty('getDocumentCapability');
+    expect(chatTools).toHaveProperty('navigatePage');
+  });
+
+  it('still owns research, notebooks, documents and delegation', () => {
+    for (const name of [
+      'startResearchRun',
+      'recordSource',
+      'recordEvidence',
+      'completeResearchRun',
+      'createNotebook',
+      'writeNotebook',
+      'createDocument',
+      'appendBlocks',
+      'focusPlan',
+      'studioEdit',
+      'correspondenceDraft',
+    ]) {
+      expect(chatTools).toHaveProperty(name);
+    }
+  });
+
+  it('is a strict subset of the union', () => {
+    expect(Object.keys(chatTools).length).toBeLessThan(Object.keys(allTools).length);
+    for (const name of Object.keys(chatTools)) {
+      expect(allTools).toHaveProperty(name);
+    }
   });
 });
 

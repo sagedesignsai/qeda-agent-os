@@ -30,7 +30,13 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from '../db/tasks.js';
-import { listSteps, createSteps, stepProgress } from '../db/task-steps.js';
+import {
+  listSteps,
+  getStep,
+  createSteps,
+  stepProgress,
+  setStepDone,
+} from '../db/task-steps.js';
 import {
   listBlocks,
   getBlock,
@@ -374,6 +380,32 @@ export const addStepsTool = tool({
   },
 });
 
+export const completeStepTool = tool({
+  description:
+    'Tick one checklist step done, or reopen it with done=false. Get step ids from getTask. Use this whenever the user reports progress inside a task — recording it is what makes a breakdown feel like movement.',
+  inputSchema: z.object({
+    stepId: z.string().describe('The step id from getTask.'),
+    done: z.boolean().default(true).describe('False reopens a completed step.'),
+  }),
+  execute: async ({ stepId, done }) => {
+    const step = getStep(stepId);
+    if (!step) return { success: false, error: `No step with id ${stepId}` };
+    try {
+      setStepDone(stepId, done);
+      const progress = stepProgress(step.task_id);
+      return {
+        success: true,
+        stepId,
+        taskId: step.task_id,
+        done,
+        progress: `${progress.done}/${progress.total}`,
+      };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
 export const scheduleBlockTool = tool({
   description:
     'Schedule one focus block. Provide either a taskId or a plain title. `start` is an ISO datetime; durationMins is 15–180. Leave buffers between blocks.',
@@ -386,6 +418,12 @@ export const scheduleBlockTool = tool({
       .string()
       .optional()
       .describe('Standalone label when no task is given.'),
+    projectId: z
+      .string()
+      .optional()
+      .describe(
+        'Project to file a standalone block under. Ignored when taskId is given, because the task already carries its project. Omit to use the active project.',
+      ),
     start: z
       .string()
       .describe(
@@ -393,7 +431,7 @@ export const scheduleBlockTool = tool({
       ),
     durationMins: z.number().int().min(15).max(180).default(45),
   }),
-  execute: async ({ taskId, title, start, durationMins }) => {
+  execute: async ({ taskId, title, projectId, start, durationMins }) => {
     const startAt = toEpochSeconds(start);
     if (startAt === null) {
       return {
@@ -408,8 +446,15 @@ export const scheduleBlockTool = tool({
       return { success: false, error: `No task with id ${taskId}` };
     }
     try {
+      // A task-attached block is already project-scoped through its task
+      // (`listBlocks` matches either owner). A standalone block needs its own
+      // project id, or it vanishes from every project-filtered Today view.
+      const blockProjectId = taskId
+        ? null
+        : (projectId ?? resolveActiveProjectId());
       const block = createBlock({
         task_id: taskId ?? null,
+        project_id: blockProjectId,
         title: title ?? '',
         start_at: startAt,
         end_at: startAt + durationMins * 60,
@@ -419,6 +464,7 @@ export const scheduleBlockTool = tool({
         block: {
           id: block.id,
           task_id: block.task_id,
+          project_id: block.project_id,
           start_at: block.start_at,
           end_at: block.end_at,
         },
@@ -442,7 +488,12 @@ export const handToTerminalTool = tool({
         title: title ?? (goal.length > 57 ? `${goal.slice(0, 54)}…` : goal),
         goal,
       });
-      return { success: true, sessionId: session.id, title: session.title };
+      return {
+        success: true,
+        sessionId: session.id,
+        title: session.title,
+        route: '/terminal',
+      };
     } catch (err) {
       return { success: false, error: String(err) };
     }
@@ -664,6 +715,7 @@ export const taskTools = {
   createTasks: createTasksTool,
   createProject: createProjectTool,
   addSteps: addStepsTool,
+  completeStep: completeStepTool,
   scheduleBlock: scheduleBlockTool,
   handToTerminal: handToTerminalTool,
   updateTask: updateTaskTool,

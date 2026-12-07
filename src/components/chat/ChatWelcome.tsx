@@ -16,9 +16,10 @@
 import { ChatInput } from './ChatInput';
 import { cn } from '@/lib/utils';
 import {
+  CompassIcon,
+  FileTextIcon,
   FolderIcon,
-  TerminalIcon,
-  ClipboardIcon,
+  ListTodoIcon,
   SparklesIcon,
   NotebookPenIcon,
   type LucideIcon,
@@ -43,30 +44,36 @@ interface Suggestion {
   icon: LucideIcon;
 }
 
+/**
+ * Chips mirror chat's four rings: the app index, the user's own context,
+ * research/authoring, and delegation. They deliberately do NOT offer shell,
+ * clipboard or screen work — chat has no tools for those, and a chip that
+ * produces "I can't do that" is the cheapest way to lose a user's trust.
+ */
 const SUGGESTIONS: Suggestion[] = [
+  {
+    label: 'What can Qeda do?',
+    icon: CompassIcon,
+    prompt:
+      'What can Qeda do, and which workspace should I use for research, documents, video, 3D and code?',
+  },
+  {
+    label: 'Plan my day',
+    icon: ListTodoIcon,
+    prompt:
+      'Look at my open tasks and schedule blocks for today, most important work first.',
+  },
   {
     label: 'Inspect project',
     icon: FolderIcon,
     prompt:
-      'List the files in the current workspace directory and summarize what this project does.',
+      'Summarize the active project: what it is for, its open tasks, and what changed recently in its repository.',
   },
   {
-    label: 'Run a command',
-    icon: TerminalIcon,
+    label: 'Draft a document',
+    icon: FileTextIcon,
     prompt:
-      'Run `git status` in the terminal and tell me which files have changed.',
-  },
-  {
-    label: 'Read clipboard',
-    icon: ClipboardIcon,
-    prompt:
-      'Read what is currently on my system clipboard and explain or format it.',
-  },
-  {
-    label: 'Plan a feature',
-    icon: SparklesIcon,
-    prompt:
-      'How can I add custom tools to this desktop agent? Give me a concise example.',
+      'Draft a one-page document for the active project, then tell me where to review it.',
   },
   {
     label: 'Deep research',
@@ -97,7 +104,7 @@ export function ChatWelcome({
         />
       </div>
       <h1 className="text-balance text-center text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-        What do you want to build or run?
+        What do you want to work on?
       </h1>
 
       {/* Composer — the single input for an empty conversation. */}

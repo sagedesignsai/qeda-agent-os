@@ -45,6 +45,10 @@ export const copilotToolPolicies: ToolPolicyMap = {
   createTasks: t('write-local'),
   createProject: t('write-local'),
   addSteps: t('write-local'),
+  // Recording progress on a step the user already has. Reversible (done=false
+  // reopens it) and it is the verb that makes a breakdown usable, so it runs
+  // without an interruption — unlike `completeTask`, which moves the card.
+  completeStep: t('write-local'),
   scheduleBlock: t('write-local'),
   handToTerminal: t('write-local'),
   // These six are exactly the old RISKY_TASK_TOOLS set, now derived.
@@ -67,8 +71,10 @@ export const copilotToolPolicies: ToolPolicyMap = {
   relatedPages: t('read'),
   searchDocs: t('read'),
   listIndexed: t('read'),
-  readFile: t('read'),
-  listDir: t('read'),
+  // Project-scoped reads replace raw `readFile`/`listDir` in the copilot: the
+  // planner gets the project's own material and cannot reach outside its root.
+  listProjectFiles: t('read'),
+  readProjectFile: t('read'),
 
   // ── Repository (tools/repo.ts) ─────────────────────────────────────────────
   // Read-only by construction: these tools cannot mutate a working tree. See
@@ -102,6 +108,14 @@ export const copilotToolPolicies: ToolPolicyMap = {
   listMotionProjects: t('read'),
   listTraceProjects: t('read'),
   listPresenceBatches: t('read'),
+
+  // ── Application knowledge + routing ────────────────────────────────────────
+  // Pure reads over product data, and a handoff that performs nothing: it names
+  // the owning surface and its route. Neither changes local state, so both are
+  // `read` rather than `write-local`.
+  queryAppKnowledge: t('read'),
+  getModuleDetails: t('read'),
+  openWorkspace: t('read'),
 
   // ── Planning (tools/plan.ts) ───────────────────────────────────────────────
   createPlan: t('write-local'),

@@ -44,10 +44,11 @@ export function registerToolsHandlers({
         throw new Error(`Tool not found: ${toolName}`);
       }
 
-      // Manual execution must honour the same approval policy as the agent
-      // loop, otherwise the Tools page would be an approval bypass. This calls
-      // the SAME derived policy the agent uses rather than a second list, so
-      // the two can no longer disagree.
+      // Manual execution must honour an approval policy, or the Tools page is
+      // an approval bypass. It uses the FULL-surface policy, deliberately not
+      // the chat agent's: this page can run any registered tool, including ones
+      // chat no longer holds (runShell, writeFile). Gating those with chat's
+      // narrower map would resolve them as "unclassified" and skip the dialog.
       if (requiresApproval(toolName)) {
         const { response } = await dialog.showMessageBox(
           BrowserWindow.fromWebContents(event.sender) ?? mainWindow,

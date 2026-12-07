@@ -89,6 +89,37 @@ describe('copilot task tools', () => {
     expect(listSteps(created.task.id)).toHaveLength(3);
   });
 
+  it('ticks a checklist step off and reports the new progress', async () => {
+    const task = await run(taskTools.createTask, { title: 'Move house' });
+    const added = await run(taskTools.addSteps, {
+      taskId: task.task.id,
+      steps: ['Book the van', 'Pack the kitchen'],
+    });
+    const first = added.steps[0];
+
+    const done = await run(taskTools.completeStep, {
+      stepId: first.id,
+      done: true,
+    });
+    expect(done.success).toBe(true);
+    expect(done.progress).toBe('1/2');
+    expect(listSteps(task.task.id).find((s) => s.id === first.id)?.done).toBe(1);
+
+    // Reopening is the undo for a misfired tap, so it must work too.
+    const reopened = await run(taskTools.completeStep, {
+      stepId: first.id,
+      done: false,
+    });
+    expect(reopened.success).toBe(true);
+    expect(reopened.progress).toBe('0/2');
+
+    const missing = await run(taskTools.completeStep, {
+      stepId: 'nope',
+      done: true,
+    });
+    expect(missing.success).toBe(false);
+  });
+
   it('refuses to add steps to a missing task', async () => {
     const result = await run(taskTools.addSteps, {
       taskId: 'nope',
@@ -112,6 +143,21 @@ describe('copilot task tools', () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0].end_at - blocks[0].start_at).toBe(90 * 60);
     expect(blocks[0].task_id).toBe(task.task.id);
+  });
+
+  it('files a standalone block under its project so filtering keeps it', async () => {
+    // A block with no task has no project unless the tool supplies one; without
+    // this it disappeared from every project-scoped Today view.
+    const project = await run(taskTools.createProject, { name: 'Launch' });
+    const result = await run(taskTools.scheduleBlock, {
+      title: 'Write the announcement',
+      projectId: project.project.id,
+      start: '2026-09-27T09:00:00.000Z',
+      durationMins: 45,
+    });
+
+    expect(result.success).toBe(true);
+    expect(listBlocks({ projectId: project.project.id })).toHaveLength(1);
   });
 
   it('reads tasks, stats, and blocks', async () => {
@@ -222,8 +268,10 @@ describe('copilot task tools', () => {
       'createTask',
       'createTasks',
       'addSteps',
+      'completeStep',
       'scheduleBlock',
       'handToTerminal',
+      'openWorkspace',
     ]) {
       expect(isRiskyCopilotTool(additive)).toBe(false);
     }

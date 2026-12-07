@@ -37,6 +37,7 @@ describe('copilot agent definition', () => {
       'createTasks',
       'createProject',
       'addSteps',
+      'completeStep',
       'scheduleBlock',
       'updateTask',
       'completeTask',
@@ -60,8 +61,13 @@ describe('copilot agent definition', () => {
       'getPage',
       'relatedPages',
       'searchDocs',
-      'readFile',
-      'listDir',
+      // Project-scoped reads, not raw filesystem access.
+      'listProjectFiles',
+      'readProjectFile',
+      // Product knowledge, and the honest way out of the task board.
+      'queryAppKnowledge',
+      'getModuleDetails',
+      'openWorkspace',
     ]) {
       expect(copilotTools).toHaveProperty(name);
     }
@@ -89,8 +95,10 @@ describe('copilot agent definition', () => {
       'createTasks',
       'createProject',
       'addSteps',
+      'completeStep',
       'scheduleBlock',
       'handToTerminal',
+      'openWorkspace',
       'webSearch',
       'listTasks',
       // Read-only repo tools must never gate.
