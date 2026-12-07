@@ -92,6 +92,8 @@ export interface UseAgentChatOptions {
     currentTimeMs?: number;
     [key: string]: unknown;
   };
+  /** Optional lazy context merger evaluated right before each turn invokes IPC. */
+  resolveContext?: () => Partial<NonNullable<UseAgentChatOptions['context']>>;
   /** Channel names for this agent. Defaults to the main chat's. */
   transport?: AgentTransport;
   /**
@@ -303,6 +305,7 @@ export function useAgentChat({
   sessionId,
   initialMessages = [],
   context,
+  resolveContext,
   transport = DEFAULT_AGENT_TRANSPORT,
   intent,
   persist = true,
@@ -319,6 +322,7 @@ export function useAgentChat({
   const messagesRef = useRef<UIMessage[]>(initialMessages);
   const sessionIdRef = useRef(sessionId);
   const contextRef = useRef(context);
+  const resolveContextRef = useRef(resolveContext);
   // Mirrored the same way: `runTurn` is a `useCallback` bound to the transport,
   // so a bare `intent` in its closure would go stale on the second turn.
   const intentRef = useRef(intent);
@@ -328,6 +332,10 @@ export function useAgentChat({
   useEffect(() => {
     contextRef.current = context;
   }, [context]);
+
+  useEffect(() => {
+    resolveContextRef.current = resolveContext;
+  }, [resolveContext]);
 
   useEffect(() => {
     intentRef.current = intent;
@@ -463,7 +471,9 @@ export function useAgentChat({
       .invoke(transport.invokeChannel, {
         sessionId: sessionIdRef.current,
         messages: messagesRef.current,
-        context: contextRef.current,
+        context: resolveContextRef.current
+          ? { ...contextRef.current, ...resolveContextRef.current() }
+          : contextRef.current,
         // Omitted entirely when unset, so main's heuristic stays the fallback.
         ...(intentRef.current ? { intent: intentRef.current } : {}),
       })

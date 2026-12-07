@@ -27,7 +27,9 @@ async function readMotionContract(): Promise<string | null> {
     ...(typeof process.resourcesPath === 'string'
       ? [path.join(process.resourcesPath, 'docs', 'motion-2', 'copilot-contract.md')]
       : []),
-    path.join(app.getAppPath(), 'docs', 'motion-2', 'copilot-contract.md'),
+    ...(typeof app?.getAppPath === 'function'
+      ? [path.join(app.getAppPath(), 'docs', 'motion-2', 'copilot-contract.md')]
+      : []),
     path.join(process.cwd(), 'docs', 'motion-2', 'copilot-contract.md'),
   ];
   for (const candidate of candidates) {
@@ -40,24 +42,53 @@ async function readMotionContract(): Promise<string | null> {
   return null;
 }
 
+function buildCompactManifest() {
+  const full = describeMotionEngine();
+  const nodeTypesByCategory: Record<string, string[]> = {};
+  for (const node of full.nodes) {
+    (nodeTypesByCategory[node.category] ??= []).push(node.id);
+  }
+  return {
+    contractVersion: full.contractVersion,
+    engine: full.engine,
+    documentSchemaVersion: full.documentSchemaVersion,
+    counts: {
+      nodes: full.nodes.length,
+      operations: full.operations.length,
+      recipes: full.recipes.length,
+    },
+    nodeTypesByCategory,
+    operationIds: full.operations.map((op) => op.id),
+    recipes: full.recipes.map((r) => ({
+      id: r.id,
+      label: r.label,
+      description: r.description,
+    })),
+  };
+}
+
 export function createMotionCapabilityTool() {
   return tool({
     description:
       'Load the Motion copilot contract and grounded capability guidance. Returns the NORMATIVE contract ' +
       '(mutation rules, hard rules, budgets, verification commands, "done means") plus suggested composition ' +
-      'patterns, matching node types, available recipes, and design practices. ' +
-      'Call this FIRST for any new scene or multi-node change ("How do I build a product hero?") ' +
-      'to ground output in real system capabilities. For simple single-node tweaks, skip it.',
+      'patterns, matching node types, available recipes, and a compact manifest by default. ' +
+      'Pass include="manifest" only when you need full JSON schemas for every node/op. ' +
+      'Call this ONCE per new scene or multi-node change; for simple single-node tweaks, skip it.',
     inputSchema: z.object({
       query: z.string().min(3).max(500).describe('What you want to build or know, e.g. "How do I build a product hero shot?"'),
+      include: z
+        .enum(['compact', 'manifest'])
+        .optional()
+        .default('compact')
+        .describe('Default "compact" returns node-type ids by category, op ids, and recipes (<25 KB). Use "manifest" for the full ~200 KB schema dump.'),
     }),
-    execute: async ({ query }) => {
+    execute: async ({ query, include }) => {
       const capability = discoverMotionCapability(query);
       const contract = await readMotionContract();
-      // This is the one tool that deliberately returns the full manifest. It is
-      // ~200 KB; returning it from every scene operation would consume the
-      // context budget before the agent did any work.
-      return { ...capability, manifest: describeMotionEngine(), contract };
+      const manifest =
+        include === 'manifest' ? describeMotionEngine() : buildCompactManifest();
+      return { ...capability, manifest, contract };
     },
   });
 }

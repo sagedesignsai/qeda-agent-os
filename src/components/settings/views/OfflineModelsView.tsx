@@ -70,8 +70,13 @@ import {
 } from '@browser-ai/transformers-js';
 import { generateText } from 'ai';
 import { setupHfToken } from '@/lib/offline-ai/setup-hf-token';
+import { useSettingsStore } from '../settings-store';
 
-const CATEGORIES: { id: ModelCategory | 'all'; label: string; icon: typeof BotIcon }[] = [
+const CATEGORIES: {
+  id: ModelCategory | 'all';
+  label: string;
+  icon: typeof BotIcon;
+}[] = [
   { id: 'all', label: 'All', icon: PackageIcon },
   { id: 'language', label: 'Language', icon: BotIcon },
   { id: 'embedding', label: 'Embedding', icon: BoxesIcon },
@@ -86,185 +91,203 @@ interface ModelDownloadState {
 }
 
 export function OfflineModelsView() {
+  const { snapshot, save } = useSettingsStore();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ModelCategory | 'all'>('all');
-  const [downloads, setDownloads] = useState<Record<string, ModelDownloadState>>({});
+  const [downloads, setDownloads] = useState<
+    Record<string, ModelDownloadState>
+  >({});
   const [defaultModel, setDefaultModel] = useState('');
 
   const webgpuAvailable = doesBrowserSupportTransformersJS();
   const abortControllers = useRef<Record<string, AbortController>>({});
   const seeded = useRef(false);
+  const downloadedModels = useRef<string[]>(
+    snapshot?.downloadedOfflineModels ?? [],
+  );
 
   // Inject the HF access token into Transformers.js fetch requests.
   useEffect(() => {
     setupHfToken();
   }, []);
 
-  // Load the default offline model and set initial download states from settings.
-  // We use the downloadedOfflineModels list from settings instead of creating
-  // transformersJS instances for every model, which would load the full
-  // Transformers.js library in parallel and cause OOM errors.
+  // Load the default offline model and initial download states from the shared
+  // settings snapshot. Avoid creating Transformers.js instances for every model.
   useEffect(() => {
+    if (!snapshot) {
+      seeded.current = false;
+      downloadedModels.current = [];
+      return;
+    }
+    downloadedModels.current = snapshot.downloadedOfflineModels;
     if (seeded.current) return;
     seeded.current = true;
 
-    let cancelled = false;
-    window.electron.ipc
-      .invoke<Record<string, unknown>>('settings:get')
-      .then((settings) => {
-        if (cancelled) return;
-        const model = (settings?.offlineModel as string) ?? '';
-        if (model) setDefaultModel(model);
+    const model = snapshot.offlineModel;
+    setDefaultModel(model);
 
-        // Build initial download states from the persisted list
-        const downloaded = (settings?.downloadedOfflineModels as string[]) ?? [];
-        const downloadedSet = new Set(downloaded);
-        const initial: Record<string, ModelDownloadState> = {};
-        for (const m of OFFLINE_MODELS) {
-          initial[m.id] = downloadedSet.has(m.id)
-            ? { status: 'ready', progress: 100, error: null }
-            : { status: 'idle', progress: 0, error: null };
-        }
-        setDownloads(initial);
-      })
-      .catch(() => {
-        // If settings are unavailable, default all models to idle
-        if (!cancelled) {
-          const initial: Record<string, ModelDownloadState> = {};
-          for (const m of OFFLINE_MODELS) {
-            initial[m.id] = { status: 'idle', progress: 0, error: null };
-          }
-          setDownloads(initial);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    const downloadedSet = new Set(snapshot.downloadedOfflineModels);
+    const initial: Record<string, ModelDownloadState> = {};
+    for (const m of OFFLINE_MODELS) {
+      initial[m.id] = downloadedSet.has(m.id)
+        ? { status: 'ready', progress: 100, error: null }
+        : { status: 'idle', progress: 0, error: null };
+    }
+    setDownloads(initial);
+  }, [snapshot]);
 
   const filteredModels = useMemo(
-    () => searchModels(query || undefined, category !== 'all' ? category : undefined),
+    () =>
+      searchModels(
+        query || undefined,
+        category !== 'all' ? category : undefined,
+      ),
     [query, category],
   );
 
-  const updateDownload = useCallback((modelId: string, patch: Partial<ModelDownloadState>) => {
-    setDownloads((prev) => ({
-      ...prev,
-      [modelId]: { ...prev[modelId], ...patch },
-    }));
-  }, []);
+  const updateDownload = useCallback(
+    (modelId: string, patch: Partial<ModelDownloadState>) => {
+      setDownloads((prev) => ({
+        ...prev,
+        [modelId]: { ...prev[modelId], ...patch },
+      }));
+    },
+    [],
+  );
 
-  const handleDownload = useCallback(async (model: OfflineModelInfo) => {
-    const controller = new AbortController();
-    abortControllers.current[model.id] = controller;
+  const handleDownload = useCallback(
+    async (model: OfflineModelInfo) => {
+      const controller = new AbortController();
+      abortControllers.current[model.id] = controller;
 
-    updateDownload(model.id, { status: 'downloading', progress: 0, error: null });
-
-    try {
-      const tjModel = transformersJS(model.id, {
-        device: webgpuAvailable ? 'webgpu' : 'wasm',
-        initProgressCallback: (progressValue: number) => {
-          if (controller.signal.aborted) return;
-          updateDownload(model.id, { progress: Math.round(progressValue * 100) });
-        },
+      updateDownload(model.id, {
+        status: 'downloading',
+        progress: 0,
+        error: null,
       });
 
-      // Trigger initialization with a minimal generation call to download the model
-      await generateText({
-        model: tjModel as any,
-        prompt: '.',
-        maxOutputTokens: 1,
-        abortSignal: controller.signal,
-      });
+      try {
+        const tjModel = transformersJS(model.id, {
+          device: webgpuAvailable ? 'webgpu' : 'wasm',
+          initProgressCallback: (progressValue: number) => {
+            if (controller.signal.aborted) return;
+            updateDownload(model.id, {
+              progress: Math.round(progressValue * 100),
+            });
+          },
+        });
 
-      if (!controller.signal.aborted) {
-        updateDownload(model.id, { status: 'ready', progress: 100, error: null });
-        // Persist the downloaded model id in settings so the main process
-        // knows it is available for the offline provider model list.
-        // Fetch the current list first and append the new model id.
-        window.electron.ipc
-          .invoke<Record<string, unknown>>('settings:get')
-          .then((settings) => {
-            const downloaded = (settings?.downloadedOfflineModels as string[]) ?? [];
-            if (!downloaded.includes(model.id)) {
-              return window.electron.ipc.invoke('settings:save', {
-                downloadedOfflineModels: [...downloaded, model.id],
-              });
-            }
-          })
-          .catch(() => {});
-        toast.success(`${model.name} downloaded and ready for offline use.`);
-      }
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return;
-      let message = err instanceof Error ? err.message : 'Download failed';
+        // Trigger initialization with a minimal generation call to download the model
+        await generateText({
+          model: tjModel as any,
+          prompt: '.',
+          maxOutputTokens: 1,
+          abortSignal: controller.signal,
+        });
 
-      // Provide a user-friendly message for memory allocation failures
-      if (message.includes('Array buffer allocation failed') ||
+        if (!controller.signal.aborted) {
+          updateDownload(model.id, {
+            status: 'ready',
+            progress: 100,
+            error: null,
+          });
+          // Persist the downloaded id so the main process includes it in the
+          // offline provider model list.
+          if (!downloadedModels.current.includes(model.id)) {
+            const nextDownloaded = [...downloadedModels.current, model.id];
+            downloadedModels.current = nextDownloaded;
+            void save({ downloadedOfflineModels: nextDownloaded }).catch(
+              () => {},
+            );
+          }
+          toast.success(`${model.name} downloaded and ready for offline use.`);
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        let message = err instanceof Error ? err.message : 'Download failed';
+
+        // Provide a user-friendly message for memory allocation failures
+        if (
+          message.includes('Array buffer allocation failed') ||
           message.includes('Failed to allocate') ||
           message.includes('out of memory') ||
-          message.toLowerCase().includes('oom')) {
-        message = `Not enough memory to download ${model.name} (${model.size}). ${model.minRam ? `Requires at least ${model.minRam} RAM.` : 'Try closing other applications or selecting a smaller model.'}`;
+          message.toLowerCase().includes('oom')
+        ) {
+          message = `Not enough memory to download ${model.name} (${model.size}). ${model.minRam ? `Requires at least ${model.minRam} RAM.` : 'Try closing other applications or selecting a smaller model.'}`;
+        }
+
+        updateDownload(model.id, { status: 'error', error: message });
+        toast.error(`Failed to download ${model.name}: ${message}`);
+      } finally {
+        delete abortControllers.current[model.id];
       }
+    },
+    [webgpuAvailable, updateDownload, save],
+  );
 
-      updateDownload(model.id, { status: 'error', error: message });
-      toast.error(`Failed to download ${model.name}: ${message}`);
-    } finally {
-      delete abortControllers.current[model.id];
-    }
-  }, [webgpuAvailable, updateDownload]);
-
-  const handleCancel = useCallback((modelId: string) => {
-    const controller = abortControllers.current[modelId];
-    if (controller) {
-      controller.abort();
-    }
-    updateDownload(modelId, { status: 'idle', progress: 0, error: null });
-  }, [updateDownload]);
-
-  const handleSetDefault = useCallback(async (modelId: string) => {
-    try {
-      await window.electron.ipc.invoke('settings:save', { offlineModel: modelId });
-      setDefaultModel(modelId);
-      const model = OFFLINE_MODELS.find((m) => m.id === modelId);
-      toast.success(`${model?.name ?? modelId} set as default offline model.`);
-    } catch (err) {
-      toast.error(`Failed to save: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
-
-  const handleClearCache = useCallback(async (modelId: string) => {
-    const model = OFFLINE_MODELS.find((m) => m.id === modelId);
-    try {
+  const handleCancel = useCallback(
+    (modelId: string) => {
+      const controller = abortControllers.current[modelId];
+      if (controller) {
+        controller.abort();
+      }
       updateDownload(modelId, { status: 'idle', progress: 0, error: null });
-      if (defaultModel === modelId) {
-        setDefaultModel('');
-        await window.electron.ipc.invoke('settings:save', { offlineModel: '' });
+    },
+    [updateDownload],
+  );
+
+  const handleSetDefault = useCallback(
+    async (modelId: string) => {
+      try {
+        await save({ offlineModel: modelId });
+        setDefaultModel(modelId);
+        const model = OFFLINE_MODELS.find((m) => m.id === modelId);
+        toast.success(
+          `${model?.name ?? modelId} set as default offline model.`,
+        );
+      } catch (err) {
+        toast.error(
+          `Failed to save: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
-      // Remove the model id from the downloaded list in settings
-      window.electron.ipc
-        .invoke<Record<string, unknown>>('settings:get')
-        .then((settings) => {
-          const downloaded = (settings?.downloadedOfflineModels as string[]) ?? [];
-          const filtered = downloaded.filter((id) => id !== modelId);
-          if (filtered.length !== downloaded.length) {
-            return window.electron.ipc.invoke('settings:save', {
-              downloadedOfflineModels: filtered,
-            });
-          }
-        })
-        .catch(() => {});
-      toast.success(`${model?.name ?? modelId} cache cleared.`);
-    } catch (err) {
-      toast.error(`Failed to clear cache: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [defaultModel, updateDownload]);
+    },
+    [save],
+  );
+
+  const handleClearCache = useCallback(
+    async (modelId: string) => {
+      const model = OFFLINE_MODELS.find((m) => m.id === modelId);
+      try {
+        updateDownload(modelId, { status: 'idle', progress: 0, error: null });
+        const filtered = downloadedModels.current.filter(
+          (id) => id !== modelId,
+        );
+        const patch = {
+          ...(defaultModel === modelId ? { offlineModel: '' } : {}),
+          ...(filtered.length !== downloadedModels.current.length
+            ? { downloadedOfflineModels: filtered }
+            : {}),
+        };
+        if (Object.keys(patch).length > 0) {
+          await save(patch);
+          downloadedModels.current = filtered;
+        }
+        if (defaultModel === modelId) setDefaultModel('');
+        toast.success(`${model?.name ?? modelId} cache cleared.`);
+      } catch (err) {
+        toast.error(
+          `Failed to clear cache: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    },
+    [defaultModel, save, updateDownload],
+  );
 
   // Cleanup abort controllers on unmount
   useEffect(() => {
+    const controllers = abortControllers.current;
     return () => {
-      Object.values(abortControllers.current).forEach((c) => c.abort());
+      Object.values(controllers).forEach((c) => c.abort());
     };
   }, []);
 
@@ -308,7 +331,10 @@ export function OfflineModelsView() {
             className="pl-9"
           />
         </div>
-        <Select value={category} onValueChange={(v) => setCategory(v as ModelCategory | 'all')}>
+        <Select
+          value={category}
+          onValueChange={(v) => setCategory(v as ModelCategory | 'all')}
+        >
           <SelectTrigger className="w-36">
             <SelectValue />
           </SelectTrigger>
@@ -334,12 +360,21 @@ export function OfflineModelsView() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {filteredModels.map((model) => {
-            const state = downloads[model.id] ?? { status: 'idle', progress: 0, error: null };
+            const state = downloads[model.id] ?? {
+              status: 'idle',
+              progress: 0,
+              error: null,
+            };
             const isDefault = defaultModel === model.id;
-            const CategoryIcon = CATEGORIES.find((c) => c.id === model.category)?.icon ?? PackageIcon;
+            const CategoryIcon =
+              CATEGORIES.find((c) => c.id === model.category)?.icon ??
+              PackageIcon;
 
             return (
-              <Card key={model.id} className={cn(isDefault && 'ring-2 ring-primary')}>
+              <Card
+                key={model.id}
+                className={cn(isDefault && 'ring-2 ring-primary')}
+              >
                 <CardContent className="flex flex-col gap-3 p-4">
                   {/* Header */}
                   <div className="flex items-start justify-between gap-2">
@@ -347,7 +382,9 @@ export function OfflineModelsView() {
                       <CategoryIcon className="h-4 w-4 text-muted-foreground" />
                       <div>
                         <h3 className="text-sm font-medium">{model.name}</h3>
-                        <p className="text-xs text-muted-foreground">{model.description}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {model.description}
+                        </p>
                       </div>
                     </div>
                     {isDefault && (
@@ -412,7 +449,11 @@ export function OfflineModelsView() {
                         Download
                       </Button>
                     ) : state.status === 'downloading' ? (
-                      <Button size="sm" variant="outline" onClick={() => handleCancel(model.id)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleCancel(model.id)}
+                      >
                         <XCircleIcon className="mr-1 h-3 w-3" />
                         Cancel
                       </Button>
@@ -450,9 +491,9 @@ export function OfflineModelsView() {
       {/* ── Info note ──────────────────────────────────────────────────── */}
       <div className="rounded-lg border border-border/50 bg-muted/30 p-3 text-xs text-muted-foreground">
         <p>
-          Models are cached locally by Transformers.js and work fully offline after the first
-          download. Cached models persist across app restarts. Total disk usage depends on which
-          models you download.
+          Models are cached locally by Transformers.js and work fully offline
+          after the first download. Cached models persist across app restarts.
+          Total disk usage depends on which models you download.
         </p>
       </div>
     </div>

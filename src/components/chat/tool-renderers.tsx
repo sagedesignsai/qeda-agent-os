@@ -961,6 +961,37 @@ function MotionPlanCard({
   );
 }
 
+function MotionPreviewCard({ output }: { output: Output }) {
+  const url = asString(output.url);
+  const width = asNumber(output.width);
+  const height = asNumber(output.height);
+  const sceneId = asString(output.sceneId);
+  const time = asNumber(output.time);
+  if (!url) return null;
+  return (
+    <CardShell>
+      <CardHeader
+        icon={<EyeIcon className="size-4" />}
+        label="Motion preview"
+        meta={
+          <span className="text-xs text-muted-foreground">
+            {width && height ? `${width}×${height}` : ''}
+            {time !== undefined ? ` · ${time.toFixed(2)}s` : ''}
+            {sceneId ? ` · ${sceneId}` : ''}
+          </span>
+        }
+      />
+      <div className="bg-black/80 p-2">
+        <img
+          src={url}
+          alt="Motion preview frame"
+          className="max-h-72 w-full rounded object-contain"
+        />
+      </div>
+    </CardShell>
+  );
+}
+
 // ─── Blender asset generation ───────────────────────────────────────────────
 
 /**
@@ -1565,6 +1596,7 @@ export const SPECIALIZED_TOOLS = new Set([
   'motion_scene_director',
   'motion_node_builder',
   'motion_procedural_modeling',
+  'renderMotionPreview',
   'advancedSearch',
   'scrapePage',
   'libraryDocs',
@@ -1638,6 +1670,8 @@ export function renderSpecializedTool(
       return <MotionPlanCard output={data} namespace="motion.node.builder" />;
     case 'motion_procedural_modeling':
       return <MotionPlanCard output={data} namespace="motion.procedural.modeling" />;
+    case 'renderMotionPreview':
+      return <MotionPreviewCard output={data} />;
     case 'startResearchRun':
       return <ResearchRunCard input={input} />;
     case 'recordSource':

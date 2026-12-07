@@ -525,27 +525,16 @@ export function MotionEditor({
 
       {/* Copilot slide-in overlay */}
       <div
-        className={`absolute top-0 right-0 h-full w-80 z-50 transition-transform duration-300 ease-in-out ${
+        className={`absolute top-0 right-0 z-50 h-full w-96 max-w-[90vw] transition-transform duration-300 ease-in-out ${
           copilotOpen ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
         <div className="flex h-full flex-col bg-card/95 backdrop-blur-md border-l border-border/60 shadow-2xl">
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-border/40 px-3">
-            <span className="text-[11px] font-semibold text-foreground">
-              Motion Copilot
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-6"
-              onClick={() => setCopilotOpen(false)}
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </div>
           <div className="min-h-0 flex-1 overflow-hidden">
-            <MotionCopilotContent doc={doc} />
+            <MotionCopilotContent
+              doc={doc}
+              onClose={() => setCopilotOpen(false)}
+            />
           </div>
         </div>
       </div>
@@ -634,8 +623,10 @@ export function MotionEditor({
  */
 function MotionCopilotContent({
   doc,
+  onClose,
 }: {
   doc: import('@/lib/motion/types').MotionDocument;
+  onClose: () => void;
 }) {
   const {
     messages,
@@ -655,18 +646,52 @@ function MotionCopilotContent({
   });
 
   return (
-    <MotionCopilotPanel
-      messages={messages}
-      status={status}
-      error={error}
-      plan={plan}
-      sendMessage={sendMessage}
-      respondToApproval={respondToApproval}
-      clearMessages={clearMessages}
-      fallbackNotice={fallbackNotice ?? null}
-      dismissFallbackNotice={dismissFallbackNotice}
-      driftNotice={driftNotice}
-      dismissDriftNotice={dismissDriftNotice}
-    />
+    <div className="flex h-full flex-col">
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-border/40 px-3">
+        <span className="text-[11px] font-semibold text-foreground">
+          Motion Copilot
+        </span>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6 text-muted-foreground hover:text-foreground"
+            onClick={clearMessages}
+            title="New session / Clear"
+            aria-label="New session"
+            disabled={messages.length === 0}
+          >
+            <PlusIcon className="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            onClick={onClose}
+            aria-label="Close Motion Copilot"
+            title="Close Motion Copilot"
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <MotionCopilotPanel
+          messages={messages}
+          status={status}
+          error={error}
+          plan={plan}
+          sendMessage={sendMessage}
+          respondToApproval={respondToApproval}
+          clearMessages={clearMessages}
+          fallbackNotice={fallbackNotice ?? null}
+          dismissFallbackNotice={dismissFallbackNotice}
+          driftNotice={driftNotice}
+          dismissDriftNotice={dismissDriftNotice}
+        />
+      </div>
+    </div>
   );
 }

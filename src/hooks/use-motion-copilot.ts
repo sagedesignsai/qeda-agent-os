@@ -24,6 +24,7 @@ import { useIpcEvent } from './use-ipc';
 import { useIpcPlan } from './use-agent-plan';
 import type { AgentPlan } from '@/lib/agent-plan';
 import type { MotionDocument } from '@/lib/motion/types';
+import { motionStore } from './use-motion-store';
 
 const MOTION_COPILOT_TRANSPORT: AgentTransport = {
   invokeChannel: 'motion-copilot:chat',
@@ -57,6 +58,10 @@ export function useMotionCopilot({
       projectId,
       document,
     },
+    resolveContext: () => ({
+      selection: motionStore.getSnapshot().selection,
+      playheadSeconds: motionStore.clock.getTime(),
+    }),
     persist: false,
     hydrate: false,
   });

@@ -90,7 +90,7 @@ const SERVICE_CATEGORIES: { id: ServiceStatus['category']; label: string }[] = [
 ];
 
 export function ModelsView() {
-  const { snapshot, saving, save } = useSettingsStore();
+  const { snapshot, saving, save, services, loadServices } = useSettingsStore();
 
   const [activeProvider, setActiveProvider] = useState('');
   const [activeModel, setActiveModel] = useState('');
@@ -99,7 +99,6 @@ export function ModelsView() {
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelsError, setModelsError] = useState<string | undefined>();
   const [fallbackEnabled, setFallbackEnabled] = useState(true);
-  const [services, setServices] = useState<ServiceStatus[]>([]);
   const [serviceKeys, setServiceKeys] = useState<Record<string, string>>({});
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [apiKeySources, setApiKeySources] = useState<
@@ -132,13 +131,19 @@ export function ModelsView() {
   // deliberately one-shot: re-running it would discard a value the user is
   // currently editing.
   const seeded = useRef(false);
+  const selectedProvider = useRef('');
+  const modelsRequestId = useRef(0);
+  const selectedVisionProvider = useRef('');
+  const visionModelsRequestId = useRef(0);
   useEffect(() => {
     if (!snapshot || seeded.current) return;
     seeded.current = true;
+    selectedProvider.current = snapshot.activeProvider;
     setActiveProvider(snapshot.activeProvider);
     setActiveModel(snapshot.activeModel);
     setFallbackEnabled(snapshot.fallbackEnabled);
     const parsed = splitVisionSpec(snapshot.visionModel);
+    selectedVisionProvider.current = parsed.provider;
     setVisionProvider(parsed.provider);
     setVisionModelId(parsed.model);
   }, [snapshot]);
@@ -177,26 +182,18 @@ export function ModelsView() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
     void loadProviders();
-
-    window.electron.ipc
-      .invoke<ServiceStatus[]>('services:list')
-      .then((list) => {
-        if (!cancelled) setServices(list);
-        return list;
-      })
-      .catch(console.error);
-
-    return () => {
-      cancelled = true;
-    };
-  }, [loadProviders]);
+    void loadServices().catch(console.error);
+  }, [loadProviders, loadServices]);
 
   const current = providers.find((p) => p.id === activeProvider);
 
   const loadModels = useCallback(async (providerId: string) => {
-    if (!providerId) return [];
+    if (!providerId || providerId !== selectedProvider.current) return [];
+    const requestId = ++modelsRequestId.current;
+    const isCurrentRequest = () =>
+      requestId === modelsRequestId.current &&
+      providerId === selectedProvider.current;
     setLoadingModels(true);
     setModelsError(undefined);
     try {
@@ -205,31 +202,38 @@ export function ModelsView() {
         const modelIds = await window.electron.ipc.invoke<string[]>(
           'offline-models:list',
         );
-        setModels(modelIds ?? []);
-        setModelLabels({});
-        if (modelIds.length === 0) {
+        const availableModels = modelIds ?? [];
+        if (isCurrentRequest()) {
+          setModels(availableModels);
+          setModelLabels({});
+        }
+        if (isCurrentRequest() && availableModels.length === 0) {
           setModelsError(
             'No offline models downloaded. Download models in Settings → Offline Models first.',
           );
         }
-        return modelIds ?? [];
+        return isCurrentRequest() ? availableModels : [];
       }
       const result = await window.electron.ipc.invoke<{
         models: string[];
         modelLabels?: Record<string, string>;
         error?: string;
       }>('providers:models', { providerId });
-      setModels(result.models ?? []);
-      setModelLabels(result.modelLabels ?? {});
-      setModelsError(result.error);
-      return result.models ?? [];
+      if (isCurrentRequest()) {
+        setModels(result.models ?? []);
+        setModelLabels(result.modelLabels ?? {});
+        setModelsError(result.error);
+      }
+      return isCurrentRequest() ? (result.models ?? []) : [];
     } catch (err) {
-      setModels([]);
-      setModelLabels({});
-      setModelsError(err instanceof Error ? err.message : String(err));
+      if (isCurrentRequest()) {
+        setModels([]);
+        setModelLabels({});
+        setModelsError(err instanceof Error ? err.message : String(err));
+      }
       return [];
     } finally {
-      setLoadingModels(false);
+      if (isCurrentRequest()) setLoadingModels(false);
     }
   }, []);
 
@@ -257,6 +261,7 @@ export function ModelsView() {
         if (available.length > 0 && !available.includes(activeModel.trim())) {
           setActiveModel(available[0]);
         }
+        return available;
       });
     } else {
       setModels([]);
@@ -277,17 +282,22 @@ export function ModelsView() {
       setVisionModels([]);
       return;
     }
+    if (providerId !== selectedVisionProvider.current) return;
+    const requestId = ++visionModelsRequestId.current;
+    const isCurrentRequest = () =>
+      requestId === visionModelsRequestId.current &&
+      providerId === selectedVisionProvider.current;
     setLoadingVisionModels(true);
     try {
       const result = await window.electron.ipc.invoke<{
         models: string[];
         error?: string;
       }>('providers:models', { providerId });
-      setVisionModels(result.models ?? []);
+      if (isCurrentRequest()) setVisionModels(result.models ?? []);
     } catch {
-      setVisionModels([]);
+      if (isCurrentRequest()) setVisionModels([]);
     } finally {
-      setLoadingVisionModels(false);
+      if (isCurrentRequest()) setLoadingVisionModels(false);
     }
   }, []);
 
@@ -301,9 +311,10 @@ export function ModelsView() {
   // of the chosen provider; re-read after provider keys are saved.
   const refreshAvailableVisionModels = useCallback(async () => {
     try {
-      const list = await window.electron.ipc.invoke<VisionModelSelection[]>(
-        'vision-models:list',
-      );
+      const list =
+        await window.electron.ipc.invoke<VisionModelSelection[]>(
+          'vision-models:list',
+        );
       setAvailableVisionModels(list ?? []);
     } catch {
       setAvailableVisionModels([]);
@@ -315,12 +326,25 @@ export function ModelsView() {
   }, [refreshAvailableVisionModels]);
 
   const handleProviderChange = (providerId: string) => {
+    selectedProvider.current = providerId;
+    modelsRequestId.current += 1;
+    setLoadingModels(false);
     setActiveProvider(providerId);
     setModels([]);
     setModelsError(undefined);
     const suggested =
       providers.find((p) => p.id === providerId)?.freeModels ?? [];
     setActiveModel(suggested[0] ?? '');
+  };
+
+  const handleVisionProviderChange = (value: string) => {
+    const next = value === 'automatic' ? '' : value;
+    selectedVisionProvider.current = next;
+    visionModelsRequestId.current += 1;
+    setLoadingVisionModels(false);
+    setVisionProvider(next);
+    setVisionModels([]);
+    if (next !== visionProvider) setVisionModelId('');
   };
 
   const addCustomProvider = () => {
@@ -647,8 +671,8 @@ export function ModelsView() {
             <Label>Vision model</Label>
           </div>
           <p className="text-xs text-muted-foreground">
-            Provider and model used for visual verification — viewport
-            analysis, asset scoring, composition checks, and Blender T2 visual
+            Provider and model used for visual verification — viewport analysis,
+            asset scoring, composition checks, and Blender T2 visual
             verification. The model must support images. Leave on{' '}
             <span className="font-medium text-foreground">Automatic</span> to
             let the app pick the best available (OpenRouter free → Gemini →
@@ -663,12 +687,7 @@ export function ModelsView() {
           </Label>
           <Select
             value={visionProvider === '' ? 'automatic' : visionProvider}
-            onValueChange={(value) => {
-              const next = value === 'automatic' ? '' : value;
-              setVisionProvider(next);
-              // Don't keep a model id from a previous provider.
-              if (next !== visionProvider) setVisionModelId('');
-            }}
+            onValueChange={handleVisionProviderChange}
           >
             <SelectTrigger id="vision-provider-select">
               <SelectValue placeholder="Automatic" />
@@ -878,7 +897,7 @@ export function ModelsView() {
         </p>
 
         {SERVICE_CATEGORIES.map((category) => {
-          const list = services.filter(
+          const list = (services ?? []).filter(
             (service) => service.category === category.id,
           );
           if (list.length === 0) return null;
@@ -947,9 +966,7 @@ export function ModelsView() {
         </p>
 
         {providers
-          .filter(
-            (provider) => !provider.custom && provider.id !== 'chatgpt',
-          )
+          .filter((provider) => !provider.custom && provider.id !== 'chatgpt')
           .map((provider) => (
             <div key={provider.id} className="space-y-1.5">
               <div className="flex items-center justify-between">

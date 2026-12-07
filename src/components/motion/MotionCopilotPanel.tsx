@@ -1,19 +1,18 @@
 /**
  * components/motion/MotionCopilotPanel.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * The Motion Copilot Panel — an AI conversational interface for Motion editing.
+ * The Motion Copilot conversation body for MotionEditor's overlay.
  *
- * Sits inside the right-side resizable panel (tabbed with Inspector) and provides:
+ * Provides:
  *   - AI Elements Conversation & MessageList for streaming responses and tool cards
  *   - Motion-specific suggestions (camera push, keyframes, product spin, geometry)
  *   - Plan panel for multi-step agent plans
- *   - Prompt input with clear session button
+ *   - Prompt input with an in-conversation clear action
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
 import {
   SparklesIcon,
-  PlusIcon,
   XIcon,
   CameraIcon,
   KeyIcon,
@@ -155,36 +154,6 @@ export function MotionCopilotPanel({
 
   return (
     <div className="flex h-full flex-col">
-      {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="border-b border-border/40 px-4 py-3 bg-card/80 shrink-0">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
-            <h2 className="flex items-center gap-2 text-xs font-semibold text-foreground tracking-tight">
-              <SparklesIcon className="size-4 text-indigo-400 shrink-0" />
-              <span>Motion Copilot</span>
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-              onClick={handleClear}
-              title="New session / Clear"
-              disabled={messages.length === 0}
-            >
-              <PlusIcon className="size-3.5" />
-              <span className="sr-only">New session</span>
-            </Button>
-          </div>
-        </div>
-
-        <p className="text-[11px] text-muted-foreground pt-0.5">
-          AI assistant for scene ops, keyframes, animation, and assets.
-        </p>
-      </div>
-
       {/* ── Conversation Stream ─────────────────────────────────────────────── */}
       <Conversation className="flex-1 overflow-hidden">
         <ConversationContent className="p-0 pb-20">

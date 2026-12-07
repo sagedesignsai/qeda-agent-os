@@ -357,6 +357,7 @@ export function MotionViewport() {
               stageColor={STAGE_COLORS[stageTone]}
               gridVisible={gridVisible}
               zoom={zoom}
+              showEditorStage={false}
               transformMode={transformMode}
               selectedNodeId={selection?.kind === 'node' ? selection.nodeId : undefined}
               onSelectNode={(nodeId, modifiers) => {

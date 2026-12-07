@@ -9,9 +9,11 @@
  * the final output path.
  */
 
+import { randomBytes } from 'node:crypto';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { BrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron';
 
 import type { MotionDocument } from '../../lib/motion/types';
 import {
@@ -21,9 +23,11 @@ import {
 import {
   MotionExportProtocolError,
   type MotionExportChunk,
+  type MotionPreviewFramePayload,
   type MotionRenderJobPayload,
   type MotionExportProgressRequest,
 } from '../../lib/motion/export/protocol';
+import { motionPreviewUrl } from '../../lib/motion/preview-media.js';
 import { preflightMotionExport, type MotionPreflightIssue } from '../../lib/motion/export/preflight.js';
 import type { MotionRenderJob, MotionRenderJobs, MotionRenderProgress } from './render-jobs.js';
 import type { MotionRenderRange } from '../../lib/motion/export/render-plan.js';
@@ -42,6 +46,72 @@ export type MotionExportStartResult = {
   outputPath: string;
   frameCount: number;
   settings: MotionExportSettings;
+};
+
+export type MotionStillStartRequest = {
+  projectId: string;
+  document: MotionDocument;
+  sceneId?: string;
+  time?: number;
+  width?: number;
+  timeoutMs?: number;
+};
+
+const MAX_PREVIEW_PNG_BYTES = 32 * 1024 * 1024;
+const PNG_SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isValidPngFrame(
+  data: Uint8Array,
+  expectedWidth: number,
+  expectedHeight: number,
+): boolean {
+  if (
+    data.byteLength < PNG_SIGNATURE.byteLength + 25 ||
+    !PNG_SIGNATURE.every((byte, index) => data[index] === byte)
+  ) {
+    return false;
+  }
+
+  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  let offset = PNG_SIGNATURE.byteLength;
+  let sawHeader = false;
+  let sawImageData = false;
+
+  while (offset + 12 <= bytes.length) {
+    const chunkLength = bytes.readUInt32BE(offset);
+    const chunkEnd = offset + 12 + chunkLength;
+    if (chunkEnd > bytes.length) return false;
+    const chunkType = bytes.toString('ascii', offset + 4, offset + 8);
+
+    if (!sawHeader) {
+      if (chunkType !== 'IHDR' || chunkLength !== 13) return false;
+      if (
+        bytes.readUInt32BE(offset + 8) !== expectedWidth ||
+        bytes.readUInt32BE(offset + 12) !== expectedHeight
+      ) {
+        return false;
+      }
+      sawHeader = true;
+    } else if (chunkType === 'IHDR') {
+      return false;
+    }
+
+    if (chunkType === 'IDAT' && chunkLength > 0) sawImageData = true;
+    if (chunkType === 'IEND') {
+      return chunkLength === 0 && sawImageData && chunkEnd === bytes.length;
+    }
+    offset = chunkEnd;
+  }
+  return false;
+}
+
+export type MotionStillResult = {
+  url: string;
+  filePath: string;
+  width: number;
+  height: number;
+  sceneId: string;
+  time: number;
 };
 
 export class MotionExportHostError extends Error {
@@ -93,8 +163,22 @@ function defaultCreateWindow({ width, height }: { width: number; height: number 
   });
 }
 
+type StillJobEntry = {
+  projectId: string;
+  sceneId: string;
+  time: number;
+  width: number;
+  height: number;
+  document: MotionDocument;
+  resolve: (result: MotionStillResult) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+  completing: boolean;
+};
+
 export class MotionRenderHost {
   private readonly windows = new Map<string, BrowserWindow>();
+  private readonly stillJobs = new Map<string, StillJobEntry>();
   private readonly options: Required<Pick<MotionRenderHostOptions, 'jobs' | 'mainWindow'>> &
     Omit<MotionRenderHostOptions, 'jobs' | 'mainWindow'>;
   private loadUrl: (jobId: string) => string;
@@ -160,7 +244,186 @@ export class MotionRenderHost {
     return { jobId: job.id, outputPath: job.outputPath, frameCount: job.frameCount, settings };
   }
 
+  async startStill(request: MotionStillStartRequest): Promise<MotionStillResult> {
+    const targetSceneId = request.sceneId ?? request.document.activeSceneId;
+    const scene = request.document.scenes.find((s) => s.id === targetSceneId);
+    if (!scene) {
+      throw new MotionExportHostError(
+        `Scene "${targetSceneId}" is not present in this project.`,
+        'MOTION_PREVIEW_SCENE_MISSING',
+      );
+    }
+
+    const duration = Math.max(0, scene.timeline.duration);
+    const time = Math.min(Math.max(0, request.time ?? 0), duration);
+    const outW = Math.max(2, request.document.meta.output.width || 1920);
+    const outH = Math.max(2, request.document.meta.output.height || 1080);
+    const targetWidth = Math.min(1920, Math.max(160, Math.round(request.width ?? 960)));
+    const scale = Math.min(targetWidth / outW, 1920 / outH);
+    const width = Math.max(2, Math.round((outW * scale) / 2) * 2);
+    const height = Math.max(2, Math.round((outH * scale) / 2) * 2);
+
+    const jobId = `rnd_${randomBytes(12).toString('hex')}`;
+    const snapshotDoc: MotionDocument = {
+      ...request.document,
+      activeSceneId: scene.id,
+    };
+
+    const timeoutMs = request.timeoutMs ?? 20_000;
+    return new Promise<MotionStillResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const entry = this.stillJobs.get(jobId);
+        if (!entry) return;
+        this.stillJobs.delete(jobId);
+        this.destroyWindow(jobId);
+        entry.reject(
+          new MotionExportHostError(
+            `Still preview render timed out after ${timeoutMs}ms.`,
+            'MOTION_PREVIEW_TIMEOUT',
+          ),
+        );
+      }, timeoutMs);
+
+      this.stillJobs.set(jobId, {
+        projectId: request.projectId,
+        sceneId: scene.id,
+        time,
+        width,
+        height,
+        document: snapshotDoc,
+        resolve,
+        reject,
+        timer,
+        completing: false,
+      });
+
+      let win: BrowserWindow | undefined;
+      try {
+        win = this.createWindow({ width, height });
+        this.windows.set(jobId, win);
+        this.attachStillWindow(jobId, win);
+        void win.loadURL(this.loadUrl(jobId)).catch((err) => {
+          void this.failStill(
+            jobId,
+            `Could not load preview renderer: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        this.stillJobs.delete(jobId);
+        win?.destroy();
+        this.windows.delete(jobId);
+        reject(
+          new MotionExportHostError(
+            `Could not start the preview renderer: ${error instanceof Error ? error.message : String(error)}`,
+            'MOTION_PREVIEW_WINDOW_FAILED',
+          ),
+        );
+      }
+    });
+  }
+
+  async completeStill(frame: MotionPreviewFramePayload, senderId: number): Promise<void> {
+    const entry = this.stillJobs.get(frame.jobId);
+    if (!entry) {
+      throw new MotionExportHostError('The preview job no longer exists.', 'MOTION_EXPORT_JOB_NOT_FOUND');
+    }
+    const win = this.windows.get(frame.jobId);
+    if (!win || win.isDestroyed() || win.webContents.id !== senderId) {
+      throw new MotionExportHostError('This window does not own the preview job.', 'MOTION_EXPORT_SENDER_REJECTED');
+    }
+    if (entry.completing) {
+      throw new MotionExportHostError('The preview frame is already being saved.', 'MOTION_PREVIEW_FRAME_DUPLICATE');
+    }
+    if (
+      frame.data.byteLength > MAX_PREVIEW_PNG_BYTES ||
+      frame.width !== entry.width ||
+      frame.height !== entry.height ||
+      !isValidPngFrame(frame.data, frame.width, frame.height)
+    ) {
+      const error = new MotionExportHostError(
+        'The preview frame was not a valid PNG with the expected dimensions, or exceeded the 32 MB limit.',
+        'MOTION_PREVIEW_FRAME_INVALID',
+      );
+      this.failStill(frame.jobId, error.message, error.code);
+      throw error;
+    }
+    entry.completing = true;
+
+    const safeProjectId = entry.projectId.replace(/[^A-Za-z0-9_-]/g, '_') || 'untitled';
+    const fileName = `${frame.jobId}.png`;
+    const dir = path.join(app.getPath('userData'), 'motion-previews', safeProjectId);
+    const filePath = path.join(dir, fileName);
+    const temporaryPath = `${filePath}.tmp`;
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(temporaryPath, frame.data);
+      await rename(temporaryPath, filePath);
+    } catch (cause) {
+      await rm(temporaryPath, { force: true }).catch(() => undefined);
+      const message = cause instanceof Error ? cause.message : String(cause);
+      this.failStill(
+        frame.jobId,
+        `Could not save the preview PNG: ${message}`,
+        'MOTION_PREVIEW_WRITE_FAILED',
+      );
+      throw new MotionExportHostError(
+        `Could not save the preview PNG: ${message}`,
+        'MOTION_PREVIEW_WRITE_FAILED',
+      );
+    }
+
+    if (this.stillJobs.get(frame.jobId) !== entry) {
+      await rm(filePath, { force: true }).catch(() => undefined);
+      throw new MotionExportHostError(
+        'The preview job ended before the PNG finished saving.',
+        'MOTION_EXPORT_JOB_NOT_FOUND',
+      );
+    }
+    clearTimeout(entry.timer);
+    this.stillJobs.delete(frame.jobId);
+    this.destroyWindow(frame.jobId);
+
+    entry.resolve({
+      url: motionPreviewUrl(safeProjectId, fileName),
+      filePath,
+      width: frame.width,
+      height: frame.height,
+      sceneId: entry.sceneId,
+      time: entry.time,
+    });
+  }
+
   async payload(jobId: string, senderId: number): Promise<MotionRenderJobPayload> {
+    const still = this.stillJobs.get(jobId);
+    if (still) {
+      const win = this.windows.get(jobId);
+      if (!win || win.isDestroyed() || win.webContents.id !== senderId) {
+        throw new MotionExportHostError('This window does not own the preview job.', 'MOTION_EXPORT_SENDER_REJECTED');
+      }
+      return {
+        jobId,
+        mode: 'still',
+        stillTime: still.time,
+        document: still.document,
+        settings: {
+          width: still.width,
+          height: still.height,
+          fps: still.document.meta.output.fps || 30,
+          bitrate: 0,
+          extension: '.mp4',
+          container: 'mp4',
+          codecs: [],
+        },
+        range: {
+          start: 0,
+          end: Math.max(0.04, still.document.scenes.find((s) => s.id === still.sceneId)?.timeline.duration ?? 1),
+          sequence: false,
+        },
+        frameCount: 1,
+      };
+    }
+
     const job = this.requireSender(jobId, senderId);
     const snapshot = JSON.parse(await this.options.jobs.getSnapshot(jobId)) as MotionDocument;
     const settings = resolveMotionExportSettings(job.presetId ?? 'launch-1080p', snapshot.meta.output);
@@ -202,6 +465,16 @@ export class MotionRenderHost {
   }
 
   async fail(jobId: string, message: string, senderId?: number): Promise<MotionRenderJob | undefined> {
+    if (this.stillJobs.has(jobId)) {
+      if (senderId !== undefined) {
+        const win = this.windows.get(jobId);
+        if (!win || win.isDestroyed() || win.webContents.id !== senderId) {
+          throw new MotionExportHostError('This window does not own the preview job.', 'MOTION_EXPORT_SENDER_REJECTED');
+        }
+      }
+      this.failStill(jobId, message);
+      return undefined;
+    }
     if (senderId !== undefined) this.requireSender(jobId, senderId);
     const failed = await this.options.jobs.fail(jobId, new Error(message)).catch(() => undefined);
     this.destroyWindow(jobId);
@@ -228,10 +501,39 @@ export class MotionRenderHost {
   async dispose(): Promise<void> {
     const jobIds = [...this.windows.keys()];
     for (const jobId of jobIds) {
-      await this.cancel(jobId);
+      if (this.stillJobs.has(jobId)) {
+        this.failStill(jobId, 'Motion preview renderer closed during app shutdown.');
+      } else {
+        await this.cancel(jobId);
+      }
     }
     for (const window of this.windows.values()) window.destroy();
     this.windows.clear();
+  }
+
+  private failStill(
+    jobId: string,
+    message: string,
+    code = 'MOTION_PREVIEW_FAILED',
+  ): void {
+    const entry = this.stillJobs.get(jobId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.stillJobs.delete(jobId);
+    this.destroyWindow(jobId);
+    entry.reject(new MotionExportHostError(message, code));
+  }
+
+  private attachStillWindow(jobId: string, window: BrowserWindow): void {
+    window.on('closed', () => {
+      this.windows.delete(jobId);
+      if (this.stillJobs.has(jobId)) {
+        this.failStill(jobId, 'The preview window closed before the frame completed.');
+      }
+    });
+    window.webContents.on('render-process-gone', (_event, details) => {
+      this.failStill(jobId, `The preview renderer stopped (${details.reason}).`);
+    });
   }
 
   private attachWindow(jobId: string, window: BrowserWindow): void {

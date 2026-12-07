@@ -922,6 +922,10 @@ export interface IpcChannels {
     req: { jobId: string; message: string };
     res: void;
   };
+  'motion:preview-frame': {
+    req: { jobId: string; data: Uint8Array; width: number; height: number };
+    res: void;
+  };
 
   // OpenCode-powered coding Builder
   /** Inspect the registered local OpenCode service without starting/stopping it. */
@@ -2779,6 +2783,8 @@ export interface IpcChannels {
         projectId?: string;
         /** Document snapshot for this turn; the handler saves the mutated copy back. */
         document: MotionDocument;
+        selection?: import('../../lib/motion/types').MotionSelection;
+        playheadSeconds?: number;
       };
     };
     res: void;

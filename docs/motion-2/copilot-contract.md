@@ -13,12 +13,15 @@ editor save.
 
 ## 1. The mutation contract
 
-- **Every scene change is a `MotionOpRequest` plan applied atomically.** There
-  is no generic "set document" op. Use the specific tools (`sceneDirector`,
-  `keyframe`, `nodeBuilder`, `proceduralModeling`, recipes) so risk classes and
-  undo stay intact.
-- **Destructive batches pause for user approval.** Do not route a removal
-  through a "safe" tool to avoid the gate.
+- **Every scene change is a `MotionOpRequest` batch applied atomically.** There
+  is no generic "set document" op. Use the specific tools (`motion.scene.director`,
+  `motion.scene.keyframe`, `motion.node.builder`, `motion.procedural.model`,
+  `motion.environment`, `motion.motion.bake`, `applyMotionRecipe`) so the op
+  registry and editor undo stay intact.
+- **Direct apply, one undoable turn.** Scene mutations apply directly to the
+  turn's document copy with no plan card or approval pause; the editor records
+  the turn as one undo step. Remove or reparent nodes only when the user asked
+  for it.
 - **Time is stored in seconds everywhere.** `fps` is applied only at UI/render
   boundaries. Never author in frames.
 - **Clips are a library.** A placement references `clipId`; it does not inline
@@ -32,14 +35,23 @@ editor save.
 ## 2. Ordered workflow
 
 1. `getMotionCapability` — load this contract, patterns, matching node types,
-   and recipes. Required for any new scene or multi-node change.
-2. `createPlan` — ordered, verb-first task list.
-3. Build with tools; group related changes in one atomic batch.
-4. `lintMotionProject` — fix blocking issues before summarizing.
-5. `renderMotionPreview` — look at what you changed. Previews are a verification
-   step, not a browsing tool.
-6. Summarize: nodes added/changed, lint status, preview result, and what you did
+   and recipes. Required once per new scene or multi-node change.
+2. `motion.inspect` — read existing scenes, nodes, assets, or clips before
+   editing. Never invent a node, asset, or clip id.
+3. For a multi-step build, use `createPlan` as an optional turn checklist.
+4. Build with tools; group related changes in one atomic batch. For external
+   3D models, use `motion.asset.search` then `motion.asset.variants`; import the
+   selected licensed model with `motion.asset.import` before placing it.
+5. `lintMotionProject` — fix blocking issues before summarizing.
+6. `renderMotionPreview` — look at what you changed (and optionally `scorePreview`
+   using its returned `imageUrl` to evaluate against the brief). Previews are a
+   verification step, not a browsing tool.
+7. Summarize: nodes added/changed, lint status, preview result, and what you did
    not check.
+
+Motion project bundle IDs are not Qeda project IDs. Use `motion.inspect` for
+the current Motion document. Use the shared project/repository tools only with
+a Qeda project ID supplied by the Qeda project context.
 
 ## 3. Hard rules
 

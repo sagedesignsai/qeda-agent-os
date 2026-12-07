@@ -21,6 +21,8 @@ import { PROJECT_FILE_HOST } from '../../lib/project-files.js';
 import { BLENDER_PREVIEW_HOST } from '../../lib/blender-preview.js';
 import { BUILDER_LIVE_HOST } from '../../lib/builder/live.js';
 import { MOTION_LIBRARY_HOST } from '../../lib/motion/local-library.js';
+import { MOTION_PREVIEW_HOST } from '../../lib/motion/preview-media.js';
+import { ILLUSTRATION_HOST } from '../../lib/illustration-media.js';
 import {
   STUDIO_COMPOSITION_ASSET_HOST,
   STUDIO_MEDIA_ASSET_HOST,
@@ -31,6 +33,8 @@ import { serveBlenderPreview } from './blender-preview.js';
 import { serveBuilderLiveFrame } from './builder-live.js';
 import { serveLocalModel } from './local-library.js';
 import { serveMotionMedia } from './motion.js';
+import { serveMotionPreview } from './motion-preview.js';
+import { serveIllustration } from './illustration.js';
 import { serveMusicArt, serveMusicMedia } from './music.js';
 import { serveProjectFile } from './project-files.js';
 import {
@@ -69,6 +73,8 @@ const HOSTS: Record<string, MediaHostHandler> = {
   [PROJECT_FILE_HOST]: serveProjectFile,
   motion: serveMotionMedia,
   'motion-staging': serveMotionMedia,
+  [MOTION_PREVIEW_HOST]: serveMotionPreview,
+  [ILLUSTRATION_HOST]: serveIllustration,
   [MOTION_LIBRARY_HOST]: serveLocalModel,
   [BLENDER_PREVIEW_HOST]: serveBlenderPreview,
   [BUILDER_LIVE_HOST]: serveBuilderLiveFrame,

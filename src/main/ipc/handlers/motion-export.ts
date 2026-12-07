@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 
-import { getMotionAssetStore } from '../../motion/service.js';
+import { getMotionAssetStore, setMotionRenderHost } from '../../motion/service.js';
 import { MotionRenderHost } from '../../motion/render-host.js';
 import { MotionRenderJobs } from '../../motion/render-jobs.js';
 import type { MotionDocument } from '../../../lib/motion/types';
@@ -23,6 +23,7 @@ import {
   parseMotionExportFailure,
   parseMotionExportJobRef,
   parseMotionExportProgress,
+  parseMotionPreviewFrame,
 } from '../../../lib/motion/export/protocol.js';
 
 type ExportStartRequest = {
@@ -51,6 +52,7 @@ export function registerMotionExportHandlers({ mainWindow }: { mainWindow: Brows
       }
     },
   });
+  setMotionRenderHost(host);
 
   ipcMain.handle('motion:pick-export-path', async (_event, req: { projectName: string; presetId: string }) => {
     const preset = getMotionExportPreset(req.presetId);
@@ -111,5 +113,9 @@ export function registerMotionExportHandlers({ mainWindow }: { mainWindow: Brows
   ipcMain.handle('motion:export-failed', async (event, req: unknown) => {
     const failure = parseMotionExportFailure(req);
     await host.fail(failure.jobId, failure.message, event.sender.id);
+  });
+
+  ipcMain.handle('motion:preview-frame', async (event, req: unknown) => {
+    await host.completeStill(parseMotionPreviewFrame(req), event.sender.id);
   });
 }

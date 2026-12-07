@@ -10,12 +10,13 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { ApprovalMode } from '@/main/tools/approval-mode';
+import { useSettingsStore } from '../settings-store';
 
 interface ModeOption {
   id: ApprovalMode;
@@ -42,7 +43,8 @@ const MODES: readonly ModeOption[] = [
     label: 'Agent',
     description:
       'Trust the agent with reversible and metered work; keep the stop for irreversible operations.',
-    bypasses: 'Cost tools and write-local overrides run; destructive tools ask.',
+    bypasses:
+      'Cost tools and write-local overrides run; destructive tools ask.',
   },
   {
     id: 'autopilot',
@@ -54,33 +56,31 @@ const MODES: readonly ModeOption[] = [
 ];
 
 export function ApprovalsView() {
+  const { snapshot, save: saveSettings } = useSettingsStore();
   const [mode, setMode] = useState<ApprovalMode>('supervised');
   const [saved, setSaved] = useState<ApprovalMode>('supervised');
   const [saving, setSaving] = useState(false);
+  const seeded = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
-    window.electron.ipc
-      .invoke<{ approvalMode?: ApprovalMode }>('settings:get')
-      .then((s) => {
-        if (cancelled) return;
-        const next: ApprovalMode =
-          s?.approvalMode === 'agent' || s?.approvalMode === 'autopilot'
-            ? s.approvalMode
-            : 'supervised';
-        setMode(next);
-        setSaved(next);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!snapshot) {
+      seeded.current = false;
+      return;
+    }
+    if (seeded.current) return;
+    seeded.current = true;
+    const next: ApprovalMode =
+      snapshot.approvalMode === 'agent' || snapshot.approvalMode === 'autopilot'
+        ? snapshot.approvalMode
+        : 'supervised';
+    setMode(next);
+    setSaved(next);
+  }, [snapshot]);
 
   const save = async () => {
     setSaving(true);
     try {
-      await window.electron.ipc.invoke('settings:save', { approvalMode: mode });
+      await saveSettings({ approvalMode: mode });
       setSaved(mode);
       toast.success('Approval mode saved');
     } catch (err) {
@@ -101,47 +101,67 @@ export function ApprovalsView() {
         </p>
       </div>
 
-      <div className="space-y-2" role="radiogroup" aria-label="Approval mode">
+      <fieldset className="space-y-2 border-0 p-0">
+        <legend className="sr-only">Approval mode</legend>
         {MODES.map((option) => {
           const selected = option.id === mode;
           return (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => setMode(option.id)}
-              className={cn(
-                'flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors',
-                'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                selected
-                  ? 'border-primary/50 bg-primary/[0.04]'
-                  : 'border-border hover:bg-accent/40',
-              )}
-            >
+            <label key={option.id} className="block cursor-pointer">
+              <input
+                type="radio"
+                name="approval-mode"
+                value={option.id}
+                checked={selected}
+                onChange={() => setMode(option.id)}
+                aria-labelledby={`approval-mode-${option.id}-label`}
+                aria-describedby={`approval-mode-${option.id}-description approval-mode-${option.id}-bypasses`}
+                className="peer sr-only"
+              />
               <span
                 className={cn(
-                  'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
+                  'flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors',
+                  'peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring',
                   selected
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-muted-foreground/40',
+                    ? 'border-primary/50 bg-primary/[0.04]'
+                    : 'border-border hover:bg-accent/40',
                 )}
               >
-                {selected && <CheckIcon className="size-3" />}
-              </span>
-              <span className="min-w-0 flex-1 space-y-1">
-                <span className="block text-sm font-medium">{option.label}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {option.description}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border',
+                    selected
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-muted-foreground/40',
+                  )}
+                >
+                  {selected && <CheckIcon className="size-3" />}
                 </span>
-                <span className="block text-[11px] text-muted-foreground/80">
-                  {option.bypasses}
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span
+                    id={`approval-mode-${option.id}-label`}
+                    className="block text-sm font-medium"
+                  >
+                    {option.label}
+                  </span>
+                  <span
+                    id={`approval-mode-${option.id}-description`}
+                    className="block text-xs text-muted-foreground"
+                  >
+                    {option.description}
+                  </span>
+                  <span
+                    id={`approval-mode-${option.id}-bypasses`}
+                    className="block text-[11px] text-muted-foreground/80"
+                  >
+                    {option.bypasses}
+                  </span>
                 </span>
               </span>
-            </button>
+            </label>
           );
         })}
-      </div>
+      </fieldset>
 
       <div className="flex items-center gap-3">
         <Button onClick={save} disabled={saving || mode === saved}>

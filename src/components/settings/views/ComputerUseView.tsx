@@ -1,37 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
+import { useSettingsStore } from '../settings-store';
 
 export function ComputerUseView() {
+  const { snapshot, save: saveSettings } = useSettingsStore();
   const [enabled, setEnabled] = useState(false);
   const [allowed, setAllowed] = useState('');
   const [saving, setSaving] = useState(false);
+  const seeded = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
-    window.electron.ipc
-      .invoke<{ computerUse?: { enabled?: boolean; allowedWindows?: string[] } }>(
-        'settings:get',
-      )
-      .then((s) => {
-        if (cancelled) return;
-        setEnabled(Boolean(s?.computerUse?.enabled));
-        setAllowed((s?.computerUse?.allowedWindows ?? []).join('\n'));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!snapshot) {
+      seeded.current = false;
+      return;
+    }
+    if (seeded.current) return;
+    seeded.current = true;
+    setEnabled(Boolean(snapshot.computerUse.enabled));
+    setAllowed(snapshot.computerUse.allowedWindows.join('\n'));
+  }, [snapshot]);
 
   const save = async () => {
     setSaving(true);
     try {
-      await window.electron.ipc.invoke('settings:save', {
+      await saveSettings({
         computerUse: {
           enabled,
           allowedWindows: allowed
@@ -69,8 +65,8 @@ export function ComputerUseView() {
           className="min-h-24"
         />
         <p className="text-xs text-muted-foreground">
-          Actions are rejected unless the foreground window title contains one of
-          these substrings.
+          Actions are rejected unless the foreground window title contains one
+          of these substrings.
         </p>
       </div>
 

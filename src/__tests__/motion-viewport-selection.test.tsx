@@ -19,8 +19,12 @@ jest.mock('@/components/motion/scene/MotionSceneCanvas', () => ({
       modifiers?: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
     ) => void;
     onTransformNode?: (id: string, transform: { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] }) => void;
+    showEditorStage?: boolean;
   }) => (
-    <div>
+    <div
+      data-testid="motion-scene-canvas"
+      data-editor-stage={String(props.showEditorStage)}
+    >
       <button onClick={() => props.onSelectNode?.('product')}>
         Select Product in viewport
       </button>
@@ -83,6 +87,15 @@ beforeEach(() =>
 beforeEach(() => motionStore.setAutoKeyEnabled(false));
 
 describe('Motion viewport selection', () => {
+  it('does not add an unlisted editor floor to the scene', () => {
+    render(<MotionViewport />);
+
+    expect(screen.getByTestId('motion-scene-canvas')).toHaveAttribute(
+      'data-editor-stage',
+      'false',
+    );
+  });
+
   it('supports additive and toggle selection and clears on an empty-space click', () => {
     render(<MotionViewport />);
     fireEvent.click(

@@ -20,10 +20,16 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 
-import type { BuilderEngine, McpServerSettings } from '@/main/ipc/channels';
+import type {
+  BuilderEngine,
+  McpServerSettings,
+  ServiceStatus,
+} from '@/main/ipc/channels';
+import type { ApprovalMode } from '@/main/tools/approval-mode';
 import {
   DEFAULT_BUILDER_MAX_STEPS,
   DEFAULT_E2B_SANDBOX_TEMPLATE,
@@ -35,6 +41,7 @@ import {
 
 /** The subset of `settings:get` the sections actually read. */
 export interface SettingsSnapshot {
+  approvalMode: ApprovalMode;
   activeProvider: string;
   activeModel: string;
   fallbackEnabled: boolean;
@@ -79,9 +86,13 @@ export interface SettingsSnapshot {
    * into the E2B sandbox. The value itself never leaves the main process.
    */
   githubPatSet: boolean;
+  computerUse: { enabled: boolean; allowedWindows: string[] };
+  offlineModel: string;
+  downloadedOfflineModels: string[];
 }
 
 const EMPTY: SettingsSnapshot = {
+  approvalMode: 'supervised',
   activeProvider: '',
   activeModel: '',
   fallbackEnabled: true,
@@ -97,12 +108,17 @@ const EMPTY: SettingsSnapshot = {
   e2bSandboxTemplate: DEFAULT_E2B_SANDBOX_TEMPLATE,
   terminal: DEFAULT_TERMINAL_SETTINGS,
   githubPatSet: false,
+  computerUse: { enabled: false, allowedWindows: [] },
+  offlineModel: '',
+  downloadedOfflineModels: [],
 };
 
 interface SettingsStoreValue {
   /** Null until the first `settings:get` resolves. */
   snapshot: SettingsSnapshot | null;
   saving: boolean;
+  services: ServiceStatus[] | null;
+  loadServices: () => Promise<ServiceStatus[]>;
   /** Merge `patch` into the stored settings. Throws so callers can toast. */
   save: (patch: Record<string, unknown>) => Promise<void>;
 }
@@ -119,12 +135,18 @@ export function SettingsStoreProvider({
 }) {
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
   const [saving, setSaving] = useState(false);
+  const [services, setServices] = useState<ServiceStatus[] | null>(null);
+  const servicesPromise = useRef<Promise<ServiceStatus[]> | null>(null);
+  const servicesSession = useRef(0);
 
   useEffect(() => {
     if (!active) {
       // Drop the previous open's state so a reopened dialog never shows a
       // half-stale snapshot while the new one is in flight.
       setSnapshot(null);
+      setServices(null);
+      servicesPromise.current = null;
+      servicesSession.current += 1;
       return;
     }
 
@@ -154,6 +176,25 @@ export function SettingsStoreProvider({
       cancelled = true;
     };
   }, [active]);
+
+  const loadServices = useCallback(() => {
+    if (servicesPromise.current) return servicesPromise.current;
+
+    const session = servicesSession.current;
+    let request: Promise<ServiceStatus[]>;
+    request = window.electron.ipc
+      .invoke<ServiceStatus[]>('services:list')
+      .then((list) => {
+        if (session === servicesSession.current) setServices(list);
+        return list;
+      })
+      .catch((err) => {
+        if (servicesPromise.current === request) servicesPromise.current = null;
+        throw err;
+      });
+    servicesPromise.current = request;
+    return request;
+  }, []);
 
   const save = useCallback(async (patch: Record<string, unknown>) => {
     setSaving(true);
@@ -187,7 +228,9 @@ export function SettingsStoreProvider({
   }, []);
 
   return (
-    <SettingsStoreContext.Provider value={{ snapshot, saving, save }}>
+    <SettingsStoreContext.Provider
+      value={{ snapshot, saving, services, loadServices, save }}
+    >
       {children}
     </SettingsStoreContext.Provider>
   );

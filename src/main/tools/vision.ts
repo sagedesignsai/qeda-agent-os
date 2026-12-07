@@ -9,7 +9,51 @@
 
 import { tool } from 'ai';
 import { z } from 'zod';
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { app } from 'electron';
 import { visionSystem } from '../ai/vision-system.js';
+
+async function resolveLocalMediaUrl(value: string): Promise<string> {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('imageUrl must be a local qeda-media URL.');
+  }
+  if (url.protocol !== 'qeda-media:') {
+    throw new Error('Only local qeda-media URLs can be scored through imageUrl.');
+  }
+
+  let segments: string[];
+  try {
+    segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    throw new Error('The media URL contains invalid path encoding.');
+  }
+
+  const root = path.join(app.getPath('userData'), url.hostname === 'illustration'
+    ? 'illustrations'
+    : 'motion-previews');
+  let candidate: string;
+  if (url.hostname === 'illustration' && segments.length === 1 &&
+      /^[A-Za-z0-9_-]+\.(?:png|svg)$/i.test(segments[0])) {
+    candidate = path.join(root, segments[0]);
+  } else if (url.hostname === 'motion-preview' && segments.length === 2 &&
+      /^[A-Za-z0-9_-]+$/.test(segments[0]) &&
+      /^[A-Za-z0-9_-]+\.png$/i.test(segments[1])) {
+    candidate = path.join(root, segments[0], segments[1]);
+  } else {
+    throw new Error('imageUrl must refer to a generated illustration or Motion preview.');
+  }
+
+  const resolvedRoot = await fs.realpath(root);
+  const resolved = await fs.realpath(candidate);
+  if (!resolved.startsWith(`${resolvedRoot}${path.sep}`) || !(await fs.stat(resolved)).isFile()) {
+    throw new Error('The media URL does not resolve to an allowed local image.');
+  }
+  return resolved;
+}
 
 export const visionTools = {
   /**
@@ -21,7 +65,7 @@ export const visionTools = {
       'Inspect what is currently visible in an editor viewport (Studio, Motion, Trace, Workspace). ' +
       'Returns UI layout, focus area, and any visual issues detected. Use this before making edits to understand context.',
     inputSchema: z.object({
-      app: z
+      appName: z
         .enum(['studio', 'motion', 'trace', 'workspace'])
         .describe('Which editor to inspect'),
       question: z
@@ -29,8 +73,8 @@ export const visionTools = {
         .optional()
         .describe('Optional specific question to answer about the viewport'),
     }),
-    execute: async ({ app, question }) => {
-      const result = await visionSystem.analyzeViewport(app, question);
+    execute: async ({ appName, question }) => {
+      const result = await visionSystem.analyzeViewport(appName, question);
       if (!result.success) {
         return {
           success: false,
@@ -53,22 +97,31 @@ export const visionTools = {
    */
   scorePreview: tool({
     description:
-      'Score a rendered preview (3D Blender GLB, Trace SVG, video frame, etc.) against its intended design brief. ' +
+      'Score a rendered preview (3D Blender GLB, Trace SVG, video frame, illustration, Motion preview, etc.) against its intended design brief. ' +
+      'Use imageUrl for generated qeda-media://illustration/... or qeda-media://motion-preview/... images; arbitrary URLs are refused. ' +
       'Returns a match score (0–1) and specific issues to refine. Call after generation to validate.',
     inputSchema: z.object({
-      imagePath: z
-        .string()
-        .describe(
-          'Path to preview image (PNG/JPG). For Trace SVG, render to PNG first.',
-        ),
+      imagePath: z.string().optional().describe('Existing local preview image path (PNG/JPG).'),
+      imageUrl: z.string().optional().describe('Generated qeda-media:// illustration or Motion preview URL.'),
       brief: z.string().min(3).describe('What the render is supposed to be'),
       criteria: z
         .enum(['geometry', 'animation', 'styling', 'composition'])
         .optional()
         .describe('What aspect to prioritize in scoring'),
+    }).refine((input) => Boolean(input.imagePath) !== Boolean(input.imageUrl), {
+      message: 'Provide exactly one of imagePath or imageUrl.',
     }),
-    execute: async ({ imagePath, brief, criteria }) => {
-      const result = await visionSystem.scoreAsset(imagePath, brief, criteria);
+    execute: async ({ imagePath, imageUrl, brief, criteria }) => {
+      let localPath: string;
+      try {
+        localPath = imageUrl ? await resolveLocalMediaUrl(imageUrl) : imagePath!;
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      const result = await visionSystem.scoreAsset(localPath, brief, criteria);
       if (!result.success) {
         return {
           success: false,

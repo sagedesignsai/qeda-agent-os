@@ -28,8 +28,12 @@ import { PlanManager } from '../../ai/plan-manager.js';
 import { planMotionCommand, applyMotionCommand, mintMotionApprovalToken, type MotionApplyResult } from '../../../lib/motion/plan.js';
 import { diffMotionDocuments } from '../../../lib/motion/diff.js';
 import type { AgentPlanEvent } from '../../../lib/agent-plan.js';
-import type { MotionDocument } from '../../../lib/motion/types.js';
-import { getMotionProjectStore } from '../../motion/service.js';
+import type { MotionDocument, MotionSelection } from '../../../lib/motion/types.js';
+import {
+  getMotionAssetStore,
+  getMotionProjectStore,
+  getMotionRenderHost,
+} from '../../motion/service.js';
 import { MotionProjectError } from '../../motion/project-store.js';
 import { captureUsage } from '../../ai/usage-capture.js';
 import { getDb } from '../../db/client.js';
@@ -51,6 +55,8 @@ export function registerMotionCopilotHandlers({
         context: {
           projectId?: string;
           document: MotionDocument;
+          selection?: MotionSelection;
+          playheadSeconds?: number;
         };
       },
     ) => {
@@ -102,10 +108,25 @@ export function registerMotionCopilotHandlers({
 
       try {
         const modelMessages = await prepareModelMessages(messages);
-        const projectId = resolveActiveProjectId(context?.projectId);
-        const activeProject = projectId
-          ? renderProjectContext({ projectId })
+        // Motion bundle IDs are separate from Qeda's project DB IDs. Resolve
+        // only the optional Qeda context for shared project/repo tools; keep
+        // the bundle ID for Motion storage, rendering, and asset imports.
+        const qedaProjectId = resolveActiveProjectId();
+        const activeProject = qedaProjectId
+          ? renderProjectContext({ projectId: qedaProjectId })
           : undefined;
+        const assetStatusPromises = new Map<string, Promise<boolean>>();
+        const isAssetMissing = async (assetId: string): Promise<boolean> => {
+          if (!context.projectId) return false;
+          let status = assetStatusPromises.get(assetId);
+          if (!status) {
+            status = getMotionAssetStore()
+              .inspectAsset(context.projectId, assetId)
+              .then((entry) => entry.missing);
+            assetStatusPromises.set(assetId, status);
+          }
+          return status;
+        };
 
         const chain = await resolveModelChain();
         if (chain.length === 0) {
@@ -128,11 +149,25 @@ export function registerMotionCopilotHandlers({
           planManager.reset();
 
           try {
+            const renderHost = getMotionRenderHost();
             const agent = createMotionCopilotAgent({
               getDocument,
+              getSelection: () => context.selection ?? null,
+              getPlayheadSeconds: () => context.playheadSeconds ?? 0,
               apply,
+              ...(renderHost
+                ? {
+                    renderPreview: (req) =>
+                      renderHost.startStill({
+                        projectId: context.projectId ?? currentDoc.meta.id,
+                        document: getDocument(),
+                        ...req,
+                      }),
+                  }
+                : {}),
               activeProject,
-              projectId: projectId ?? undefined,
+              projectId: context.projectId ?? undefined,
+              isAssetMissing,
               target,
               broadcastChanged,
               planManager,

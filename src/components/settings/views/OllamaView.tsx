@@ -11,9 +11,15 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   CheckCircleIcon,
   AlertCircleIcon,
@@ -44,29 +50,28 @@ export function OllamaView() {
   const serverControl = useOllamaServerControl();
   const modelPull = useOllamaModelPull();
   const runningModels = useOllamaRunningModels();
+  const { checkConnection } = connection;
+  const { checkInstallation } = installation;
+  const { listModels } = models;
+  const { getRunning } = runningModels;
 
   const [showInstructions, setShowInstructions] = useState(false);
   const [pullModelInput, setPullModelInput] = useState('');
 
+  const refreshModelLists = useCallback(async () => {
+    await Promise.all([listModels(), getRunning()]);
+  }, [listModels, getRunning]);
+
   // Check installation and connection on mount
   useEffect(() => {
-    void installation.checkInstallation();
-    void connection.checkConnection();
-  }, []);
-
-  // Fetch running models when connected
-  useEffect(() => {
-    if (connection.isRunning) {
-      void runningModels.getRunning();
-    }
-  }, [connection.isRunning]);
+    void checkInstallation();
+    void (async () => {
+      if (await checkConnection()) await refreshModelLists();
+    })();
+  }, [checkInstallation, checkConnection, refreshModelLists]);
 
   const handleReconnect = async () => {
-    await connection.checkConnection();
-    if (connection.isRunning) {
-      await models.listModels();
-      await runningModels.getRunning();
-    }
+    if (await checkConnection()) await refreshModelLists();
   };
 
   const handleStartServer = async () => {
@@ -97,7 +102,7 @@ export function OllamaView() {
       toast.error('Ollama server is not running. Start it first.');
       return;
     }
-    await models.listModels();
+    await listModels();
     toast.success('Model list refreshed');
   };
 
@@ -133,18 +138,19 @@ export function OllamaView() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-amber-800">
-              Download and install Ollama from https://ollama.ai, then return here.
+              Download and install Ollama from https://ollama.ai, then return
+              here.
             </p>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => void installation.checkInstallation()}>
-                <RefreshCwIcon className="mr-2 h-4 w-4" />
-                Check Again
-              </Button>
               <Button
                 variant="outline"
                 size="sm"
-                asChild
+                onClick={() => void installation.checkInstallation()}
               >
+                <RefreshCwIcon className="mr-2 h-4 w-4" />
+                Check Again
+              </Button>
+              <Button variant="outline" size="sm" asChild>
                 <a
                   href="https://ollama.ai"
                   target="_blank"
@@ -201,7 +207,9 @@ export function OllamaView() {
                 <Button
                   size="sm"
                   onClick={handleStartServer}
-                  disabled={serverControl.isStarting || !installation.isInstalled}
+                  disabled={
+                    serverControl.isStarting || !installation.isInstalled
+                  }
                   className="bg-green-600 hover:bg-green-700"
                 >
                   {serverControl.isStarting ? (
@@ -235,11 +243,7 @@ export function OllamaView() {
                 Setup Instructions
               </Button>
 
-              <Button
-                variant="outline"
-                size="sm"
-                asChild
-              >
+              <Button variant="outline" size="sm" asChild>
                 <a
                   href="https://ollama.ai"
                   target="_blank"
@@ -362,9 +366,7 @@ export function OllamaView() {
                   : 'None running'}
               </span>
             </CardTitle>
-            <CardDescription>
-              Toggle running models on or off
-            </CardDescription>
+            <CardDescription>Toggle running models on or off</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {runningModels.isLoading && (
@@ -376,7 +378,8 @@ export function OllamaView() {
 
             {!runningModels.isLoading && runningModels.running.length === 0 && (
               <div className="rounded bg-slate-50 p-3 text-sm text-slate-600">
-                No models currently running. Start one by selecting it in the chat.
+                No models currently running. Start one by selecting it in the
+                chat.
               </div>
             )}
 
@@ -472,8 +475,8 @@ export function OllamaView() {
             </div>
 
             <p className="text-xs text-slate-500">
-              Model will download in the background. Check back later. Popular: mistral, qwen3.5:0.8b,
-              neural-chat
+              Model will download in the background. Check back later. Popular:
+              mistral, qwen3.5:0.8b, neural-chat
             </p>
           </CardContent>
         </Card>
@@ -490,7 +493,10 @@ export function OllamaView() {
           </CardHeader>
           <CardContent className="space-y-2">
             {[
-              { label: 'Pull Qwen 3.5 (lightweight)', cmd: 'ollama pull qwen3.5:0.8b' },
+              {
+                label: 'Pull Qwen 3.5 (lightweight)',
+                cmd: 'ollama pull qwen3.5:0.8b',
+              },
               { label: 'Pull Mistral', cmd: 'ollama pull mistral' },
               { label: 'Pull Neural Chat', cmd: 'ollama pull neural-chat' },
               { label: 'List all models', cmd: 'ollama list' },

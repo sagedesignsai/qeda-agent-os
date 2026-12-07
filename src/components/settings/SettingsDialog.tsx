@@ -21,10 +21,10 @@
  *    button list. It is marked with aria-current rather than role="tab",
  *    because tabs would oblige us to implement roving arrow-key focus.
  *
- * 3. All sections stay MOUNTED; inactive ones get the `hidden` attribute. This
- *    is what stops a half-typed API key from being discarded when you tab away
- *    and back, and it avoids refetching the live model list on every switch.
- *    `hidden` (not a class) keeps them out of the accessibility tree too.
+ * 3. Sections mount on first visit, then stay mounted with inactive ones hidden.
+ *    This preserves a half-typed API key without running effects for panels the
+ *    user never visits. `hidden` keeps inactive panels out of the accessibility
+ *    tree too.
  *
  * Each section saves only its own fields — `settings:save` merges rather than
  * replaces (main/ipc/handlers.ts), so sections cannot clobber each other.
@@ -36,7 +36,14 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   Dialog,
   DialogContent,
@@ -52,7 +59,6 @@ import { EmbeddingsView } from './views/EmbeddingsView';
 import { AppearanceView } from './views/AppearanceView';
 import { ComputerUseView } from './views/ComputerUseView';
 import { ApprovalsView } from './views/ApprovalsView';
-import { OfflineModelsView } from './views/OfflineModelsView';
 import { OllamaView } from './views/OllamaView';
 import { TerminalView } from './views/TerminalView';
 import { ChatGPTAccountsProvider } from './chatgpt-accounts';
@@ -62,6 +68,12 @@ import {
 } from './settings-navigation';
 import { SECTIONS, type SettingsSectionId } from './settings-sections';
 import { cn } from '@/lib/utils';
+
+const OfflineModelsView = lazy(() =>
+  import('./views/OfflineModelsView.js').then((module) => ({
+    default: module.OfflineModelsView,
+  })),
+);
 
 interface SettingsDialogProps {
   open: boolean;
@@ -78,15 +90,29 @@ export function SettingsDialog({
   initialSection,
   initialFocusId,
 }: SettingsDialogProps) {
-  const [section, setSection] = useState<SettingsSectionId>('models');
+  const [section, setSection] = useState<SettingsSectionId>(
+    () => initialSection ?? 'models',
+  );
+  const [visitedSections, setVisitedSections] = useState<
+    Set<SettingsSectionId>
+  >(() => new Set([initialSection ?? 'models']));
   const [pendingFocus, setPendingFocus] = useState<string | null>(null);
   const active = SECTIONS.find((entry) => entry.id === section) ?? SECTIONS[0];
 
   // A deep link can arrive while the dialog is already open (e.g. an error
   // action), so this watches the props rather than only the open transition.
   useEffect(() => {
-    if (!open) return;
-    if (initialSection) setSection(initialSection);
+    if (!open) {
+      const nextSection = initialSection ?? 'models';
+      setSection(nextSection);
+      setVisitedSections(new Set([nextSection]));
+      setPendingFocus(null);
+      return;
+    }
+    if (initialSection) {
+      setSection(initialSection);
+      setVisitedSections((previous) => new Set(previous).add(initialSection));
+    }
     if (initialFocusId) setPendingFocus(initialFocusId);
   }, [open, initialSection, initialFocusId]);
 
@@ -101,12 +127,20 @@ export function SettingsDialog({
     setPendingFocus(null);
   }, [pendingFocus, section]);
 
+  const visitSection = useCallback((next: SettingsSectionId) => {
+    setSection(next);
+    setVisitedSections((previous) => {
+      if (previous.has(next)) return previous;
+      return new Set(previous).add(next);
+    });
+  }, []);
+
   const goToSection = useCallback<SettingsNavigationValue['goToSection']>(
     (next, options) => {
-      setSection(next);
+      visitSection(next);
       if (options?.focusId) setPendingFocus(options.focusId);
     },
-    [],
+    [visitSection],
   );
 
   const navigation = useMemo<SettingsNavigationValue>(
@@ -138,7 +172,7 @@ export function SettingsDialog({
                         <button
                           key={id}
                           type="button"
-                          onClick={() => setSection(id)}
+                          onClick={() => visitSection(id)}
                           aria-current={isActive ? 'page' : undefined}
                           className={cn(
                             'flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
@@ -175,69 +209,88 @@ export function SettingsDialog({
                     </header>
 
                     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                      {/* All sections stay mounted; `hidden` keeps the inactive
-                          ones out of both layout and the accessibility tree.
-                          The ids give tests and e2e a stable handle to scope to
-                          a single section. */}
+                      {/* Panel wrappers keep stable ids; contents mount on first
+                          visit and remain mounted while the dialog is open. */}
                       <div
                         id="settings-panel-models"
                         hidden={section !== 'models'}
                       >
-                        <ModelsView />
+                        {visitedSections.has('models') && <ModelsView />}
                       </div>
                       <div
                         id="settings-panel-integrations"
                         hidden={section !== 'integrations'}
                       >
-                        <IntegrationsView />
+                        {visitedSections.has('integrations') && (
+                          <IntegrationsView />
+                        )}
                       </div>
                       <div
                         id="settings-panel-ollama"
                         hidden={section !== 'ollama'}
                       >
-                        <OllamaView />
+                        {visitedSections.has('ollama') && <OllamaView />}
                       </div>
                       <div
                         id="settings-panel-offline"
                         hidden={section !== 'offline'}
                       >
-                        <OfflineModelsView />
+                        {visitedSections.has('offline') && (
+                          <Suspense
+                            fallback={
+                              <div
+                                className="py-8 text-sm text-muted-foreground"
+                                role="status"
+                              >
+                                Loading Offline Models…
+                              </div>
+                            }
+                          >
+                            <OfflineModelsView />
+                          </Suspense>
+                        )}
                       </div>
                       <div
                         id="settings-panel-builder"
                         hidden={section !== 'builder'}
                       >
-                        <BuilderMcpView />
+                        {visitedSections.has('builder') && <BuilderMcpView />}
                       </div>
                       <div
                         id="settings-panel-approvals"
                         hidden={section !== 'approvals'}
                       >
-                        <ApprovalsView />
+                        {visitedSections.has('approvals') && <ApprovalsView />}
                       </div>
                       <div
                         id="settings-panel-terminal"
                         hidden={section !== 'terminal'}
                       >
-                        <TerminalView />
+                        {visitedSections.has('terminal') && <TerminalView />}
                       </div>
                       <div
                         id="settings-panel-embeddings"
                         hidden={section !== 'embeddings'}
                       >
-                        <EmbeddingsView />
+                        {visitedSections.has('embeddings') && (
+                          <EmbeddingsView />
+                        )}
                       </div>
                       <div
                         id="settings-panel-computeruse"
                         hidden={section !== 'computeruse'}
                       >
-                        <ComputerUseView />
+                        {visitedSections.has('computeruse') && (
+                          <ComputerUseView />
+                        )}
                       </div>
                       <div
                         id="settings-panel-appearance"
                         hidden={section !== 'appearance'}
                       >
-                        <AppearanceView />
+                        {visitedSections.has('appearance') && (
+                          <AppearanceView />
+                        )}
                       </div>
                     </div>
                   </div>

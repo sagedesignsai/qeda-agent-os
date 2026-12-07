@@ -60,8 +60,9 @@ produces the inverse set (by entity and action).
 - Timeline adapter maps trim windows and key ids (pure function tests).
 - Export dialog disables Export on blocking issues and lists warnings.
 - Recovery dialog appears only when the sidecar is newer.
-- Copilot plan card renders diff counts, risk, warnings, double-confirm for
-  destructive.
+- Copilot edits return as one undoable editor turn; a concurrent revision
+  produces a drift notice and preserves the user's editor copy. Preview-host
+  tests cover successful still-frame completion and write failures.
 
 Use `fireEvent`, not `userEvent` (not installed). Import
 `@testing-library/jest-dom` explicitly at the top of component test files.

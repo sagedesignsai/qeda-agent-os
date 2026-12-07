@@ -79,6 +79,7 @@ import { browserUseTools } from './browser-use.js';
 import { navigationTools } from './navigation.js';
 import { workspaceResourceTools } from './workspace-resources.js';
 import { visionTools } from './vision.js';
+import { coreIllustrationTools, coreProjectTools } from './core.js';
 import { createStudioTools } from './studio.js';
 import { createPlanTools } from './plan.js';
 import { PlanManager } from '../ai/plan-manager.js';
@@ -140,6 +141,8 @@ export const allTools = {
   ...browserUseTools,
   ...navigationTools,
   ...visionTools,
+  ...coreProjectTools,
+  ...coreIllustrationTools,
   ...studioTools,
   ...workspaceResourceTools,
   ...appKnowledgeTools,

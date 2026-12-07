@@ -36,6 +36,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability';
+import { coreToolPolicies } from './core';
 import { visionToolPolicies } from './vision';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
@@ -47,9 +48,8 @@ const t = (
   approval ? { capability, approval, reason } : { capability };
 
 export const desktopToolPolicies: ToolPolicyMap = {
-  // ── Vision (tools/vision.ts) ──────────────────────────────────────────────
-  // Read-only inspection; composed from the shared vision map so the chat
-  // policy is exhaustive over `allTools` and cannot drift from it.
+  // ── Shared core toolkit + Vision ───────────────────────────────────────────
+  ...coreToolPolicies,
   ...visionToolPolicies,
 
   // ── Clipboard ──────────────────────────────────────────────────────────────

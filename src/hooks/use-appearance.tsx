@@ -3,18 +3,17 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { useTheme } from 'next-themes';
 import {
-  AppearanceState,
-  DEFAULT_PRESET_ID,
   getPreset,
   loadAppearance,
   mergeTokens,
   saveAppearance,
-  ThemeTokens,
 } from '@/lib/theme-presets';
+import type { AppearanceState } from '@/lib/theme-presets';
 
 interface AppearanceContextValue {
   state: AppearanceState;
@@ -25,6 +24,14 @@ interface AppearanceContextValue {
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
+
+const APPEARANCE_PERSIST_DEBOUNCE_MS = 180;
+
+interface PendingAppearanceWrite {
+  state: AppearanceState;
+  mode: 'light' | 'dark';
+  background: string;
+}
 
 function toHex(color: string): string {
   try {
@@ -66,14 +73,37 @@ function applyAppearance(state: AppearanceState): void {
   style.textContent = css;
 }
 
-export function AppearanceProvider({ children }: { children: React.ReactNode }) {
+export function AppearanceProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const [state, setState] = useState<AppearanceState>(loadAppearance);
   const { resolvedTheme } = useTheme();
+  const pendingWrite = useRef<PendingAppearanceWrite | null>(null);
+  const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     applyAppearance(state);
-    saveAppearance(state);
   }, [state]);
+
+  const flushPersistence = useCallback(() => {
+    if (writeTimer.current !== null) {
+      clearTimeout(writeTimer.current);
+      writeTimer.current = null;
+    }
+    const write = pendingWrite.current;
+    pendingWrite.current = null;
+    if (!write) return;
+
+    saveAppearance(write.state);
+    void window.electron.ipc
+      .invoke('theme:save', {
+        mode: write.mode,
+        background: write.background,
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const preset = getPreset(state.presetId);
@@ -81,15 +111,29 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
       resolvedTheme === 'light'
         ? mergeTokens(preset.light, state.overrides.light)
         : mergeTokens(preset.dark, state.overrides.dark);
-    const background = toHex(tokens.background);
-    const mode = resolvedTheme === 'light' ? 'light' : 'dark';
-    window.electron.ipc
-      .invoke('theme:save', { mode, background })
-      .catch(() => {});
-  }, [state, resolvedTheme]);
+    pendingWrite.current = {
+      state,
+      mode: resolvedTheme === 'light' ? 'light' : 'dark',
+      background: toHex(tokens.background),
+    };
+    if (writeTimer.current !== null) clearTimeout(writeTimer.current);
+    writeTimer.current = setTimeout(
+      flushPersistence,
+      APPEARANCE_PERSIST_DEBOUNCE_MS,
+    );
+
+    return () => {
+      if (writeTimer.current !== null) {
+        clearTimeout(writeTimer.current);
+        writeTimer.current = null;
+      }
+    };
+  }, [state, resolvedTheme, flushPersistence]);
+
+  useEffect(() => () => flushPersistence(), [flushPersistence]);
 
   const setPreset = useCallback((id: string) => {
-    setState((prev) => ({ presetId: id, overrides: {} }));
+    setState({ presetId: id, overrides: {} });
   }, []);
 
   const setOverride = useCallback(
@@ -126,6 +170,7 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
 
 export function useAppearance(): AppearanceContextValue {
   const ctx = useContext(AppearanceContext);
-  if (!ctx) throw new Error('useAppearance must be used within AppearanceProvider');
+  if (!ctx)
+    throw new Error('useAppearance must be used within AppearanceProvider');
   return ctx;
 }

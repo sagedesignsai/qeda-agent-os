@@ -3,85 +3,72 @@
 **Phase:** 1.5 (contract), 3 (UI)
 **Dependencies:** `op-contract-v2.md`, `document-model-v4.md`, `persistence.md`
 **Master spec:** §13.1–§13.6, §13.8–§13.10
-**Goal:** the agent contract — a planning and editing assistant that proposes
-edits, never applies them without explicit user approval, and calls the same ops
-as the UI.
+**Goal:** the agent contract — an editing copilot that reads the project,
+plans multi-step work, and applies atomic op batches directly to the active
+document copy (one undoable turn, conflict-guarded on save), calling the same
+ops as the UI.
 
 ## What the copilot is
 
-A planning and editing assistant, not an autonomous editor. It reads the project,
-proposes changes, explains them, and applies them only after the user approves.
-It cannot silently mutate the document, run shell commands, access the
-filesystem, or call arbitrary tools. Every action it can take has a manual UI
-equivalent.
+A scene-editing copilot inside Motion. It reads the project, plans when useful,
+and applies op batches directly through the op registry (`applyMotionCommand`).
+Every scene action it can take routes through the same op layer the UI uses.
+In addition to its Motion scene tools, it has access to the shared core
+toolkit (project context, web search, vision preview scoring, illustration).
 
 ## Tools
 
-Exactly these tools; each is a thin wrapper over the same services the UI uses.
+Motion-specific tools (each a thin wrapper over the same services the UI uses):
 
 | Tool | Purpose | Mutates? |
 | --- | --- | --- |
-| `motion.describe` | Engine manifest: node types, ops, JSON Schemas, schema version, contract version. | No |
-| `motion.getDocument` | Document, optionally scoped to a scene or node subtree. | No |
-| `motion.getContext` | Selection, active scene, playhead, work area, warnings, recent edits, project summary. | No |
-| `motion.query` | Search nodes, assets, clips, tracks, keyframes by id/name/type/property. | No |
-| `motion.plan` | Validate a proposed op batch; return preview, diff, risk, warnings, baseRevision. | No |
-| `motion.apply` | Apply a previously planned batch, guarded by plan id, base revision, approval. | Yes |
-| `motion.focus` | Select a scene/node/asset and move the playhead (UI-only). | No |
-| `motion.importAsset` | Import files through the asset service; returns descriptors. | No (until `asset.add` planned) |
-| `motion.lint` | Document issues without changing anything. | No |
-| `motion.recipe` | List recipes or expand a recipe into primitive ops for planning. | No |
-| `motion.render` | Start an export job after preflight and explicit user action. | No (writes a render file) |
+| `getMotionCapability` | Compact engine manifest (full dump on `include: 'manifest'`), composition patterns, recipes, and `copilot-contract.md`. | No |
+| `motion.inspect` | Scoped document read (`context`, `scene`, `node`, `search`), capped to 50 items. | No |
+| `motion.asset.search` | Search downloadable model catalogs (Poly Haven or Sketchfab); returns license and attribution. | No |
+| `motion.asset.variants` | List supported GLB variants and license details for a catalog result. | No |
+| `motion.asset.import` | Download and register the explicitly selected model in the current Motion bundle. | Yes |
+| `motion.scene.director` | Add, update, remove, or reparent scene nodes in an atomic batch. | Yes |
+| `motion.scene.keyframe` | Add/update/remove keyframes on animation channels (seconds, not frames). | Yes |
+| `motion.node.builder` | Create configured nodes from registered node types. | Yes |
+| `motion.procedural.model` | Generate bounded procedural geometry (array, radial, grid, scatter, curve). | Yes |
+| `motion.environment` | Configure scene environment, sky, lighting, and fog. | Yes |
+| `motion.motion.bake` | Import/bake motion tracks (e.g. Blender track data). | Yes |
+| `applyMotionRecipe` | Expand and apply a built-in recipe (`product-hero`, `stinger-3d`, `data-viz`). | Yes |
+| `worldbuilder.generateFromLocation` | Fetch terrain/elevation data and generate a site in the scene. | Yes |
+| `worldbuilder.swapModelPool` | Swap models in a generated worldbuilder pool. | Yes |
+| `buildModel` | Delegate a multi-part hero asset to the Model Builder subagent and import as ops. | Yes |
+| `lintMotionProject` | Preflight checks (blocking issues and warnings) without changing anything. | No |
+| `renderMotionPreview` | Render a still PNG frame via the hidden export window and return a `qeda-media://motion-preview/...` URL. | No |
+| `createPlan` / `updatePlanItem` | Optional turn checklist for multi-step builds. | No (turn UI only) |
 
-`motion.getDocument` scope: `summary | scene | node | selection`, with optional
-`sceneId`, `nodeId`, `includeAssets`, `includeBrand`, `includeTimeline`.
-Summary returns metadata, scene list, node/asset counts, warnings, active scene
-id. Scene returns nodes, timeline summary, clip names. Node returns the node,
-ancestors/children, animated channels. Selection returns the current selection
-and surrounding context.
-
-`motion.query` is read-only and returns compact results. Filters:
-`{ kind: 'node', sceneId, type }`, `{ kind: 'asset', missing: true }`,
-`{ kind: 'channel', targetId }`.
-
-`motion.lint` returns `MotionLintIssue[]` with `severity`, `code`, `message`,
-`sceneId?`, `nodeId?`, `assetId?`, `fix?` (label + ops). The copilot must call
-`motion.lint` before proposing a plan; a plan with lint errors is rejected by
-`motion.plan`.
-
-`motion.recipe`: `list` returns metadata; `expand` returns primitive ops for a
-recipe id + target + options.
-
-`motion.render` is explicit — the copilot can prepare an export plan and ask for
-confirmation, but cannot start a render without the user clicking Export.
-
-## Plan lifecycle
+## Direct-apply lifecycle
 
 ```
 User instruction
-  → getContext → getDocument(scope: scene) → query → lint
-  → plan({ summary, ops })
-  → engine validates ops, applies to clone, diff, risk, warnings, baseRevision
-  → UI plan card (summary, changes, risk, warnings, preview)
-  → Cancel → discard, no mutation
-  → Apply → (destructive? second confirm) → apply({ planId, baseRevision })
-  → revision guard → apply ops → new revision → one undo entry
+  → getMotionCapability (if new scene) → motion.inspect (if editing existing nodes)
+  → (optional) motion.asset.search → motion.asset.variants → motion.asset.import
+  → (optional) createPlan
+  → direct op tools (motion.scene.director, keyframe, node.builder, procedural.model, etc.)
+     → applied atomically to turn's in-memory document copy
+  → lintMotionProject → renderMotionPreview (+ optional scorePreview)
+  → main saves document with expectedRevision guard
+     ├── revision matches → motion:document-changed pushed to editor (one undo entry)
+     └── revision conflict → motion-copilot:drift emitted; user's editor copy wins
 ```
 
-Plan card: one-sentence summary, "what will change" grouped by scene/node, diff
-counts, risk badge (Safe/Changes/Destructive), warnings, optional preview (still
-or low-res loop; Phase 3), buttons Apply/Cancel/Show me/Why.
-
-Approval rules:
-- Every plan requires explicit Apply. No auto-apply, no "apply all", no timeout.
-- Destructive plans require a second confirmation naming entities and counts.
-- The agent cannot set `approved`, `confirmedDestructive`, or `approvalToken`.
-  Stripped from tool input; added by the renderer on Apply.
-- A plan is single-use and expires after 10 minutes.
-- If the document revision changed since the plan, `apply` fails with
-  `MOTION_REVISION_CONFLICT`. The copilot re-reads context and re-plans; it
-  must not retry blindly.
-- Applying a plan creates one undo entry, even with 40 ops.
+Rules:
+- No plan card or approval pause in the copilot turn: `motion.scene.director` is
+  classified `destructive` with an explicit `not-applicable` override so
+  the editor records one undoable turn and a save conflict preserves the
+  user's copy.
+- Applying a turn's mutations creates one undo entry in the editor store.
+- If the document revision changed while the copilot was working, the main
+  process emits `motion-copilot:drift` and keeps the user's editor copy.
+- Motion's marketplace currently supports Poly Haven and Sketchfab models.
+  Poly Pizza is not yet supported by Motion's own asset client or these tools.
+- Keep provider, creator, license, attribution, and source-page details when
+  reporting imported assets. Do not imply an asset was placed unless a scene
+  node referencing its returned `assetId` was also added.
 
 ## Context assembly
 
@@ -108,16 +95,15 @@ to narrow scope.
 ## Prompt and behavior rules
 
 System prompt encodes:
-- "You are a motion design copilot inside Qeda. You propose edits, you do not
-  apply them."
+- "You are a motion design copilot inside Qeda. You directly modify the scene
+  using your op tools."
 - "Use the op registry. Never invent an op, node type, or property."
 - "Prefer small, reversible changes. Explain the creative intent."
-- "Ask before destructive changes."
+- "Call `motion.inspect` before editing existing nodes. Never invent asset ids,
+  node ids, or clip ids."
 - "If the user's request is ambiguous, ask one clarifying question or propose
   two directions."
-- "Do not claim a render exists unless `motion.render` returned a completed
-  job."
-- "Do not invent asset ids, node ids, or clip ids. Query first."
+- "Do not claim a visual check unless `renderMotionPreview` returned a frame."
 - "If lint reports an error, fix it or explain why you cannot."
 - "Keep summaries short; the diff is the detail."
 
@@ -156,13 +142,12 @@ within 10s is a failure — review those transcripts first.
 
 ## Acceptance criteria
 
-- The copilot cannot change the document without `motion.apply`.
-- Every plan has a diff, risk, warnings, and `baseRevision`.
-- A destructive plan requires two user actions.
-- A stale plan is rejected, not merged.
+- The copilot can only mutate the document through the op registry (`applyMotionCommand`).
+- If the editor's document revision advanced during a turn, the save is rejected
+  with `motion-copilot:drift` and the user's copy is kept.
 - The copilot can complete "add a call to action" and "fix the timing" on the
-  starter project without inventing ids.
-- The copilot can explain why export is blocked using `motion.lint`/preflight.
+  starter project without inventing ids (via `motion.inspect`).
+- The copilot can explain why export is blocked using `lintMotionProject`.
 - With the copilot disabled, every one of those tasks is still possible by
   hand.
 

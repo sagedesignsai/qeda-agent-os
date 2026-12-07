@@ -67,6 +67,20 @@ describe('Motion editor shell', () => {
     expect(screen.getByText('Live scene · scrubbing updates the preview')).toBeInTheDocument();
   });
 
+  it('keeps the new-session action beside close in a single Copilot header', () => {
+    render(<MotionEditor canUndo={false} canRedo={false} motionProject={mockMotionProject} />);
+
+    const newSessionButton = screen.getByRole('button', { name: 'New session' });
+    const closeButton = screen.getByRole('button', {
+      name: 'Close Motion Copilot',
+    });
+
+    expect(newSessionButton.parentElement).toBe(closeButton.parentElement);
+    expect(
+      screen.queryByText('AI assistant for scene ops, keyframes, animation, and assets.'),
+    ).not.toBeInTheDocument();
+  });
+
   it('selects a scene track and edits it through the Motion op registry', () => {
     render(<MotionEditor canUndo={false} canRedo={false} motionProject={mockMotionProject} />);
 

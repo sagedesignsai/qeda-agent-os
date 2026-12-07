@@ -11,21 +11,25 @@
  * gives a new tool a classification the day it is added.
  *
  * Safety model:
- *   - Every scene tool applies an op batch to the currently open document. The
+ *   - `motion.scene.director` can remove or reparent nodes, so its capability is
+ *     `destructive` with an explicit `not-applicable` override: changes apply
+ *     directly as one undoable editor turn and a save conflict keeps the
+ *     user's copy.
+ *   - Other scene tools apply an op batch to the currently open document. The
  *     editor shows the change and undo reverses it, so these are `write-local`
  *     and auto-approved — the same treatment as Studio's timeline edits.
  *   - `buildModel` runs the Model Builder subagent and imports its package as
  *     ordinary undoable ops, matching the chat agent's treatment of subagents:
  *     `write-local` with an explicit `not-applicable` override.
- *   - `worldbuilder.generateFromLocation` also fetches terrain/elevation data,
- *     but the part worth classifying is the document mutation it produces.
- *   - Verification tools are reads. `renderMotionPreview` is a read that
- *     deliberately fails (no offscreen renderer in this build) so an agent can
- *     never mistake a stand-in for a visual check.
+ *   - `worldbuilder.generateFromLocation` fetches terrain/elevation data over
+ *     the network before mutating the scene, so it is classified `network`
+ *     (auto-run).
+ *   - Verification tools are reads (`lintMotionProject`, `renderMotionPreview`).
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
 import { createApprovalPolicy, type ToolPolicyMap } from '../capability';
+import { coreToolPolicies } from './core';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -38,17 +42,24 @@ const t = (
 export const motionToolPolicies: ToolPolicyMap = {
   // ── Scene authoring (tools/motion.ts) ──────────────────────────────────────
   // Op batches applied to the open document: visible in the editor, undoable.
-  'motion.scene.director': t('write-local'),
+  'motion.scene.director': t(
+    'destructive',
+    'not-applicable',
+    'Applied directly; the editor document is one undoable turn and a save conflict keeps the user’s copy.',
+  ),
   'motion.environment': t('write-local'),
   'motion.scene.keyframe': t('write-local'),
   'motion.node.builder': t('write-local'),
   'motion.procedural.model': t('write-local'),
   'motion.motion.bake': t('write-local'),
+  'motion.asset.search': t('network'),
+  'motion.asset.variants': t('network'),
+  'motion.asset.import': t('network'),
 
   // ── Worldbuilding (tools/worldbuilder.ts) ──────────────────────────────────
-  // Generating a site also fetches terrain data; the result is a scene change,
-  // which is the part the user can see and undo.
-  'worldbuilder.generateFromLocation': t('write-local'),
+  // Generating a site fetches terrain/elevation data over the network before
+  // producing an undoable scene change.
+  'worldbuilder.generateFromLocation': t('network'),
   'worldbuilder.swapModelPool': t('write-local'),
 
   // ── Recipes (tools/motion-recipe-tool.ts) ──────────────────────────────────
@@ -56,6 +67,7 @@ export const motionToolPolicies: ToolPolicyMap = {
 
   // ── Capability + verification ──────────────────────────────────────────────
   getMotionCapability: t('read'),
+  'motion.inspect': t('read'),
   lintMotionProject: t('read'),
   renderMotionPreview: t('read'),
 
@@ -71,6 +83,9 @@ export const motionToolPolicies: ToolPolicyMap = {
   // ── Planning (tools/plan.ts) ───────────────────────────────────────────────
   createPlan: t('write-local'),
   updatePlanItem: t('write-local'),
+
+  // ── Shared core toolkit (tools/core.ts) ────────────────────────────────────
+  ...coreToolPolicies,
 };
 
 /**

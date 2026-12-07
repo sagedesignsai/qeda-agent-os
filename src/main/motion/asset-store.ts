@@ -466,34 +466,68 @@ export class MotionAssetStore {
 
   async inspectAssets(projectId: string): Promise<Array<{ assetId: string; missing: boolean; hashMatches: boolean }>> {
     const opened = await this.projects.openProject(projectId);
-    return Promise.all(opened.document.assets.map(async (asset) => {
-      if (asset.hash === 'builtin') return { assetId: asset.id, missing: false, hashMatches: true };
-      if (asset.kind === 'image-sequence') {
-        try {
-          const root = await fs.realpath(this.projects.getProjectDirectory(projectId));
-          const framesDirectory = path.resolve(root, ...asset.path.split('/'));
-          if (!isInside(root, framesDirectory) || !asset.frameCount) return { assetId: asset.id, missing: true, hashMatches: false };
-          const extension = path.extname(asset.sourceName ?? '');
-          const aggregate = createHash('sha256');
-          for (let index = 0; index < asset.frameCount; index += 1) {
-            const framePath = await fs.realpath(path.join(framesDirectory, `frame-${String(index + 1).padStart(6, '0')}${extension}`));
-            if (!isInside(root, framePath)) throw new Error('Frame escaped project bundle.');
-            aggregate.update(await hashFile(framePath));
-          }
-          return { assetId: asset.id, missing: false, hashMatches: aggregate.digest('hex') === asset.hash };
-        } catch {
+    return Promise.all(
+      opened.document.assets.map((asset) => this.inspectAssetRecord(projectId, asset)),
+    );
+  }
+
+  async inspectAsset(
+    projectId: string,
+    assetId: string,
+  ): Promise<{ assetId: string; missing: boolean; hashMatches: boolean }> {
+    const opened = await this.projects.openProject(projectId);
+    const asset = opened.document.assets.find((entry) => entry.id === assetId);
+    if (!asset) return { assetId, missing: true, hashMatches: false };
+    return this.inspectAssetRecord(projectId, asset);
+  }
+
+  private async inspectAssetRecord(
+    projectId: string,
+    asset: MotionAsset,
+  ): Promise<{ assetId: string; missing: boolean; hashMatches: boolean }> {
+    if (asset.hash === 'builtin') {
+      return { assetId: asset.id, missing: false, hashMatches: true };
+    }
+    if (asset.kind === 'image-sequence') {
+      try {
+        const root = await fs.realpath(this.projects.getProjectDirectory(projectId));
+        const framesDirectory = path.resolve(root, ...asset.path.split('/'));
+        if (!isInside(root, framesDirectory) || !asset.frameCount) {
           return { assetId: asset.id, missing: true, hashMatches: false };
         }
-      }
-      const resolved = await this.resolveAsset(projectId, asset.id);
-      if (!resolved) return { assetId: asset.id, missing: true, hashMatches: false };
-      try {
-        const actualHash = await hashFile(resolved.path);
-        return { assetId: asset.id, missing: false, hashMatches: actualHash === asset.hash };
+        const extension = path.extname(asset.sourceName ?? '');
+        const aggregate = createHash('sha256');
+        for (let index = 0; index < asset.frameCount; index += 1) {
+          const framePath = await fs.realpath(
+            path.join(
+              framesDirectory,
+              `frame-${String(index + 1).padStart(6, '0')}${extension}`,
+            ),
+          );
+          if (!isInside(root, framePath)) throw new Error('Frame escaped project bundle.');
+          aggregate.update(await hashFile(framePath));
+        }
+        return {
+          assetId: asset.id,
+          missing: false,
+          hashMatches: aggregate.digest('hex') === asset.hash,
+        };
       } catch {
         return { assetId: asset.id, missing: true, hashMatches: false };
       }
-    }));
+    }
+    const resolved = await this.resolveAsset(projectId, asset.id);
+    if (!resolved) return { assetId: asset.id, missing: true, hashMatches: false };
+    try {
+      const actualHash = await hashFile(resolved.path);
+      return {
+        assetId: asset.id,
+        missing: false,
+        hashMatches: actualHash === asset.hash,
+      };
+    } catch {
+      return { assetId: asset.id, missing: true, hashMatches: false };
+    }
   }
 
   async relinkAsset(projectId: string, assetId: string, sourcePath: string, allowDifferentHash = false): Promise<{ path: string; hash: string; byteSize: number; mimeType: string; matches: boolean }> {

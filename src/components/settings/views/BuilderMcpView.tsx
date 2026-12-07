@@ -73,7 +73,6 @@ import type {
   McpServerStatus,
   McpServerPreset,
   BuilderEngine,
-  ServiceStatus,
 } from '@/main/ipc/channels';
 import {
   DEFAULT_BUILDER_MAX_STEPS,
@@ -710,7 +709,7 @@ function PresetGallery({
 // ─── Main view ────────────────────────────────────────────────────────────────
 
 export function BuilderMcpView() {
-  const { snapshot, saving, save } = useSettingsStore();
+  const { snapshot, saving, save, services, loadServices } = useSettingsStore();
 
   const [engine, setEngine] = useState<BuilderEngine>('local');
   const [acpCommand, setAcpCommand] = useState('');
@@ -748,23 +747,16 @@ export function BuilderMcpView() {
     );
   }, [snapshot]);
 
-  // Load live service status so the E2B key presence badge stays fresh.
+  // Load live service status through the dialog-scoped shared request.
   useEffect(() => {
-    let cancelled = false;
-    window.electron.ipc
-      .invoke<ServiceStatus[]>('services:list')
-      .then((list) => {
-        if (!cancelled) {
-          const e2b = list.find((s) => s.id === 'e2b');
-          setE2bApiKeySet(Boolean(e2b?.configured));
-        }
-        return list;
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void loadServices().catch(() => undefined);
+  }, [loadServices]);
+
+  useEffect(() => {
+    if (!services) return;
+    const e2b = services.find((service) => service.id === 'e2b');
+    setE2bApiKeySet(Boolean(e2b?.configured));
+  }, [services]);
 
   // Load live statuses
   useEffect(() => {

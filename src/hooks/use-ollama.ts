@@ -17,36 +17,40 @@ export interface UseOllamaOptions {
 
 export function useOllamaConnection(options?: UseOllamaOptions) {
   const invoke = useIpcInvoke();
+  const baseURL = options?.baseURL;
   const [isLoading, setIsLoading] = useState(false);
   const [isRunning, setIsRunning] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const checkConnection = useCallback(async () => {
+  const checkConnection = useCallback(async (): Promise<boolean> => {
     setIsLoading(true);
     setError(null);
     try {
       const result = await invoke<{ isRunning: boolean; error?: string }>(
         'ollama:check-connection',
         {
-          baseURL: options?.baseURL,
+          baseURL,
         },
       );
       setIsRunning(result.isRunning);
       if (result.error) setError(result.error);
+      return result.isRunning;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message);
       setIsRunning(false);
+      return false;
     } finally {
       setIsLoading(false);
     }
-  }, [invoke, options?.baseURL]);
+  }, [invoke, baseURL]);
 
   return { isLoading, isRunning, error, checkConnection };
 }
 
 export function useOllamaModels(options?: UseOllamaOptions) {
   const invoke = useIpcInvoke();
+  const baseURL = options?.baseURL;
   const [isLoading, setIsLoading] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export function useOllamaModels(options?: UseOllamaOptions) {
       const result = await invoke<{ models: string[]; error?: string }>(
         'ollama:list-models',
         {
-          baseURL: options?.baseURL,
+          baseURL,
         },
       );
       setModels(result.models);
@@ -70,7 +74,7 @@ export function useOllamaModels(options?: UseOllamaOptions) {
     } finally {
       setIsLoading(false);
     }
-  }, [invoke, options?.baseURL]);
+  }, [invoke, baseURL]);
 
   return { isLoading, models, error, listModels };
 }
@@ -85,7 +89,10 @@ export function useOllamaSetupInstructions() {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await invoke<string>('ollama:get-setup-instructions', undefined);
+      const result = await invoke<string>(
+        'ollama:get-setup-instructions',
+        undefined,
+      );
       setInstructions(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -148,7 +155,8 @@ export function useOllamaServerControl() {
       }
       return result.success;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to start Ollama';
+      const message =
+        err instanceof Error ? err.message : 'Failed to start Ollama';
       setStartError(message);
       return false;
     } finally {
@@ -165,31 +173,35 @@ export function useOllamaModelPull() {
   const [pullError, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
 
-  const pullModel = useCallback(async (modelId: string) => {
-    setIsPulling(true);
-    setError(null);
-    setProgress(null);
-    try {
-      const result = await invoke<{
-        success: boolean;
-        modelId?: string;
-        progress?: string;
-        error?: string;
-      }>('ollama:pull-model', { modelId });
-      if (result.success) {
-        setProgress(result.progress || `Pulling ${modelId}...`);
-      } else {
-        setError(result.error || 'Failed to pull model');
+  const pullModel = useCallback(
+    async (modelId: string) => {
+      setIsPulling(true);
+      setError(null);
+      setProgress(null);
+      try {
+        const result = await invoke<{
+          success: boolean;
+          modelId?: string;
+          progress?: string;
+          error?: string;
+        }>('ollama:pull-model', { modelId });
+        if (result.success) {
+          setProgress(result.progress || `Pulling ${modelId}...`);
+        } else {
+          setError(result.error || 'Failed to pull model');
+        }
+        return result.success;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to pull model';
+        setError(message);
+        return false;
+      } finally {
+        setIsPulling(false);
       }
-      return result.success;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to pull model';
-      setError(message);
-      return false;
-    } finally {
-      setIsPulling(false);
-    }
-  }, [invoke]);
+    },
+    [invoke],
+  );
 
   return { isPulling, pullError, progress, pullModel };
 }

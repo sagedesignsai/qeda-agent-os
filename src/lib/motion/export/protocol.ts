@@ -32,6 +32,8 @@ export type MotionRenderProgress = {
 
 export type MotionRenderJobPayload = {
   jobId: string;
+  mode?: 'video' | 'still';
+  stillTime?: number;
   document: MotionDocument;
   settings: Pick<MotionExportSettings, 'width' | 'height' | 'fps' | 'bitrate' | 'extension'> & {
     container: MotionExportContainer;
@@ -39,6 +41,13 @@ export type MotionRenderJobPayload = {
   };
   range: MotionRenderRange;
   frameCount: number;
+};
+
+export type MotionPreviewFramePayload = {
+  jobId: string;
+  data: Uint8Array;
+  width: number;
+  height: number;
 };
 
 export type MotionExportChunk = { jobId: string; data: Uint8Array; position: number };
@@ -104,4 +113,33 @@ export function parseMotionExportFailure(value: unknown): MotionExportJobRef & {
   const message = (value as { message?: unknown }).message;
   const trimmed = typeof message === 'string' ? message.trim().slice(0, 2000) : '';
   return { jobId, message: trimmed || 'The export renderer failed.' };
+}
+
+export function parseMotionPreviewFrame(value: unknown): MotionPreviewFramePayload {
+  const jobId = jobIdOf(value);
+  const { data, width, height } = value as {
+    data?: unknown;
+    width?: unknown;
+    height?: unknown;
+  };
+  if (!(data instanceof Uint8Array) || data.byteLength === 0) {
+    throw new MotionExportProtocolError(
+      'Preview frame data must be a non-empty Uint8Array.',
+      'MOTION_PREVIEW_FRAME_INVALID',
+    );
+  }
+  if (
+    !Number.isInteger(width) ||
+    (width as number) < 1 ||
+    (width as number) > 8192 ||
+    !Number.isInteger(height) ||
+    (height as number) < 1 ||
+    (height as number) > 8192
+  ) {
+    throw new MotionExportProtocolError(
+      'Preview frame dimensions must be integers between 1 and 8192.',
+      'MOTION_PREVIEW_FRAME_INVALID',
+    );
+  }
+  return { jobId, data, width: width as number, height: height as number };
 }

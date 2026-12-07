@@ -57,8 +57,10 @@ document has changed since (`MOTION_REVISION_CONFLICT`).
 `preview` is a full document (the UI needs to render it). The copilot tool
 result may omit it and return `diff` + counts.
 
-`requiresApproval` only controls the second confirmation; every plan still needs
-an explicit Apply in the copilot UI.
+For editor flows that present a plan card, `requiresApproval` controls its
+additional destructive confirmation. The Motion Copilot does not present a
+plan card: its tools apply op batches directly to the turn copy, with undo and
+save-revision conflict protection as described below.
 
 ## Diff
 
@@ -192,8 +194,13 @@ message and keeps the document unchanged.
 - `approvalToken` is minted by the editor store when a plan is presented to the
   user, bound to `planId` + `baseRevision`, and never returned to the model. It
   is not part of `MotionPlan`, not a document field, not persisted. The
-  copilot's `motion.apply` schema has no token field; the renderer attaches it
-  on Apply.
+  `motion.scene.director` / `motion.node.builder` / etc. apply ops directly via
+  `applyMotionCommand` using a main-process minted approval token.
+- The op engine still supports plan-card approval for editor flows. Motion
+  Copilot uses its direct-apply path: tools apply atomically to the turn's
+  document copy with a main-process minted token, without a separate approval
+  pause. The editor records the resulting turn as one undo step, and the save
+  revision guard preserves concurrent user edits.
 - `force: true` accepted only from the editor UI after showing the diff. Stripped
   from copilot tool inputs.
 - A plan is single-use. Re-applying → `MOTION_PLAN_CONSUMED`.
@@ -239,10 +246,12 @@ marks aliases like `timeline.setLoop`.
 - Unknown parameters are rejected, not ignored.
 - A batch with one invalid op leaves the document unchanged.
 - No-op batches do not increment revision or create history.
-- A destructive op is held for approval in the store and by the copilot.
+- Destructive ops are risk-classified by the engine. The Motion Copilot's
+  direct-apply policy does not add an approval pause; its undo and save-conflict
+  behavior is described above.
 - A stale plan is rejected with `MOTION_REVISION_CONFLICT`.
 - Applying a 40-op plan creates one undo entry.
-- `motion.describe` returns JSON Schema for every op and node type.
+- `getMotionCapability` returns the engine manifest summary (and full JSON Schemas on demand).
 - `recipe.apply` expands to primitive ops and is not stored in the document.
 
 ## Files to touch

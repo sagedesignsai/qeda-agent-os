@@ -46,6 +46,19 @@ describe('motion copilot policy', () => {
     const drift = policyDrift(motionToolPolicies, Object.keys(tools));
     expect(drift.unclassified).toEqual([]);
     expect(drift.stale).toEqual([]);
+
+    expect(motionToolPolicies['motion.scene.director']).toEqual(
+      expect.objectContaining({
+        capability: 'destructive',
+        approval: 'not-applicable',
+        reason: expect.any(String),
+      }),
+    );
+    expect(motionToolPolicies['worldbuilder.generateFromLocation']).toEqual(
+      expect.objectContaining({
+        capability: 'network',
+      }),
+    );
   });
 
   it('runs undoable scene edits without approval', () => {
@@ -86,6 +99,18 @@ describe('motion copilot policy', () => {
         toolCall: { toolName: 'buildModel', dynamic: false },
       }),
     ).toBe('not-applicable');
+
+    expect(
+      motionCopilotApprovalPolicy({
+        toolCall: { toolName: 'getProjectContext', dynamic: false },
+      }),
+    ).toBe('not-applicable');
+
+    expect(
+      motionCopilotApprovalPolicy({
+        toolCall: { toolName: 'illustrate', dynamic: false },
+      }),
+    ).toBe('not-applicable');
   });
 
   it('fails closed on an unclassified tool', () => {
@@ -99,7 +124,24 @@ describe('motion copilot policy', () => {
     );
   });
 
-  it('keeps the agent at or under 15 tools', () => {
-    expect(Object.keys(tools).length).toBeLessThanOrEqual(15);
+  it('keeps the agent tool set bounded, including remote asset tools', () => {
+    expect(Object.keys(tools).length).toBeLessThanOrEqual(35);
+  });
+
+  it('returns a compact getMotionCapability payload (< 25 KB) by default', async () => {
+    const compact = await tools.getMotionCapability.execute!(
+      { query: 'product hero', include: 'compact' },
+      { toolCallId: 'cap-1', messages: [], context: undefined as never },
+    );
+    const compactBytes = Buffer.byteLength(JSON.stringify(compact), 'utf-8');
+    expect(compactBytes).toBeLessThan(25_000);
+    expect((compact as { manifest: { counts?: unknown } }).manifest.counts).toBeDefined();
+
+    const full = await tools.getMotionCapability.execute!(
+      { query: 'product hero', include: 'manifest' },
+      { toolCallId: 'cap-2', messages: [], context: undefined as never },
+    );
+    const fullBytes = Buffer.byteLength(JSON.stringify(full), 'utf-8');
+    expect(fullBytes).toBeGreaterThan(compactBytes);
   });
 });

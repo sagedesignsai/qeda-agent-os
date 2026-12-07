@@ -19,22 +19,32 @@ import { resolveModel } from './provider.js';
 import { createMotionTools, type MotionToolContext } from '../tools/motion.js';
 import { createModelBuilderSubagentTool } from '../tools/model-builder-subagent.js';
 import { createMotionCapabilityTool } from '../tools/motion-capability-tool.js';
+import { createMotionInspectTool } from '../tools/motion-inspect-tool.js';
+import { createMotionAssetTools } from '../tools/motion-assets.js';
 import { createMotionRecipeTool } from '../tools/motion-recipe-tool.js';
-import { createMotionVerifyTool } from '../tools/motion-verify-tool.js';
+import {
+  createMotionVerifyTool,
+  type MotionVerifyContext,
+} from '../tools/motion-verify-tool.js';
 import { createWorldbuilderTools } from '../tools/worldbuilder.js';
 import { createPlanTools } from '../tools/plan.js';
+import { CORE_AGENT_GUIDE, coreAgentTools } from '../tools/core.js';
 import { motionCopilotApprovalPolicy } from '../tools/policies/motion.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
-import type { MotionDocument } from '../../lib/motion/types';
+import type { MotionDocument, MotionSelection } from '../../lib/motion/types';
 import { describeMotionEngine } from '../../lib/motion/engine-contract.js';
 
 export interface MotionCopilotAgentOptions {
   getDocument: () => MotionDocument;
+  getSelection?: () => MotionSelection;
+  getPlayheadSeconds?: () => number;
   apply: MotionToolContext['apply'];
+  renderPreview?: MotionVerifyContext['renderPreview'];
   activeProject?: string;
   /** Real project id for staging generated GLBs into the project bundle. */
   projectId?: string;
+  isAssetMissing?: (assetId: string) => Promise<boolean>;
   target?: ModelTarget;
   broadcastChanged?: () => void;
   planManager?: PlanManager;
@@ -79,9 +89,15 @@ ${projectContext}
 ${engineInfo}
 
 The full node/op manifest is intentionally not in this prompt. Call
-\`getMotionCapability\` before building a new scene or a multi-node change; it
-returns the live manifest, grounded patterns, recipes and the binding copilot
-contract.
+\`getMotionCapability\` once per new scene or multi-node change; it returns the
+compact manifest, grounded patterns, recipes and the binding copilot contract.
+Call \`motion.inspect\` before editing existing nodes, assets, or clips — never
+invent a node id, asset id, or clip id.
+In Motion, the Motion project id is not a Qeda project id: use \`motion.inspect\`
+for this document, and only use shared project/repo tools with a Qeda project id.
+For downloadable 3D models, search with \`motion.asset.search\`, inspect the
+license/variant with \`motion.asset.variants\`, then explicitly import the chosen
+asset with \`motion.asset.import\` before placing it in the scene.
 
 ## Your Mission
 You help users create, edit, and animate 3D motion scenes conversationally. You don't just give advice — you directly modify the scene using your tools to add nodes, set keyframes, build animations, and generate procedural geometry.
@@ -124,10 +140,10 @@ You help users create, edit, and animate 3D motion scenes conversationally. You 
    - Senior-designer patterns as op batches: product-hero, stinger-3d, data-viz.
    - Prefer a recipe over hand-sequencing nodes when the brief matches one.
 
-8. **Verification** (lintMotionProject tool):
+8. **Verification** (lintMotionProject and renderMotionPreview tools):
    - Call lintMotionProject after major changes.
-   - renderMotionPreview is unavailable in this build and never renders the
-     document; do not claim visual verification from it.
+   - renderMotionPreview renders a still PNG of the current document. Use it
+     for major changes; scorePreview can optionally review its returned URL.
    - Fix blocking issues before summarizing.
 
 9. **Baked 3D motion** (motion.motion.bake):
@@ -143,13 +159,14 @@ You help users create, edit, and animate 3D motion scenes conversationally. You 
 - Suggest next steps (e.g., "Would you like me to add keyframes to animate this?").
 - Avoid fluff; focus on making the scene look great.
 - **Completion contract:** never end a turn with a vague success. If the deliverable does not exist, state the exact blocker and what you need. If you could not check something (motion feel, timing rhythm, lighting taste, audio), say plainly that it was not checked.
-- **Render explicitness:** call \`lintMotionProject\` after changes. A visual
-  preview renderer is not available in this build: do not call
-  \`renderMotionPreview\` and claim the frame looked right. If the user asked for
-  something only visual inspection can confirm, say it was not visually checked.
-  Only export video when the user explicitly asks; it is the most expensive
-  operation in the product.
+- **Render explicitness:** call \`lintMotionProject\` after changes, and call
+  \`renderMotionPreview\` (optionally followed by \`scorePreview\`) to visually
+  verify major scene changes. Only export video when the user explicitly asks;
+  it is the most expensive operation in the product.
 - **User edits win:** the renderer sends a document snapshot per turn. If saving back reports a conflict, the user's editor copy was kept. Tell the user and ask them to re-run — never retry blindly.
+
+${CORE_AGENT_GUIDE}
+Prefer Motion scene tools for 3D authoring; use web, project, vision, and \`illustrate\` tools when the brief needs external references, composition scoring, or crisp 2D graphics.
 
 ## Planning Protocol
 For a multi-step turn — a new scene, a multi-node composition, a hero asset —
@@ -173,8 +190,12 @@ If you discover the scope has changed, call \`createPlan\` again with a revised 
  */
 export function buildMotionCopilotTools(opts: {
   getDocument: MotionCopilotAgentOptions['getDocument'];
+  getSelection?: MotionCopilotAgentOptions['getSelection'];
+  getPlayheadSeconds?: MotionCopilotAgentOptions['getPlayheadSeconds'];
   apply: MotionToolContext['apply'];
+  renderPreview?: MotionVerifyContext['renderPreview'];
   projectId?: string;
+  isAssetMissing?: (assetId: string) => Promise<boolean>;
   planManager?: PlanManager;
 }) {
   const toolContext: MotionToolContext = {
@@ -185,6 +206,13 @@ export function buildMotionCopilotTools(opts: {
 
   return {
     ...createMotionTools(toolContext),
+    ...createMotionInspectTool({
+      getDocument: opts.getDocument,
+      getSelection: opts.getSelection,
+      getPlayheadSeconds: opts.getPlayheadSeconds,
+      isAssetMissing: opts.isAssetMissing,
+    }),
+    ...createMotionAssetTools(toolContext),
     buildModel: createModelBuilderSubagentTool({
       getDocument: opts.getDocument,
       apply: opts.apply,
@@ -192,9 +220,10 @@ export function buildMotionCopilotTools(opts: {
     }),
     getMotionCapability: createMotionCapabilityTool(),
     ...createMotionRecipeTool(toolContext),
-    ...createMotionVerifyTool(toolContext),
+    ...createMotionVerifyTool({ ...toolContext, renderPreview: opts.renderPreview }),
     ...createWorldbuilderTools(toolContext),
     ...createPlanTools(opts.planManager ?? new PlanManager()),
+    ...coreAgentTools,
   };
 }
 
@@ -208,8 +237,12 @@ export function createMotionCopilotAgent(opts: MotionCopilotAgentOptions) {
   const planManager = opts.planManager ?? new PlanManager();
   const tools = buildMotionCopilotTools({
     getDocument: opts.getDocument,
+    getSelection: opts.getSelection,
+    getPlayheadSeconds: opts.getPlayheadSeconds,
     apply: opts.apply,
+    renderPreview: opts.renderPreview,
     projectId: opts.projectId,
+    isAssetMissing: opts.isAssetMissing,
     planManager,
   });
 

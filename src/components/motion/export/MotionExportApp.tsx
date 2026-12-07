@@ -288,3 +288,51 @@ export function MotionExportApp({ job }: { job: MotionRenderJobPayload }) {
 
   return <MotionExportStageView job={job} onStage={setStage} />;
 }
+
+export function MotionPreviewApp({ job }: { job: MotionRenderJobPayload }) {
+  const [stage, setStage] = useState<MotionExportStage | null>(null);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!stage || started.current) return;
+    started.current = true;
+
+    void (async () => {
+      try {
+        if (typeof document !== 'undefined' && document.fonts?.ready) {
+          await document.fonts.ready.catch(() => undefined);
+        }
+        await nextPaint();
+        await nextPaint();
+        await waitForMotionAssets({ timeoutMs: 15_000 });
+        await new Promise((resolve) => setTimeout(resolve, ASSET_SETTLE_MS));
+        await stage.renderFrame(job.stillTime ?? 0);
+        await nextPaint();
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          stage.canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error('Could not encode preview PNG.'))),
+            'image/png',
+          );
+        });
+        const data = new Uint8Array(await blob.arrayBuffer());
+        await window.electron.ipc
+          .invoke('motion:preview-frame', {
+            jobId: job.jobId,
+            data,
+            width: stage.canvas.width,
+            height: stage.canvas.height,
+          })
+          .catch(() => undefined);
+        window.close();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await window.electron.ipc
+          .invoke('motion:export-failed', { jobId: job.jobId, message })
+          .catch(() => undefined);
+        window.close();
+      }
+    })();
+  }, [job, stage]);
+
+  return <MotionExportStageView job={job} onStage={setStage} />;
+}

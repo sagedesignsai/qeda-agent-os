@@ -30,13 +30,14 @@ In scope:
 - Provenance recorded in `MotionAsset.metadata` and surfaced as credits.
 - A dialog in the editor that searches and imports.
 
+The existing Motion remote-asset client also supports Sketchfab model search
+and download when `SKETCHFAB_API_KEY` is configured. Search results and imported
+asset metadata include the available license, creator, attribution, and source
+page; the user/calling agent must check those terms before using the asset.
+
 Out of scope:
 
 - Cloud-hosted project assets, cloud sync, shared team libraries.
-- Sketchfab. Their Download API requires the end user to authenticate with a
-  Sketchfab account inside the app, plus license display and creator
-  attribution in every downstream surface. That is a product decision, not an
-  integration detail; treat it as a separate brief if it is ever wanted.
 - Paid catalogs, AI generation, marketplace publishing.
 - Background prefetch or a persistent global cache across projects.
 
@@ -45,6 +46,7 @@ Out of scope:
 | Provider | Kinds | Formats | Auth | License | Status |
 | --- | --- | --- | --- | --- | --- |
 | **Poly Haven** | model, environment | `.gltf` (+ bin/textures), `.hdr`, `.exr` | none; unique `User-Agent` required | CC0 | Phase 2 — first provider |
+| **Sketchfab** | model | `.glb`, glTF archive | `SKETCHFAB_API_KEY` | Per-model; exposed with creator attribution | Implemented; key required |
 | ambientCG | environment | `.exr` in ZIP | none | CC0 | Later; needs ZIP extraction |
 | Poly Pizza | model | `.glb` | free API key | CC0 + CC-BY (+ NC/ND) | Later; needs license filtering |
 | Khronos sample assets | model | `.glb`, `.gltf` | none | per-model CC0/CC-BY | Optional bundled seed, not a live search |
@@ -52,6 +54,10 @@ Out of scope:
 Only CC0 and CC-BY are importable. NC/ND assets are filtered out of search
 results rather than imported with a warning, because the export pipeline cannot
 enforce a non-commercial restriction later.
+
+The table's license-filtering rule applies to providers that implement that
+filter. Sketchfab currently exposes provider license metadata for review; it is
+not filtered against this CC0/CC-BY-only rule by the Motion remote client.
 
 ### Poly Haven specifics
 

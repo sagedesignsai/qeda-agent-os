@@ -6,6 +6,11 @@
 **Goal:** give the agent contract a face — a drawer with plan cards, streaming,
 and one-click apply with undo.
 
+> **Historical UI proposal, not the current Motion Copilot flow.** The shipped
+> copilot applies tool edits directly to its turn copy, then returns them as one
+> undoable editor turn with a save-revision conflict guard. It does not pause
+> for a plan card or explicit Apply step. See `copilot-contract.md`.
+
 ## Layout
 
 Right-side drawer, 360–420px, overlaying the inspector. Not permanent; can be
