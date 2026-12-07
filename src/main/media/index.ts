@@ -41,6 +41,8 @@ import {
 } from './studio.js';
 import { TTS_MEDIA_HOST } from '../../lib/tts/media.js';
 import { serveTtsAsset } from '../tts/media.js';
+import { ILLUSTRATION_HOST } from '../../lib/illustration.js';
+import { serveIllustration } from './illustrations.js';
 
 export const MEDIA_SCHEME = 'qeda-media';
 
@@ -75,6 +77,7 @@ const HOSTS: Record<string, MediaHostHandler> = {
   [MUSIC_MEDIA_HOST]: serveMusicMedia,
   [MUSIC_ART_HOST]: serveMusicArt,
   [TTS_MEDIA_HOST]: serveTtsAsset,
+  [ILLUSTRATION_HOST]: serveIllustration,
 };
 
 let registered = false;

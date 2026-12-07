@@ -23,6 +23,7 @@ import { browserUseTools } from '../tools/browser-use.js';
 import { getLastCompletedStudioRecording } from '../studio-recorder.js';
 import { studioCopilotApprovalPolicy } from '../tools/index.js';
 import { createStudioSignInTool } from '../tools/studio-sign-in.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 import type { StudioSignInOutcome } from '../../lib/studio/types.js';
@@ -239,17 +240,21 @@ export function createStudioCopilotAgent(opts: StudioCopilotAgentOptions) {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildStudioInstructions(
-      take,
-      opts.activeProject,
-      opts.currentTimeMs,
-      opts.mode,
-    ),
+    instructions: [
+      buildStudioInstructions(
+        take,
+        opts.activeProject,
+        opts.currentTimeMs,
+        opts.mode,
+      ),
+      CORE_AGENT_GUIDE,
+    ].join('\n\n'),
     tools: {
       ...tools,
       getStudioCapability,
       ...computerUseTools,
       ...browserUseTools,
+      ...coreAgentTools,
       ...(signInTool ? { requestUserSignIn: signInTool } : {}),
       ...createPlanTools(planManager),
     },

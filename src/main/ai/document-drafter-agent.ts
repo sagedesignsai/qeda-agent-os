@@ -37,6 +37,7 @@ import { createDocumentDraftSubagentTool } from '../tools/document-draft-subagen
 import { createApprovalPolicy } from '../tools/capability.js';
 import { documentDrafterToolPolicies, documentSubagentToolPolicies } from '../tools/policies/drafter.js';
 import { createPlanTools } from '../tools/plan.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 
@@ -235,11 +236,12 @@ export function createDocumentDrafterAgent(opts?: {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildInstructions(opts),
+    instructions: [buildInstructions(opts), CORE_AGENT_GUIDE].join('\n\n'),
     tools: {
       ...documentDrafterTools,
       getDocumentCapability: createDocumentCapabilityTool(),
       ...(draftSubagent ? { buildDocumentSections: draftSubagent } : {}),
+      ...coreAgentTools,
       ...createPlanTools(planManager),
     },
     // Handles the dynamic-call guard internally; a dynamic call is not covered

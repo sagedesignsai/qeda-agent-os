@@ -16,7 +16,7 @@ import path from 'node:path';
 import { ToolLoopAgent, isStepCount } from 'ai';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
-import { allTools } from '../tools/index.js';
+import { allTools, CORE_AGENT_GUIDE } from '../tools/index.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
 import {
@@ -242,6 +242,8 @@ class AutonomousOperator {
         'listSoundLabSessions', 'listKnowledgePages', 'listCodeProjects', 'listChatSessions',
         'screenshotBrowser',
         'getActiveRoute',
+        'getProjectContext', 'analyzeViewport', 'scorePreview', 'validateComposition',
+        'checkConsistency',
       ]);
       const writeLocalSafe = new Set([
         'writeClipboard', 'indexFile', 'indexPage', 'storeProjectMemory', 'downloadResource',
@@ -254,7 +256,7 @@ class AutonomousOperator {
         'addKineticZoom', 'removeKineticZoom', 'addCanvasEffect', 'removeCanvasEffect',
         'cutSilenceOrRange', 'setCaptions', 'updateStyling', 'generateSocialKit',
         'openBrowser', 'navigateBrowser', 'clickSelector', 'typeSelector', 'evaluateBrowser',
-        'closeBrowser',
+        'closeBrowser', 'illustrate',
         // Specialist copilot sub-agents (same delegation tools as Chat/Research)
         'focusPlan', 'studioEdit', 'correspondenceDraft', 'motionEdit', 'traceEdit', 'presenceCoach',
       ]);
@@ -338,6 +340,7 @@ class AutonomousOperator {
         `Safety budget: max ${this.maxSteps} tool steps. Be efficient and finish.`,
         'Create a short plan, execute it, and when complete summarize what was done.',
         'Do not ask the user questions; make reasonable assumptions and proceed safely.',
+        CORE_AGENT_GUIDE,
         '',
         '## Specialist Subagent Delegation',
         'You have full access to Qeda specialist subagents for complex multi-step work:',

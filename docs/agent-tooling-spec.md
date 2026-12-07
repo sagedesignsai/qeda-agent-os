@@ -24,14 +24,22 @@ that cite this document.
 
 ## 2. Agent inventory (verified)
 
-There are **three** agents and they are not built the same way. This is the
+> **Note (2026):** this section documents the original three-agent core. The app
+> now ships many more `ToolLoopAgent` factories — every copilot in
+> `docs/copilots/`, plus the autonomous operator, Studio/Motion/Trace/Music/
+> Correspondence/Drafter/Presence agents and the Builder engine. The chat,
+> focus and terminal rows below remain accurate in *mechanism*; the terminal is
+> no longer hand-rolled (see §7). The shared toolkit every one of them now
+> receives is documented in §8a.
+
+There are **three** core agents and they are not built the same way. This is the
 single most important thing to know before changing any of them.
 
 | Agent | Factory | Kind | Tools | Step budget | Approval mechanism |
 | --- | --- | --- | --- | --- | --- |
-| Chat | `createDesktopAgent` (`ai/agent.ts:190`) | `ToolLoopAgent` | `allTools` — **63** | `isStepCount(40)` | Derived from `tools/policies/chat.ts` |
-| Focus copilot | `createTaskCopilotAgent` (`ai/task-copilot-agent.ts:146`) | `ToolLoopAgent` | 34 (17 task verbs + 17 context) | `isStepCount(25)` | Derived from `tools/policies/copilot.ts` |
-| Terminal | `runGoal` (`ai/terminal-agent.ts:610`) | **hand-rolled goal loop** | Not a tool registry | n/a | IPC round-trip: `resolveApproval` |
+| Chat | `createDesktopAgent` (`ai/agent.ts`) | `ToolLoopAgent` | `allTools` — **166** | `isStepCount(40 / 60 / 120)` | Derived from `tools/policies/chat.ts` |
+| Focus copilot | `createTaskCopilotAgent` (`ai/task-copilot-agent.ts`) | `ToolLoopAgent` | 58 (task verbs + context + core) | `isStepCount(25)` | Derived from `tools/policies/copilot.ts` |
+| Terminal | `runGoal` (`ai/terminal-agent.ts`) | `ToolLoopAgent` | shell + plan + core | `isStepCount(maxAgentSteps)` | Per-block IPC approval inside `runShell` (`resolveApproval`) |
 
 Corrections to existing beliefs, both verified:
 
@@ -40,8 +48,9 @@ Corrections to existing beliefs, both verified:
 - **Deep research is not an agent.** It is four workspace tools
   (`startResearchRun`, `recordSource`, `recordEvidence`, `completeResearchRun`)
   driven by the chat agent.
-- **The terminal agent is not a `ToolLoopAgent`.** It has no tool registry and
-  cannot be given a `toolApproval` policy. See §7.
+- **The terminal agent is now a `ToolLoopAgent`.** It used to be a hand-rolled
+  goal loop; the current code builds a `ToolLoopAgent` with a terminal tool set
+  and keeps its real per-block IPC approval inside `runShell`. See §7.
 - `README.md` claims the chat agent has "a step budget of 30". The code says
   `isStepCount(40)`. The README is stale; fix it or delete the claim.
 
@@ -227,13 +236,17 @@ it proposes rather than fires.
 
 ## 7. The terminal agent
 
-The terminal agent is a hand-rolled goal loop, not a `ToolLoopAgent`. It has no
-tool registry, and its approval is a genuine IPC round-trip
+The terminal agent is now a `ToolLoopAgent` (`ai/terminal-agent.ts`), with a
+terminal-specific tool set (a custom `runShell` plus plan tools and the shared
+core toolkit). Its approval is still a genuine IPC round-trip inside `runShell`
 (`terminal:block-proposed` → user clicks → `terminal:approve` /
-`terminal:reject` → `resolveApproval`).
+`terminal:reject` → `resolveApproval`), so the shell command itself is gated per
+block even though the agent loop is the standard one.
 
-**MUST NOT** be migrated onto `ToolLoopAgent` as part of this work. It is a
-working feature and a rewrite risks it for no stated gain.
+The agent intentionally does **not** rely on the capability map for its shell
+tool: per-command approval is stronger and more legible than a per-tool class,
+and it is the behaviour users already rely on. The rest of its tools follow the
+normal shared-toolkit semantics.
 
 **MUST** use the §3 vocabulary when its operations are described in code, docs,
 or UI, so that "destructive" means one thing across the app. Its command
@@ -250,17 +263,21 @@ its tool set is paid for repeatedly.
 
 | Agent | Today | Ceiling |
 | --- | --- | --- |
-| Focus copilot | 34 | **42** |
-| Chat | ~161 | **163** |
+| Focus copilot | 58 | **62** |
+| Chat | 166 | **170** |
 
 `allTools` spreads **every** registered group, so the chat tool set is whatever
-the groups sum to — roughly 161 names today, drawn from filesystem 4, shell 1, clipboard
+the groups sum to — 166 names today, drawn from filesystem 4, shell 1, clipboard
 2, rag 7, web 2, workspace 12, services 6, repo 4, resources 4, tasks 17,
-documents-drafter 10, computer-use 14, browser-use 7, studio 43 and planning 2,
-plus `indexPage`. Studio grew from 10 to 35 when the multi-track project verbs
-(tracks, clips, clip effects and keyframes, captions, overlays, recording import,
-showcase presets) became agent-editable, and to 43 with the content primitive
-composer (list, describe, analyze, suggest, insert, edit, apply and auto-compose).
+documents-drafter 10, computer-use 14, browser-use 7, studio 43, vision 4,
+workspace resources, the shared core toolkit and planning 2, plus `indexPage`.
+The shared core toolkit re-exports many of those groups (project files, repo,
+web, vision) and adds `getProjectContext` + `illustrate`, so it grows the union
+by only a few names rather than duplicating the list. Studio grew from 10 to 35
+when the multi-track project verbs (tracks, clips, clip effects and keyframes,
+captions, overlays, recording import, showcase presets) became agent-editable,
+and to 43 with the content primitive composer (list, describe, analyze, suggest,
+insert, edit, apply and auto-compose).
 (A couple of names are registered by more than one group, so the parts add up to
 slightly more than the whole.) Chat is the general surface;
 it is not a curated subset, and the task verbs included — the Document Drafter's
@@ -290,6 +307,67 @@ acceptable.
 
 Step budgets are **not** governed here beyond recording them (§2). The copilot's
 25 and the chat agent's 40 are both deliberate.
+
+---
+
+## 8a. Shared core toolkit
+
+Every agent — chat, each copilot, the terminal, the Builder local engine and the
+autonomous operator — now receives the same four capability groups from
+`tools/core.ts`:
+
+| Group | Tools | Source |
+| --- | --- | --- |
+| Project context | `getProjectContext`, `listProjects`, `listProjectFiles`, `readProjectFile`, `gitStatus`, `gitLog`, `gitDiffStat`, `grepSearch` | `tools/core.ts` + `tasks.ts` + `project-files.ts` + `repo.ts` |
+| Web research | `webSearch`, `fetchUrl`, `libraryDocs` | `tools/web.ts` + `services.ts` |
+| Vision | `analyzeViewport`, `scorePreview`, `validateComposition`, `checkConsistency` | `tools/vision.ts` |
+| Illustration | `illustrate` | `tools/illustration.ts` |
+
+`getProjectContext` is the one new read: it loads the project row, rollup,
+recent tasks, attached workspace resources, a best-effort git snapshot and the
+rendered prompt block in a single call.
+
+A policy row for each of these lives in `tools/policies/core.ts`. Each agent
+spreads `coreToolPolicies` into its own map, so an agent that has the tool but
+no row would fail closed — the §5.2 test catches that.
+
+### Illustration workflow (SVG, not diffusion)
+
+`illustrate` is intentionally **not** an image-generation model call:
+
+1. The model supplies either a complete `svg` document (diagrams, flowcharts,
+   icons, annotated mockups) or a structured `chart` spec (labels + series;
+   bar/line/area/pie). Chart geometry is computed by the tool, not trusted to
+   the model.
+2. `tools/illustration/svg.ts` sanitizes the markup: scripts, event handlers,
+   `foreignObject`, external `href`s, `@import` and external `url(http…)` are
+   removed.
+3. `sharp` (librsvg) rasterizes the SVG to a PNG capped at 2048 px on the long
+   edge. No headless browser is needed.
+4. When a vision model is configured, `ai/vision-system.ts` reviews the PNG and
+   returns a match score, issues, strengths and suggestions. That is how a
+   text-only model "sees" what it drew.
+5. Both files land in `userData/illustrations` and are served through
+   `qeda-media://illustration/<file>` (see `main/media/illustrations.ts`).
+
+The tool is `cost` class (it writes an asset and may run a metered review). The
+chat policy loosens it to `not-applicable`, matching `findImages`/`textToSpeech`;
+copilots keep the strict default.
+
+### Awareness, not just wiring
+
+Every agent appends `CORE_AGENT_GUIDE` to its instructions. Tools alone are not
+awareness: an agent with `webSearch` that was never told to use it will answer
+from memory, and an agent with `illustrate` that was never told about the review
+loop will stop at one draft.
+
+### Adding a tool to every agent
+
+1. Add the tool to the appropriate group in `tools/core.ts`.
+2. Add its capability row to `tools/policies/core.ts`.
+3. If it is expensive/destructive, make sure the per-agent policy override is
+   deliberate; otherwise the default derivation applies.
+4. Add it to `REQUIRED` in `src/__tests__/core-agent-tools.test.tsx`.
 
 ---
 

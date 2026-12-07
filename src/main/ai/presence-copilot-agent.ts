@@ -20,6 +20,7 @@ import { ragTools } from '../tools/rag.js';
 import { serviceTools } from '../tools/services.js';
 import { presenceCopilotApprovalPolicy } from '../tools/policies/presence-copilot.js';
 import { createPlanTools } from '../tools/plan.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 
@@ -140,7 +141,10 @@ export function createPresenceCopilotAgent(opts: PresenceCopilotAgentOptions) {
   const model = resolveModel(opts.target.providerId, opts.target.modelId);
   const planManager = opts.planManager ?? new PlanManager();
 
-  const instructions = buildInstructions(opts.activeProject);
+  const instructions = [
+    buildInstructions(opts.activeProject),
+    CORE_AGENT_GUIDE,
+  ].join('\n\n');
 
   const presenceTools = createPresenceTools(opts.projectId);
 
@@ -150,6 +154,7 @@ export function createPresenceCopilotAgent(opts: PresenceCopilotAgentOptions) {
     tools: {
       ...presenceTools,
       ...presenceContextTools,
+      ...coreAgentTools,
       ...createPlanTools(planManager),
     },
     ...(opts.forSubagent

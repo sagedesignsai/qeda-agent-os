@@ -19,12 +19,14 @@ import {
 import { createPresenceTools } from '../main/tools/presence';
 import { createPlanTools } from '../main/tools/plan';
 import { presenceContextTools } from '../main/ai/presence-copilot-agent';
+import { coreAgentTools } from '../main/tools/core';
 import { PlanManager } from '../main/ai/plan-manager';
 
 function exposedToolNames(): string[] {
   return [
     ...Object.keys(createPresenceTools('project-1')),
     ...Object.keys(presenceContextTools),
+    ...Object.keys(coreAgentTools),
     ...Object.keys(createPlanTools(new PlanManager())),
   ];
 }

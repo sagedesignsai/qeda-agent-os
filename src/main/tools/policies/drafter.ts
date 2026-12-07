@@ -50,6 +50,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability';
+import { coreToolPolicies } from './core';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -59,6 +60,15 @@ const t = (
 });
 
 export const documentDrafterToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit. The drafter now has READ-ONLY web research
+  // (webSearch/fetchUrl/libraryDocs), project context, vision and illustration.
+  // The safety boundary this file describes is about *egress that files or
+  // sends*: there is still no mail, export, download or send tool here, and
+  // web search cannot file anything. On a contract-review surface, prefer
+  // citing public law/regulation and the user's own project files; never put
+  // confidential draft text into a search query.
+  ...coreToolPolicies,
+
   // ── Orientation and evidence ────────────────────────────────────────────────
   // getDocumentOutline is the cheap "what is in here" call; readDocument pulls
   // the actual text. Both are pure reads over the user's own store.

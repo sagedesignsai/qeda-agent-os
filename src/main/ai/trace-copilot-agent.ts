@@ -29,6 +29,7 @@ import { createTracePreviewTool } from '../tools/trace-preview-tool.js';
 import { createApprovalPolicy } from '../tools/capability.js';
 import { traceToolPolicies } from '../tools/policies/trace.js';
 import { createPlanTools } from '../tools/plan.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 import { traceAddonGuidance } from '../../lib/trace/addons';
@@ -277,16 +278,20 @@ export function createTraceCopilotAgent(opts?: {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildInstructions({
-      activeProject: opts?.activeProject,
-      projectId: opts?.projectId,
-    }),
+    instructions: [
+      buildInstructions({
+        activeProject: opts?.activeProject,
+        projectId: opts?.projectId,
+      }),
+      CORE_AGENT_GUIDE,
+    ].join('\n\n'),
     tools: {
       ...traceTools,
       renderTracePreview: previewTool,
       ...(compositionSubagent ? { buildComposition: compositionSubagent } : {}),
       ...(svgAnimationSubagent ? { animateSvg: svgAnimationSubagent } : {}),
       ...(surfaceSubagent ? { generateSurface: surfaceSubagent } : {}),
+      ...coreAgentTools,
       ...createPlanTools(planManager),
     },
     ...(opts?.forSubagent ? {} : { toolApproval: traceApproval }),

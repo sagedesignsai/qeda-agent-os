@@ -26,6 +26,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability';
+import { coreToolPolicies } from './core';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -35,6 +36,10 @@ const t = (
 });
 
 export const copilotToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit. The copilot keeps the strict default for `cost`, so
+  // `illustrate` asks before it writes an asset / runs a vision review.
+  ...coreToolPolicies,
+
   // ── Task verbs ─────────────────────────────────────────────────────────────
   listTasks: t('read'),
   listProjects: t('read'),

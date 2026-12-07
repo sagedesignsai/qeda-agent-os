@@ -1507,6 +1507,7 @@ export const SPECIALIZED_TOOLS = new Set([
   'scrapePage',
   'libraryDocs',
   'findImages',
+  'illustrate',
   'textToSpeech',
   'transcribeAudio',
   'gitStatus',
@@ -1518,6 +1519,149 @@ export const SPECIALIZED_TOOLS = new Set([
   'recordEvidence',
   'completeResearchRun',
 ]);
+
+// ─── illustrate ───────────────────────────────────────────────────────────────
+
+interface IllustrationReviewView {
+  score?: number;
+  issues?: string[];
+  strengths?: string[];
+  suggestions?: string[];
+  model?: string;
+}
+
+/**
+ * The illustration the agent drew, plus the vision review it read back.
+ *
+ * The point of the artwork + review pair is that a text-only model's claim that
+ * its drawing is "clear" can be checked: the review is what the model actually
+ * saw, so it is shown next to the picture, not hidden behind a generic JSON
+ * blob. Broken or partial output degrades to a plain message.
+ */
+export function IllustrationCard({ output }: { output: Output }) {
+  const url = asString(output.url);
+  const svgUrl = asString(output.svgUrl);
+  const brief = asString(output.brief);
+  const mode = asString(output.mode);
+  const width = asNumber(output.width);
+  const height = asNumber(output.height);
+  const reviewed = output.reviewed === true;
+  const review = (
+    output.review && typeof output.review === 'object' ? output.review : {}
+  ) as IllustrationReviewView;
+  const score = typeof review.score === 'number' ? review.score : undefined;
+  const issues = asArray<string>(review.issues);
+  const strengths = asArray<string>(review.strengths);
+  const suggestions = asArray<string>(review.suggestions);
+  const hasReview =
+    score !== undefined ||
+    issues.length > 0 ||
+    strengths.length > 0 ||
+    suggestions.length > 0;
+
+  return (
+    <CardShell className="w-full max-w-lg">
+      <CardHeader
+        icon={<WandSparklesIcon className="size-4" />}
+        label="Illustration"
+        meta={
+          <>
+            {mode && (
+              <Badge variant="secondary" className="text-xs capitalize">
+                {mode}
+              </Badge>
+            )}
+            {width && height && (
+              <Badge variant="outline" className="text-xs">
+                {width}×{height}
+              </Badge>
+            )}
+            {score !== undefined && (
+              <Badge
+                variant={score >= 0.7 ? 'secondary' : 'outline'}
+                className="text-xs"
+                title="Vision-model match score for the brief"
+              >
+                {Math.round(score * 100)}% match
+              </Badge>
+            )}
+          </>
+        }
+      />
+      {url ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="block bg-muted/40"
+        >
+          <img
+            src={url}
+            alt={brief || 'Generated illustration'}
+            loading="lazy"
+            className="max-h-[420px] w-full object-contain"
+          />
+        </a>
+      ) : (
+        <p className="px-3 py-3 text-xs text-muted-foreground">
+          {asString(output.message) ||
+            'Illustration rendered without a preview.'}
+        </p>
+      )}
+      {brief && (
+        <div className="border-t px-3 py-1.5 text-xs text-muted-foreground">
+          {brief}
+        </div>
+      )}
+      {reviewed && hasReview && (
+        <details className="border-t px-3 py-2 text-xs">
+          <summary className="cursor-pointer text-muted-foreground">
+            Visual review
+            {review.model ? ` · ${review.model}` : ''}
+          </summary>
+          <div className="mt-2 space-y-1.5">
+            {strengths.length > 0 && (
+              <p>
+                <span className="font-medium">Works: </span>
+                {strengths.join('; ')}
+              </p>
+            )}
+            {issues.length > 0 && (
+              <p className="text-amber-600 dark:text-amber-400">
+                <span className="font-medium">Issues: </span>
+                {issues.join('; ')}
+              </p>
+            )}
+            {suggestions.length > 0 && (
+              <p>
+                <span className="font-medium">Fix: </span>
+                {suggestions.join('; ')}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
+      {!reviewed && asString(output.reviewError) && (
+        <div className="border-t px-3 py-1.5 text-xs text-muted-foreground">
+          No visual review: {asString(output.reviewError)}
+        </div>
+      )}
+      {svgUrl && (
+        <div className="border-t px-3 py-1.5">
+          <a
+            href={svgUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <DownloadIcon className="size-3" />
+            Editable SVG source
+          </a>
+        </div>
+      )}
+    </CardShell>
+  );
+}
 
 /**
  * Render the specialized card for a tool, or null when it has none.
@@ -1591,6 +1735,8 @@ export function renderSpecializedTool(
       return <DocsCard output={data} />;
     case 'findImages':
       return <ImageGridCard output={data} />;
+    case 'illustrate':
+      return <IllustrationCard output={data} />;
     case 'textToSpeech':
       return <AudioCard output={data} />;
     case 'transcribeAudio':

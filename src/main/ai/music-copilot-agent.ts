@@ -15,6 +15,7 @@
 import { ToolLoopAgent, isStepCount } from 'ai';
 import { createMusicTools } from '../tools/music.js';
 import { getMusicCapability } from '../tools/capability-simple-tools.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
 import type { ModelTarget } from './fallback.js';
@@ -72,13 +73,16 @@ export function createMusicCopilotAgent(opts: MusicCopilotAgentOptions = {}) {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildMusicInstructions(opts.context),
+    instructions: [buildMusicInstructions(opts.context), CORE_AGENT_GUIDE].join(
+      '\n\n',
+    ),
     tools: {
       ...createMusicTools({
         onCommand: opts.onCommand,
         onChanged: opts.onChanged,
       }),
       getMusicCapability,
+      ...coreAgentTools,
     },
     stopWhen: isStepCount(20),
   });

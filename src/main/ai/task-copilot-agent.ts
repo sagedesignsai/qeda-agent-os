@@ -39,6 +39,7 @@ import { copilotToolPolicies } from '../tools/policies/copilot.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
 import { workspaceResourceTools } from '../tools/workspace-resources.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import type { ModelTarget } from './fallback.js';
 
 // ─── Context tools (read-only, least privilege) ───────────────────────────────
@@ -96,6 +97,7 @@ const contextTools = {
 export const copilotTools = {
   ...taskTools,
   ...contextTools,
+  ...coreAgentTools,
   ...createPlanTools(new PlanManager()),
 };
 
@@ -231,6 +233,7 @@ If you discover the scope has changed, call \`createPlan\` again with a revised 
 
   const instructions = [
     buildInstructions(opts?.activeProject),
+    CORE_AGENT_GUIDE,
     planningInstructions,
   ].join('\n\n');
 

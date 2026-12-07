@@ -43,6 +43,7 @@ import {
   normalizeTerminalSettings,
 } from '../../lib/terminal-settings.js';
 import { resolveActiveProjectRepoPath } from './project-context.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import {
   appendBlock,
   getBlock,
@@ -577,11 +578,14 @@ export async function runGoal({
 
     const agent = new ToolLoopAgent({
       model: model as any,
-      instructions: TERMINAL_AGENT_INSTRUCTIONS.replace(
-        'Maximum 20 tool calls per goal.',
-        `Maximum ${terminalSettings.maxAgentSteps} tool calls per goal.`,
-      ),
-      tools: { ...shellTools, ...planTools },
+      instructions: [
+        TERMINAL_AGENT_INSTRUCTIONS.replace(
+          'Maximum 20 tool calls per goal.',
+          `Maximum ${terminalSettings.maxAgentSteps} tool calls per goal.`,
+        ),
+        CORE_AGENT_GUIDE,
+      ].join('\n\n'),
+      tools: { ...coreAgentTools, ...shellTools, ...planTools },
       stopWhen: [
         isStepCount(terminalSettings.maxAgentSteps),
         planManager.stopCondition(),

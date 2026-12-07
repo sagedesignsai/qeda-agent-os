@@ -34,6 +34,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability.js';
+import { coreToolPolicies } from './core.js';
 
 /** Shorthand so the table below reads as a classification, not boilerplate. */
 const t = (
@@ -41,6 +42,9 @@ const t = (
 ): ToolPolicyMap[string] => ({ capability });
 
 export const correspondenceToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit: project context, web, vision and illustration.
+  ...coreToolPolicies,
+
   // ── Orientation: read-only over the correspondence store ───────────────────
   listContacts: t('read'),
   getContact: t('read'),

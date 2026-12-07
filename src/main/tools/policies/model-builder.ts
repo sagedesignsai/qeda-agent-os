@@ -10,8 +10,13 @@
  */
 
 import { createApprovalPolicy, type ToolPolicyMap } from '../capability.js';
+import { coreToolPolicies } from './core.js';
 
 const policies: ToolPolicyMap = {
+  // Shared core toolkit. Model Builder gets project context, web docs, vision
+  // and illustration alongside its Blender/Motion tools.
+  ...coreToolPolicies,
+
   // ── Plan ──────────────────────────────────────────────────────────────────
   createPlan: { capability: 'write-local' },
   updatePlanItem: { capability: 'write-local' },

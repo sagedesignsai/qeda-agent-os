@@ -26,6 +26,7 @@
 
 import type { ToolPolicyMap } from '../capability';
 import { visionToolPolicies } from './vision';
+import { coreToolPolicies } from './core';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -36,6 +37,11 @@ const t = (
   approval ? { capability, approval, reason } : { capability };
 
 export const chatToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit (project context, web, vision, illustration). Chat is a
+  // direct, user-initiated surface, so it loosens the two cost-bearing entries
+  // below exactly as it does for the other metered tools.
+  ...coreToolPolicies,
+
   // ── Vision (tools/vision.ts) ──────────────────────────────────────────────
   // Read-only inspection; composed from the shared vision map so the chat
   // policy is exhaustive over `allTools` and cannot drift from it.
@@ -91,6 +97,11 @@ export const chatToolPolicies: ToolPolicyMap = {
   ),
   textToSpeech: t('cost', 'not-applicable', 'Same rationale as findImages.'),
   transcribeAudio: t('cost', 'not-applicable', 'Same rationale as findImages.'),
+  illustrate: t(
+    'cost',
+    'not-applicable',
+    'Writes a local illustration and may run a metered vision review; in a direct chat the user is present for the call.',
+  ),
 
   // ── Resources (Serper images / scholar / patents & downloader) ──────────────
   searchImages: t('network'),

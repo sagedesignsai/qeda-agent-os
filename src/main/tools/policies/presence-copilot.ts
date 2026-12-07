@@ -18,6 +18,7 @@
  */
 
 import { createApprovalPolicy, type ToolPolicyMap } from '../capability.js';
+import { coreToolPolicies } from './core.js';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -27,6 +28,9 @@ const t = (
 });
 
 export const presenceCopilotToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit: project context, web, vision and illustration.
+  ...coreToolPolicies,
+
   // ── Presence verbs ────────────────────────────────────────────────────────
   // Read tools
   getPresenceProfile: t('read'),

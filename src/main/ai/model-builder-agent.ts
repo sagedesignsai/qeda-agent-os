@@ -31,6 +31,7 @@ import type { BuilderModeId } from '../../lib/builder/modes';
 import { getBuilderMode } from '../../lib/builder/modes';
 import { getBuilderModeConfig } from '../builder/modes/index.js';
 import { createBuilderApprovalPolicy } from '../tools/policies/model-builder.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 
 export interface ModelBuilderAgentOptions {
   getDocument: () => MotionDocument;
@@ -232,6 +233,7 @@ export async function createModelBuilderAgent(opts: ModelBuilderAgentOptions) {
 
   const tools: Record<string, Tool> = {
     ...mcpTools,
+    ...coreAgentTools,
     ...packageTools,
     ...createPlanTools(planManager),
   };
@@ -263,12 +265,15 @@ export async function createModelBuilderAgent(opts: ModelBuilderAgentOptions) {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildSharedInstructions(
-      mode,
-      doc,
-      opts.references?.length ?? 0,
-      mcpToolSummary,
-    ),
+    instructions: [
+      buildSharedInstructions(
+        mode,
+        doc,
+        opts.references?.length ?? 0,
+        mcpToolSummary,
+      ),
+      CORE_AGENT_GUIDE,
+    ].join('\n\n'),
     tools,
     ...(opts.forSubagent ? {} : { toolApproval: createBuilderApprovalPolicy() }),
     stopWhen: [isStepCount(modeConfig.maxSteps), planManager.stopCondition()],

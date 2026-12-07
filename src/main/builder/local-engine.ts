@@ -36,6 +36,7 @@ import {
 import { createWorkspaceCodingTools } from './tools/coding-tools';
 import { PlanManager } from '../ai/plan-manager';
 import { createPlanTools } from '../tools/plan';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import type { AgentPlan, PlanItemStatus } from '../../lib/agent-plan';
 import {
   DEFAULT_BUILDER_MAX_STEPS,
@@ -334,6 +335,9 @@ export class LocalBuilderSession {
         await mcpManager.loadToolsForEnabledServers();
 
       const allTools = {
+        // Core first so the workspace-scoped coding tools win on collisions
+        // (e.g. the Builder's own gitStatus is not project-id based).
+        ...coreAgentTools,
         ...codingTools,
         ...mcpTools,
       };
@@ -343,6 +347,7 @@ export class LocalBuilderSession {
 
       const instructions = [
         CODING_INSTRUCTIONS,
+        CORE_AGENT_GUIDE,
         `\n## Active Workspace`,
         `- Directory: ${effectiveDir}`,
         `- Worktree Sandboxed: ${this.worktreePath ? 'Yes' : 'No'}`,

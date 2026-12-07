@@ -25,6 +25,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability';
+import { coreToolPolicies } from './core';
 
 /** Shorthand so the table reads as a classification, not boilerplate. */
 const t = (
@@ -34,6 +35,9 @@ const t = (
 });
 
 export const traceToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit: project context, web, vision and illustration.
+  ...coreToolPolicies,
+
   // ── Project management (read + write-local) ────────────────────────────────
   getProject: t('read'),
   createProject: t('write-local'),

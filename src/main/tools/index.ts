@@ -29,6 +29,15 @@ export { computerUseTools } from './computer-use.js';
 export { browserUseTools } from './browser-use.js';
 export { navigationTools } from './navigation.js';
 export { workspaceResourceTools } from './workspace-resources.js';
+export {
+  coreProjectTools,
+  coreWebTools,
+  coreVisionTools,
+  coreAgentTools,
+  CORE_AGENT_GUIDE,
+  getProjectContextTool,
+} from './core.js';
+export { illustrateTool } from './illustration.js';
 
 export {
   createApprovalPolicy,
@@ -57,6 +66,7 @@ export { correspondenceToolPolicies } from './policies/correspondence.js';
 export { traceToolPolicies } from './policies/trace.js';
 export { studioToolPolicies } from './policies/studio.js';
 export { visionToolPolicies } from './policies/vision.js';
+export { coreToolPolicies } from './policies/core.js';
 export { visionTools } from './vision.js';
 export { createPlanTools } from './plan.js';
 export { createMotionTools, type MotionToolContext } from './motion.js';
@@ -78,6 +88,7 @@ import { computerUseTools } from './computer-use.js';
 import { browserUseTools } from './browser-use.js';
 import { navigationTools } from './navigation.js';
 import { workspaceResourceTools } from './workspace-resources.js';
+import { coreAgentTools } from './core.js';
 import { visionTools } from './vision.js';
 import { createStudioTools } from './studio.js';
 import { createPlanTools } from './plan.js';
@@ -122,6 +133,7 @@ export const allTools = {
   ...visionTools,
   ...studioTools,
   ...workspaceResourceTools,
+  ...coreAgentTools,
   ...createPlanTools(new PlanManager()),
   indexPage: indexPageTool,
   // ── Sub-agent delegation tools (factories injected below) ──────────────────

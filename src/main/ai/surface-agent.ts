@@ -29,6 +29,7 @@ import type { SvgAnimationProperty } from '../../lib/trace/animation-plan';
 import { staticSvgMarkup } from '../../lib/trace/serialize/svg-markup';
 import { applyOps } from '../../lib/trace/ops';
 import { getTraceProjectStore } from '../trace/service.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import type { ModelTarget } from './fallback.js';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
@@ -329,8 +330,15 @@ export function createSurfaceAgent(
 - Build depth: dark base, 2–4 blurred light pools or gradients, a vignette, then structure (grid, waves, contours, particles) and optional texture grain.
 - One focal area; leave the centre calm if the surface will sit behind text. Respect a comfortable safe area.
 - Avoid pure black; use the deep palette colour. Avoid flat single-colour fills; gradients and atmosphere carry quality.
-- If the user asks for a style that matches a prebuilt surface, you may use its structure as a reference, but emit your own SVG and tracks.`,
-    tools: { inspectBrief, proposeSurface, reviewRenderedSurface },
+- If the user asks for a style that matches a prebuilt surface, you may use its structure as a reference, but emit your own SVG and tracks.` +
+      '\n\n' +
+      CORE_AGENT_GUIDE,
+    tools: {
+      ...coreAgentTools,
+      inspectBrief,
+      proposeSurface,
+      reviewRenderedSurface,
+    },
     stopWhen: [isStepCount(14)],
   });
 

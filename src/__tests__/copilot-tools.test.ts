@@ -197,7 +197,8 @@ describe('copilot task tools', () => {
 
   it('classifies exactly the gated tools as risky, derived not listed', () => {
     // The six `destructive` task verbs, unchanged from the old hand-maintained
-    // set, plus the two `cost` indexing tools that are new intended behaviour.
+    // set, plus the two `cost` indexing tools that are new intended behaviour,
+    // plus `illustrate` (cost: writes an asset and may run a metered review).
     // `copilotTools` is a name → tool map, so the names are its keys. (Spreading
     // the object itself is not iterable and throws.)
     const gated = Object.keys(copilotTools)
@@ -210,6 +211,7 @@ describe('copilot task tools', () => {
         'completeTask',
         'deleteBlock',
         'deleteTask',
+        'illustrate',
         'indexFile',
         'indexPage',
         'moveBlock',

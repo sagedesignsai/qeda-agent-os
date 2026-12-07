@@ -27,6 +27,7 @@
  */
 
 import type { ToolPolicyMap } from '../capability';
+import { coreToolPolicies } from './core';
 
 /** Shorthand so the table below reads as a classification, not as boilerplate. */
 const t = (
@@ -36,6 +37,10 @@ const t = (
 });
 
 export const studioToolPolicies: ToolPolicyMap = {
+  // Shared core toolkit: project context, web research, vision and
+  // illustration are available on the Studio surface too.
+  ...coreToolPolicies,
+
   // ── Showcase Studio editing (tools/studio.ts) ──────────────────────────────
   // All write-local: these rewrite one take's own arrays, which the user can
   // see and undo in the Studio timeline. Nothing here reaches outside the take

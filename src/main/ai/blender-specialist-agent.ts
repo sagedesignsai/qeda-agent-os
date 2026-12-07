@@ -23,6 +23,7 @@ import { resolveModel } from './provider.js';
 import { resolveVisionModel, selectVisionModel } from './vision-provider.js';
 import { runAuthoredBlenderJob, probeBlender } from '../blender/runner.js';
 import { blenderPreviewUrlForPath } from '../../lib/blender-preview.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import type { ModelTarget } from './fallback.js';
 
 export interface BlenderSpecialistOptions {
@@ -183,8 +184,10 @@ export function createBlenderSpecialistAgent(opts: BlenderSpecialistOptions = {}
       '- At most 3 generation attempts total, then stop and summarize the best result or the failure.\n' +
       '- Check health once first if unsure Blender is available.\n' +
       '- When done, write a final summary: glbPath, bytes, part inventory (names + tri counts), attempts, and any caveat.\n' +
-      '- You do NOT edit any Motion document. The caller places the file.',
+      '- You do NOT edit any Motion document. The caller places the file.\n\n' +
+      CORE_AGENT_GUIDE,
     tools: {
+      ...coreAgentTools,
       generateAuthoredAsset: generateAuthoredAssetTool,
       checkBlenderHealth: healthTool,
       scoreRender: scoreRenderTool,

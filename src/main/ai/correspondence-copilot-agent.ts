@@ -48,6 +48,7 @@ import { createPlanTools } from '../tools/plan.js';
 import { correspondenceCopilotTools } from '../tools/correspondence.js';
 import { getCorrespondenceCapability } from '../tools/capability-simple-tools.js';
 import { correspondenceCopilotApprovalPolicy } from '../tools/index.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 
 export interface CorrespondenceCopilotAgentInput {
   activeProject?: string;
@@ -121,15 +122,19 @@ export function createCorrespondenceCopilotAgent({
   forSubagent,
 }: CorrespondenceCopilotAgentInput): ToolLoopAgent {
   const model = resolveModel(target.providerId, target.modelId);
-  const instructions = activeProject
-    ? `${SYSTEM_INSTRUCTIONS}\n\nACTIVE PROJECT CONTEXT:\n${activeProject}`
-    : SYSTEM_INSTRUCTIONS;
+  const instructions = [
+    activeProject
+      ? `${SYSTEM_INSTRUCTIONS}\n\nACTIVE PROJECT CONTEXT:\n${activeProject}`
+      : SYSTEM_INSTRUCTIONS,
+    CORE_AGENT_GUIDE,
+  ].join('\n\n');
 
   return new ToolLoopAgent({
     model: model as any,
     tools: {
       ...correspondenceCopilotTools,
       getCorrespondenceCapability,
+      ...coreAgentTools,
       ...createPlanTools(planManager),
     } as unknown as ToolLoopAgent['tools'],
     ...(forSubagent ? {} : { toolApproval: correspondenceCopilotApprovalPolicy }),

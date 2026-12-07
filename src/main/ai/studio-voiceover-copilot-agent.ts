@@ -12,6 +12,7 @@
 import { ToolLoopAgent, isStepCount } from 'ai';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
+import { coreAgentTools, CORE_AGENT_GUIDE } from '../tools/core.js';
 import type { ModelTarget } from './fallback.js';
 
 export interface StudioVoiceoverCopilotAgentOptions {
@@ -78,8 +79,11 @@ export function createStudioVoiceoverCopilotAgent(
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildVoiceoverInstructions(opts.trackNotes, opts.projectId),
-    tools: {},
+    instructions: [
+      buildVoiceoverInstructions(opts.trackNotes, opts.projectId),
+      CORE_AGENT_GUIDE,
+    ].join('\n\n'),
+    tools: { ...coreAgentTools },
     stopWhen: isStepCount(25),
   });
 }

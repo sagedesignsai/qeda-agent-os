@@ -18,7 +18,7 @@ import { ToolLoopAgent, isStepCount, type ModelMessage } from 'ai';
 import { getSettings } from './settings';
 import { resolveModel } from './provider';
 import type { ModelTarget } from './fallback';
-import { allTools, chatApprovalPolicy, createPlanTools } from '../tools/index';
+import { allTools, chatApprovalPolicy, createPlanTools, CORE_AGENT_GUIDE } from '../tools/index';
 import { PlanManager } from './plan-manager';
 import { renderProjectContext } from './project-context';
 import {
@@ -312,6 +312,7 @@ export function createDesktopAgent(options: CreateAgentOptions = {}) {
 
   const instructions = [
     BASE_INSTRUCTIONS,
+    CORE_AGENT_GUIDE,
     options.researchMode || options.notebookMode ? RESEARCH_SUPPLEMENT : '',
     options.notebookMode ? NOTEBOOK_SUPPLEMENT : '',
     // `renderContextBlock` already includes `renderProjectContext` when a
