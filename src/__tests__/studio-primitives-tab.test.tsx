@@ -5,8 +5,8 @@
  *
  * The domain tests cover materialisation; these pin the parts only the UI can
  * get wrong: the playhead anchor, a recipe's relative timing, one undo entry per
- * inserted primitive, rollback when insertion is refused, and that a recipe card
- * is not draggable (which would bypass the variable editor).
+ * inserted primitive, rollback when insertion is refused, that a recipe card is
+ * not draggable, and that recording panels stay out of the primitive shelf.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -23,34 +23,15 @@ import { StudioPrimitivesTab } from '../components/studio/content/tabs/StudioPri
 import { getPrimitiveRegistry } from '../lib/studio/primitives/registry';
 import { timelineStore } from '../hooks/use-timeline-store';
 import type { AddClipHandler } from '../components/studio/content/items/ContentCardItem';
-import type { PrimitiveSelectionContext } from '../lib/studio/primitives/registry';
-import type { StudioTake } from '../lib/studio/types';
-import type { RecordingSuggestion } from '../lib/studio/primitives/suggest';
 
 jest.setTimeout(30000);
 
 const registry = getPrimitiveRegistry();
 
-function renderTab(
-  onAddClip: AddClipHandler = jest.fn(async () => true),
-  selectionContext?: PrimitiveSelectionContext,
-  activeTake?: StudioTake | null,
-  onApplySuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>,
-  onAutoCompose?: (intent?: string) => Promise<{
-    count: number;
-    suggestionIds: string[];
-  }>,
-) {
+function renderTab(onAddClip: AddClipHandler = jest.fn(async () => true)) {
   render(
     <TooltipProvider>
-      <StudioPrimitivesTab
-        onAddClip={onAddClip}
-        registry={registry}
-        selectionContext={selectionContext}
-        activeTake={activeTake}
-        onApplySuggestion={onApplySuggestion}
-        onAutoCompose={onAutoCompose}
-      />
+      <StudioPrimitivesTab onAddClip={onAddClip} registry={registry} />
     </TooltipProvider>,
   );
   return onAddClip as jest.Mock;
@@ -104,56 +85,30 @@ afterEach(() => {
 });
 
 describe('StudioPrimitivesTab', () => {
-  it('shows recording suggestions and accepts or auto-composes them', async () => {
-    const take = {
-      id: 'take-composer',
-      durationMs: 12000,
-      styling: { aspectRatio: '16:9' },
-      captions: [],
-      zooms: [],
-      cuts: [],
-      effects: [],
-      overlays: [],
-      tracks: [],
-      mediaAssets: [],
-      mouseEventsPath: null,
-    } as unknown as StudioTake;
-    const applySuggestion = jest.fn(async () => true);
-    const autoCompose = jest.fn(async () => ({ count: 3, suggestionIds: [] }));
-    Object.defineProperty(window, 'electron', {
-      configurable: true,
-      value: {
-        ipc: {
-          invoke: jest.fn(async (channel: string) =>
-            channel === 'studio:get-mouse-events'
-              ? [
-                  {
-                    type: 'click',
-                    t: 2500,
-                    x: 320,
-                    y: 180,
-                  },
-                ]
-              : [],
-          ),
-        },
-      },
-    });
+  it('omits recording composition and recommendation panels', () => {
+    renderTab();
 
-    renderTab(jest.fn(async () => true), undefined, take, applySuggestion, autoCompose);
+    expect(screen.queryByText('Compose this take')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Recommended for recording'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Reusable content with settings/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Recipes expand into editable clips/),
+    ).not.toBeInTheDocument();
+  });
 
-    expect(await screen.findByText('Compose this take')).toBeInTheDocument();
-    expect((await screen.findAllByRole('button', { name: 'Accept' })).length).toBeGreaterThan(0);
+  it('filters primitives by type from the inline filter popover', () => {
+    renderTab();
 
-    fireEvent.change(screen.getByLabelText('Composer intent'), {
-      target: { value: 'highlight clicks' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Auto compose/i }));
-    await waitFor(() => expect(autoCompose).toHaveBeenCalledWith('highlight clicks'));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter primitives' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Native/ }));
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[0]);
-    await waitFor(() => expect(applySuggestion).toHaveBeenCalledTimes(1));
-  }, 30000);
+    expect(screen.getByText('Click Ripple')).toBeInTheDocument();
+    expect(screen.queryByText('Step Counter')).not.toBeInTheDocument();
+  });
 
   it('renders the shelf from the registry and filters it by search', () => {
     renderTab();
@@ -245,17 +200,4 @@ describe('StudioPrimitivesTab', () => {
     expect(setData).not.toHaveBeenCalled();
   });
 
-  it('shows a recommended strip when recording selection context is provided', () => {
-    renderTab(undefined, {
-      aspectRatio: '16:9',
-      durationMs: 12000,
-      hasRecording: true,
-      hasAudio: true,
-      intent: 'click highlight',
-    });
-
-    expect(
-      screen.getByLabelText('Recommended for this recording'),
-    ).toBeInTheDocument();
-  });
 });

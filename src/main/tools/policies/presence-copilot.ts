@@ -64,10 +64,18 @@ export const presenceCopilotToolPolicies: ToolPolicyMap = {
   searchDocs: t('read'),
   listIndexed: t('read'),
 
+  // ── Routing ────────────────────────────────────────────────────────────────
+  // Which surface owns work the copilot cannot do, and the route to it. A
+  // handoff performs no mutation, so it is a read, not a write-local.
+  queryAppKnowledge: t('read'),
+  getModuleDetails: t('read'),
+  openWorkspace: t('read'),
+
   // ── Research: network tools for trend/content ideas ────────────────────────
+  // Developer documentation is deliberately absent: this agent writes social
+  // content, and the tool sat unused by its own instructions.
   webSearch: t('network'),
   fetchUrl: t('network'),
-  libraryDocs: t('network'),
 };
 
 /**

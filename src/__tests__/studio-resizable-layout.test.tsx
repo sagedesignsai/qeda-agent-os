@@ -279,19 +279,42 @@ describe('Studio Resizable Panels Layout', () => {
     expect(screen.getByTitle('Hide Studio Inspector')).toBeInTheDocument();
   });
 
-  it('collapses the timeline to transport controls from the editor header', () => {
+  it('keeps transport controls and seeking available when the timeline is collapsed', () => {
     renderStudioEditor();
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Timeline' }));
 
-    expect(screen.getByRole('toolbar', { name: 'Timeline playback controls' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Play playback' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Timeline header' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('toolbar', { name: 'Timeline editing controls' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Switch scene/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Restart playback' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Play playback' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('slider', { name: 'Timeline position' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('00:45:00')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Collapse Timeline' }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Tracks')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Expand Timeline' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand Timeline' }));
 
     expect(screen.getByText('Tracks')).toBeInTheDocument();
+    expect(
+      screen.getByRole('toolbar', { name: 'Timeline editing controls' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Collapse Timeline' })).toBeInTheDocument();
   });
 

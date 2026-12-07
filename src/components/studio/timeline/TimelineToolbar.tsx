@@ -44,7 +44,7 @@ interface TimelineToolbarProps {
   onTogglePlay: () => void;
   onRestartPlayback: () => void;
   onZoomToFit: () => void;
-  collapsed?: boolean;
+  onCollapseTimeline: () => void;
   /** Scene scope switcher, rendered next to the transport. */
   sceneSelector?: ReactNode;
 }
@@ -57,7 +57,7 @@ function formatTimecode(ms: number): string {
   return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}:${frames.toString().padStart(2, '0')}`;
 }
 
-function TimelineTimecodeDisplay({ durationMs }: { durationMs: number }) {
+export function TimelineTimecodeDisplay({ durationMs }: { durationMs: number }) {
   const [displayTimeMs, setDisplayTimeMs] = useState(
     timelineStore.getState().currentTimeMs,
   );
@@ -93,7 +93,7 @@ export function TimelineToolbar({
   onTogglePlay,
   onRestartPlayback,
   onZoomToFit,
-  collapsed = false,
+  onCollapseTimeline,
   sceneSelector,
 }: TimelineToolbarProps) {
   const {
@@ -119,15 +119,11 @@ export function TimelineToolbar({
   return (
     <div
       role="toolbar"
-      aria-label={
-        collapsed ? 'Timeline playback controls' : 'Timeline editing controls'
-      }
-      className={`h-9 w-full flex items-center px-2 bg-background/40 border-b border-border/40 select-none text-xs gap-2 ${
-        collapsed ? 'justify-center' : 'justify-between'
-      }`}
+      aria-label="Timeline editing controls"
+      className="h-9 w-full flex items-center justify-between gap-2 border-b border-border/40 bg-background/40 px-2 text-xs select-none"
     >
       {/* ── Left: Edit Tools (Compact Group) ─────────────────────────────────── */}
-      <div className={collapsed ? 'hidden' : 'flex items-center gap-0.5'}>
+      <div className="flex items-center gap-0.5">
         {/* Undo/Redo */}
         <Tooltip>
           <TooltipTrigger asChild>
@@ -311,7 +307,7 @@ export function TimelineToolbar({
       </div>
 
       {/* ── Right: Lane Visibility & Zoom Controls (Compact) ────────────────── */}
-      <div className={collapsed ? 'hidden' : 'flex items-center gap-1'}>
+      <div className="flex items-center gap-1">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -373,6 +369,25 @@ export function TimelineToolbar({
           </div>
           <ZoomInIcon className="w-2.5 h-2.5 text-muted-foreground opacity-60" />
         </div>
+
+        <div className="mx-0.5 h-3 w-px bg-border/40" />
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 text-muted-foreground hover:text-foreground"
+              onClick={onCollapseTimeline}
+              aria-label="Collapse Timeline"
+            >
+              <ChevronDownIcon className="w-3 h-3" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="text-xs">
+            Collapse Timeline
+          </TooltipContent>
+        </Tooltip>
       </div>
     </div>
   );

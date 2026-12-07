@@ -11,9 +11,20 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { useEffect, useRef, useCallback, useState, type ReactNode } from 'react';
+import {
+  ChevronUpIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Slider } from '@/components/ui/slider';
 import { timelineStore, useTimelineState } from '@/hooks/use-timeline-store';
-import { TimelineToolbar } from './TimelineToolbar';
+import {
+  TimelineTimecodeDisplay,
+  TimelineToolbar,
+} from './TimelineToolbar';
 import { TimelineTrackHeaders } from './TimelineTrackHeaders';
 import { TimelineCanvasViewport } from './TimelineCanvasViewport';
 import {
@@ -45,6 +56,7 @@ interface StudioCanvasTimelineProps {
   addons?: readonly StudioAddonDefinition[];
   onRunAddon?: (addonId: StudioAddonId, clipId: string) => void;
   collapsed?: boolean;
+  onCollapseTimeline: () => void;
   /** Scene scope controls rendered in the transport toolbar. */
   sceneSelector?: ReactNode;
   /** Story strip rendered below the toolbar when a project has 2+ scenes. */
@@ -68,6 +80,7 @@ export function StudioCanvasTimeline({
   addons = [],
   onRunAddon,
   collapsed = false,
+  onCollapseTimeline,
   sceneSelector,
   storyStrip,
 }: StudioCanvasTimelineProps) {
@@ -223,6 +236,8 @@ export function StudioCanvasTimeline({
     }
   }, [timelineDurationMs]);
 
+  if (collapsed) return null;
+
   return (
     <div
       ref={containerRef}
@@ -237,38 +252,140 @@ export function StudioCanvasTimeline({
         onTogglePlay={onTogglePlay}
         onRestartPlayback={onRestartPlayback}
         onZoomToFit={handleZoomToFit}
-        collapsed={collapsed}
+        onCollapseTimeline={onCollapseTimeline}
         sceneSelector={sceneSelector}
       />
 
-      {!collapsed && storyStrip}
+      {storyStrip}
 
       {/* ── Main Multi-Track Body: Left Headers + Right 60fps Canvas ───────── */}
-      {!collapsed && (
-        <div className="flex flex-1 w-full overflow-hidden bg-background/50 min-h-0">
-          {/* Fixed Width DOM Track Headers (Lock, Eye, Mute) */}
-          <TimelineTrackHeaders
-            trackHeight={TRACK_HEIGHT}
-            rulerHeight={RULER_HEIGHT}
-            contentRef={headersContentRef}
-            onWheel={handleTrackHeadersWheel}
-          />
+      <div className="flex flex-1 w-full overflow-hidden bg-background/50 min-h-0">
+        {/* Fixed Width DOM Track Headers (Lock, Eye, Mute) */}
+        <TimelineTrackHeaders
+          trackHeight={TRACK_HEIGHT}
+          rulerHeight={RULER_HEIGHT}
+          contentRef={headersContentRef}
+          onWheel={handleTrackHeadersWheel}
+        />
 
-          {/* 60fps Hardware-Accelerated Canvas Viewport */}
-          <TimelineCanvasViewport
-            videoUrl={videoUrl}
-            trackHeight={TRACK_HEIGHT}
-            rulerHeight={RULER_HEIGHT}
-            onSeek={onSeek}
-            onTogglePlay={onTogglePlay}
-            onScrollYChange={handleHeadersScrollY}
-            containerRef={viewportContainerRef}
-            onOpenVideoCrop={onOpenVideoCrop}
-            addons={addons}
-            onRunAddon={onRunAddon}
-          />
-        </div>
-      )}
+        {/* 60fps Hardware-Accelerated Canvas Viewport */}
+        <TimelineCanvasViewport
+          videoUrl={videoUrl}
+          trackHeight={TRACK_HEIGHT}
+          rulerHeight={RULER_HEIGHT}
+          onSeek={onSeek}
+          onTogglePlay={onTogglePlay}
+          onScrollYChange={handleHeadersScrollY}
+          containerRef={viewportContainerRef}
+          onOpenVideoCrop={onOpenVideoCrop}
+          addons={addons}
+          onRunAddon={onRunAddon}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function TimelineCollapsedHeader({
+  durationMs,
+  isPlaying,
+  onSeek,
+  onTogglePlay,
+  onRestartPlayback,
+  onExpand,
+  sceneSelector,
+}: {
+  durationMs: number;
+  isPlaying: boolean;
+  onSeek: (ms: number) => void;
+  onTogglePlay: () => void;
+  onRestartPlayback: () => void;
+  onExpand: () => void;
+  sceneSelector?: ReactNode;
+}) {
+  const [currentTimeMs, setCurrentTimeMs] = useState(
+    timelineStore.getState().currentTimeMs,
+  );
+  const sliderMax = Math.max(1, durationMs);
+
+  useEffect(() => {
+    let lastTenth = -1;
+    return timelineStore.subscribeTime((ms) => {
+      const tenth = Math.floor(ms / 100);
+      if (tenth !== lastTenth) {
+        lastTenth = tenth;
+        setCurrentTimeMs(ms);
+      }
+    });
+  }, []);
+
+  const handleSeek = (values: number[]) => {
+    const timeMs = values[0] ?? 0;
+    setCurrentTimeMs(timeMs);
+    onSeek(timeMs);
+  };
+
+  return (
+    <div
+      role="region"
+      aria-label="Timeline header"
+      className="shrink-0 border-t border-border/50 bg-background/90 px-3"
+    >
+      <div className="flex h-9 min-w-0 items-center gap-1.5">
+        <span className="shrink-0 text-xs font-medium text-muted-foreground">
+          Timeline
+        </span>
+        {sceneSelector}
+        {sceneSelector && <div className="h-3 w-px shrink-0 bg-border/40" />}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={onRestartPlayback}
+          aria-label="Restart playback"
+          title="Restart playback"
+        >
+          <RotateCcwIcon className="size-3" />
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          size="icon"
+          className="h-6 w-6 shrink-0 rounded-full"
+          onClick={onTogglePlay}
+          aria-label={isPlaying ? 'Pause playback' : 'Play playback'}
+          title={isPlaying ? 'Pause playback' : 'Play playback'}
+        >
+          {isPlaying ? (
+            <PauseIcon className="size-2.5 fill-current" />
+          ) : (
+            <PlayIcon className="ml-0.5 size-2.5 fill-current" />
+          )}
+        </Button>
+        <TimelineTimecodeDisplay durationMs={durationMs} />
+        <div className="min-w-0 flex-1" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={onExpand}
+          aria-label="Expand Timeline"
+          title="Expand Timeline"
+        >
+          <ChevronUpIcon className="size-3.5" />
+        </Button>
+      </div>
+      <Slider
+        aria-label="Timeline position"
+        value={[Math.min(Math.max(0, currentTimeMs), sliderMax)]}
+        min={0}
+        max={sliderMax}
+        step={10}
+        onValueChange={handleSeek}
+        className="mb-1 h-1"
+      />
     </div>
   );
 }

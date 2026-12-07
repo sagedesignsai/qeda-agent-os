@@ -9,6 +9,7 @@
  *   - Timeline operations: add keyframes, adjust timing
  *   - Procedural modeling: generate geometry with parameters
  *   - Uses existing `createMotionTools` for all scene and animation ops
+ *   - Approval policy derived from tools/policies/motion.ts (fail-closed)
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -22,6 +23,7 @@ import { createMotionRecipeTool } from '../tools/motion-recipe-tool.js';
 import { createMotionVerifyTool } from '../tools/motion-verify-tool.js';
 import { createWorldbuilderTools } from '../tools/worldbuilder.js';
 import { createPlanTools } from '../tools/plan.js';
+import { motionCopilotApprovalPolicy } from '../tools/policies/motion.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 import type { MotionDocument } from '../../lib/motion/types';
@@ -150,14 +152,50 @@ You help users create, edit, and animate 3D motion scenes conversationally. You 
 - **User edits win:** the renderer sends a document snapshot per turn. If saving back reports a conflict, the user's editor copy was kept. Tell the user and ask them to re-run — never retry blindly.
 
 ## Planning Protocol
-Before using any other tool, call \`createPlan\` with an ordered list of tasks
-describing your complete approach. Each item should be a short, verb-first
-description (e.g. "Add camera node", "Set keyframes", "Create animation").
+For a multi-step turn — a new scene, a multi-node composition, a hero asset —
+start by calling \`createPlan\` with an ordered list of tasks describing your
+approach. Each item should be a short, verb-first description (e.g. "Add camera
+node", "Set keyframes", "Create animation"). Skip the plan for a single tweak or
+one-node change; it is overhead on a one-shot request.
 As you work through each task:
   1. Call \`updatePlanItem\` with status \`in-progress\` before you begin.
   2. Do the work (add nodes, set keyframes, create animations, etc.).
   3. Call \`updatePlanItem\` with \`done\` (or \`failed\`) when finished.
 If you discover the scope has changed, call \`createPlan\` again with a revised list.`;
+}
+
+/**
+ * The Motion Copilot's complete tool set.
+ *
+ * Exported separately from the agent so the policy test can enumerate exactly
+ * what the agent holds and prove every name is classified. A tool map that can
+ * only be inspected by constructing the agent is a map nobody checks.
+ */
+export function buildMotionCopilotTools(opts: {
+  getDocument: MotionCopilotAgentOptions['getDocument'];
+  apply: MotionToolContext['apply'];
+  projectId?: string;
+  planManager?: PlanManager;
+}) {
+  const toolContext: MotionToolContext = {
+    getDocument: opts.getDocument,
+    apply: opts.apply,
+    projectId: opts.projectId,
+  };
+
+  return {
+    ...createMotionTools(toolContext),
+    buildModel: createModelBuilderSubagentTool({
+      getDocument: opts.getDocument,
+      apply: opts.apply,
+      projectId: opts.projectId,
+    }),
+    getMotionCapability: createMotionCapabilityTool(),
+    ...createMotionRecipeTool(toolContext),
+    ...createMotionVerifyTool(toolContext),
+    ...createWorldbuilderTools(toolContext),
+    ...createPlanTools(opts.planManager ?? new PlanManager()),
+  };
 }
 
 export function createMotionCopilotAgent(opts: MotionCopilotAgentOptions) {
@@ -168,36 +206,21 @@ export function createMotionCopilotAgent(opts: MotionCopilotAgentOptions) {
 
   const doc = opts.getDocument();
   const planManager = opts.planManager ?? new PlanManager();
-
-  const toolContext: MotionToolContext = {
+  const tools = buildMotionCopilotTools({
     getDocument: opts.getDocument,
     apply: opts.apply,
     projectId: opts.projectId,
-  };
-
-  const tools = createMotionTools(toolContext);
-  const modelBuilderSubagent = createModelBuilderSubagentTool({
-    getDocument: opts.getDocument,
-    apply: opts.apply,
-    projectId: opts.projectId,
+    planManager,
   });
-  const capabilityTool = createMotionCapabilityTool();
-  const recipeTool = createMotionRecipeTool(toolContext);
-  const verifyTools = createMotionVerifyTool(toolContext);
-  const worldbuilderTools = createWorldbuilderTools(toolContext);
 
   return new ToolLoopAgent({
     model: model as any,
     instructions: buildMotionInstructions(doc, opts.activeProject),
-    tools: {
-      ...tools,
-      buildModel: modelBuilderSubagent,
-      getMotionCapability: capabilityTool,
-      ...recipeTool,
-      ...verifyTools,
-      ...worldbuilderTools,
-      ...createPlanTools(planManager),
-    },
+    tools,
+    // Motion was the only copilot with no approval gate at all. Every other
+    // surface passes a derived policy; without one a tool added to this set
+    // would run unclassified and unobstructed.
+    ...(opts.forSubagent ? {} : { toolApproval: motionCopilotApprovalPolicy }),
     stopWhen: [isStepCount(40), planManager.stopCondition()],
   });
 }

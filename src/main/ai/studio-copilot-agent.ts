@@ -197,9 +197,11 @@ which only add full-frame passes to the legacy take arrays.
 - Avoid fluff; make the video feel professional, modern, and engaging.
 
 ## Planning Protocol
-Before using any other tool, call \`createPlan\` with an ordered list of tasks
-describing your complete approach. Each item should be a short, verb-first
-description (e.g. "Inspect telemetry", "Add kinetic zooms", "Trim dead air").
+For a multi-step turn — a magic draft, a full showcase build, a recorded demo —
+start by calling \`createPlan\` with an ordered list of tasks describing your
+approach. Each item should be a short, verb-first description (e.g. "Inspect
+telemetry", "Add kinetic zooms", "Trim dead air"). Skip the plan for a single
+trim, zoom or caption; it is overhead on a one-shot request.
 As you work through each task:
   1. Call \`updatePlanItem\` with status \`in-progress\` before you begin.
   2. Do the work (telemetry inspection, zoom cuts, captioning, styling, etc.).

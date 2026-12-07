@@ -34,11 +34,9 @@ import { StudioAudioTab } from './tabs/StudioAudioTab';
 import { StudioShapesTab } from './tabs/StudioShapesTab';
 import { StudioPrimitivesTab } from './tabs/StudioPrimitivesTab';
 import type { AddClipHandler } from './items/ContentCardItem';
-import type { PrimitiveSelectionContext } from '@/lib/studio/primitives/registry';
 import { usePrimitiveRegistry } from '@/hooks/use-primitive-registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
 import type { StudioMediaAsset, StudioTake } from '@/lib/studio/types';
-import type { RecordingSuggestion } from '@/lib/studio/primitives/suggest';
 
 export type ContentTab =
   | 'media'
@@ -58,14 +56,8 @@ interface StudioContentPanelProps {
   /** Controlled active tab, so the command bar can reveal Shapes. */
   activeTab?: ContentTab;
   onActiveTabChange?: (tab: ContentTab) => void;
-  primitiveContext?: PrimitiveSelectionContext;
   activeTake?: StudioTake | null;
   onImportMediaAssets?: (assets: StudioMediaAsset[]) => Promise<void>;
-  onApplyRecordingSuggestion?: (suggestion: RecordingSuggestion) => Promise<boolean>;
-  onAutoComposeTake?: (intent?: string) => Promise<{
-    count: number;
-    suggestionIds: string[];
-  }>;
 }
 
 export function StudioContentPanel({
@@ -77,11 +69,8 @@ export function StudioContentPanel({
   onToggleCollapse,
   activeTab: controlledTab,
   onActiveTabChange,
-  primitiveContext,
   activeTake,
   onImportMediaAssets,
-  onApplyRecordingSuggestion,
-  onAutoComposeTake,
 }: StudioContentPanelProps) {
   const [internalTab, setInternalTab] = useState<ContentTab>('media');
   const registry = usePrimitiveRegistry();
@@ -276,10 +265,7 @@ export function StudioContentPanel({
           <StudioPrimitivesTab
             onAddClip={onAddClip}
             registry={registry}
-            selectionContext={primitiveContext}
             activeTake={activeTake}
-            onApplySuggestion={onApplyRecordingSuggestion}
-            onAutoCompose={onAutoComposeTake}
           />
         )}
         {activeTab === 'text' && <StudioTextTab onAddClip={onAddClip} />}

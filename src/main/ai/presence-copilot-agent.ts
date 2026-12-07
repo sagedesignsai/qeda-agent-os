@@ -4,9 +4,10 @@
  * The Presence Copilot Agent — an autonomous social presence coach.
  *
  * Built with ToolLoopAgent:
- *   - Reads contacts, recent activity, and project context
+ *   - Reads contacts, recent activity, app knowledge, and workspace pages
  *   - Generates batches of suggestions (post drafts, connections, platform ideas)
  *   - Manages streaks and onboarding state
+ *   - Routes artifacts it does not own (documents, video, sites) with openWorkspace
  *   - Approval policy: all mutations require user approval (action-forward but safe)
  * ─────────────────────────────────────────────────────────────────────────────
  */
@@ -17,7 +18,8 @@ import { createPresenceTools } from '../tools/presence.js';
 import { webTools } from '../tools/web.js';
 import { workspaceTools } from '../tools/workspace.js';
 import { ragTools } from '../tools/rag.js';
-import { serviceTools } from '../tools/services.js';
+import { appKnowledgeTools } from '../tools/app-knowledge.js';
+import { createOpenWorkspaceTool } from '../tools/handoffs.js';
 import { presenceCopilotApprovalPolicy } from '../tools/policies/presence-copilot.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
@@ -29,8 +31,6 @@ export const presenceContextTools = {
   // Web research for content ideas
   webSearch: webTools.webSearch,
   fetchUrl: webTools.fetchUrl,
-  // Up-to-date library/API docs for technical content
-  libraryDocs: serviceTools.libraryDocs,
   // Local knowledge workspace (read-only)
   findPages: workspaceTools.findPages,
   listPages: workspaceTools.listPages,
@@ -38,6 +38,12 @@ export const presenceContextTools = {
   // Semantic search over indexed documents
   searchDocs: ragTools.searchDocs,
   listIndexed: ragTools.listIndexed,
+  // ── Application knowledge + routing ──────────────────────────────────────
+  // A suggestion's next step is often a document, a demo or a site — work this
+  // agent does not do. These name the owning surface; `openWorkspace` performs
+  // nothing, it returns the destination and its route.
+  ...appKnowledgeTools,
+  openWorkspace: createOpenWorkspaceTool(),
 };
 
 // ─── Instructions ─────────────────────────────────────────────────────────────
@@ -111,13 +117,25 @@ You help users build and maintain their social presence by generating actionable
 
 8. **Action-first and scoped.** Every suggestion should be doable within a single session. Respect their onboarding answers: if they chose specific platforms, bias suggestions toward those.
 
+## Where the rest of the work happens
+You own the plan — the batch, the drafts, the platforms, who to reach out to. You do not own the artifacts that follow, and each one is made in its own workspace:
+- **Documents** — case studies, proposals, and anything that should read as a finished document (\`documents\`).
+- **Showcase Studio** — product demos and recorded clips (\`studio\`).
+- **Builder** — the site or app a post links to (\`builder\`).
+- **Chat & Research** — research with sources behind a claim (\`chat\`).
+- **Tasks** — work with a deadline that needs tracking (\`/tasks\`).
+
+When a suggestion needs one of those, say which workspace owns it and call \`openWorkspace\` with a concrete next step so the user can open it and do it there. For Tasks, just point at \`/tasks\`: you have no task tools, and \`openWorkspace\` refuses that destination by design. Do not stretch a post draft into a document, and never describe work as done in a workspace you cannot edit. If you are unsure which surface owns it, call \`queryAppKnowledge\` first — do not guess a destination.
+
 ## Approval & streaks
 When the user marks a suggestion as done, edits a suggestion, or explicitly logs a published post, the system records that day's activity and updates their streak. They are building a habit — keep encouraging them.
 
 ## Planning Protocol
-Before using any other tool, call \`createPlan\` with an ordered list of tasks
-describing your complete approach. Each item should be a short, verb-first
-description (e.g. "Search for recent work", "Get profile context", "Create batch", "Add suggestions").
+For a multi-step turn — a new batch, a week of posts, a connection push — start by
+calling \`createPlan\` with an ordered list of tasks describing your approach. Each
+item should be a short, verb-first description (e.g. "Read recent items", "Get
+profile context", "Create batch", "Add suggestions"). Skip the plan for a single
+question or a single lookup; it is overhead on a one-shot request.
 As you work through each task:
   1. Call \`updatePlanItem\` with status \`in-progress\` before you begin.
   2. Do the work (search, fetch, create batch, add items).

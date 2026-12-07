@@ -13,6 +13,56 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: 'Fira Sans';
+  src: url('../../assets/fonts/Fira_Sans/FiraSans-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fira Sans';
+  src: url('../../assets/fonts/Fira_Sans/FiraSans-Medium.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fira Sans';
+  src: url('../../assets/fonts/Fira_Sans/FiraSans-SemiBold.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fira Sans';
+  src: url('../../assets/fonts/Fira_Sans/FiraSans-Bold.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../../assets/fonts/Montserrat/Montserrat-VariableFont_wght.ttf')
+    format('truetype');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Nunito Sans';
+  src: url('../../assets/fonts/Nunito_Sans/NunitoSans-VariableFont_YTLC,opsz,wdth,wght.ttf')
+    format('truetype');
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -90,9 +140,11 @@
   --spacing: 0.225rem;
 
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Fira Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji',
     'Segoe UI Emoji';
+  --font-montserrat: 'Montserrat', 'Fira Sans', ui-sans-serif, sans-serif;
+  --font-nunito: 'Nunito Sans', 'Fira Sans', ui-sans-serif, sans-serif;
   --font-mono:
     ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas,
     'Liberation Mono', monospace;
@@ -212,6 +264,7 @@
 
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-sans);
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
   }
@@ -221,6 +274,7 @@
   h2,
   h3,
   h4 {
+    font-family: var(--font-montserrat);
     letter-spacing: -0.011em;
   }
 

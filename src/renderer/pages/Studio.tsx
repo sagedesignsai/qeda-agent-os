@@ -21,8 +21,6 @@ import {
   DownloadIcon,
   PanelLeft as PanelLeftIcon,
   PanelRight as PanelRightIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
   SparklesIcon,
   Circle,
   Undo2Icon,
@@ -54,7 +52,10 @@ import { useIpcEvent } from '@/hooks/use-ipc';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { StudioProjectsView } from '@/components/studio/projects/StudioProjectsView';
 import { StudioCanvas } from '@/components/studio/StudioCanvas';
-import { StudioCanvasTimeline } from '@/components/studio/timeline/StudioCanvasTimeline';
+import {
+  StudioCanvasTimeline,
+  TimelineCollapsedHeader,
+} from '@/components/studio/timeline/StudioCanvasTimeline';
 import { StudioVideoCropDialog } from '@/components/studio/plugins/StudioVideoCropDialog';
 import {
   timelineStore,
@@ -88,13 +89,6 @@ import { StudioCanvasBackgroundAddonDialog } from '@/components/studio/addons/St
 import { VoiceoverCopilotDialog } from '@/components/studio/voiceover/VoiceoverCopilotDialog';
 import { staticValueForProperty } from '@/lib/studio/timeline/keyframes-ui';
 import { isStudioZoomClip, STUDIO_ZOOM_PRESETS } from '@/lib/studio/effects/zoom-presets';
-import {
-  applyRecordingSuggestion,
-  autoComposeTake,
-  type RecordingSuggestion,
-} from '@/lib/studio/primitives/suggest';
-import { extractRecordingSignals } from '@/lib/studio/primitives/signals';
-import { materializeProjectTracks } from '@/lib/studio/editing/materialize';
 import {
   getActiveStudioScene,
   getStudioSceneIndex,
@@ -133,7 +127,6 @@ import {
   type StudioCompositionSummary,
   type StudioCompositionTemplateSummary,
   type StudioTakeSummary,
-  type MouseTrackerEvent,
   type TimelineClip,
   type TimelineTrack,
 } from '@/lib/studio-types';
@@ -546,10 +539,9 @@ export default function Studio() {
   const leftPanelRef = useRef<PanelImperativeHandle | null>(null);
   const rightPanelRef = useRef<PanelImperativeHandle | null>(null);
   const timelinePanelRef = useRef<PanelImperativeHandle | null>(null);
-  const expandedTimelineSizeRef = useRef(35);
 
   // Persistence hooks for Studio layout
-  const verticalLayout = useDefaultLayout({ id: 'studio-layout-vertical-v1' });
+  const verticalLayout = useDefaultLayout({ id: 'studio-layout-vertical-v2' });
   const horizontalLayout = useDefaultLayout({
     id: 'studio-layout-horizontal-v1',
   });
@@ -582,11 +574,10 @@ export default function Studio() {
     const panel = timelinePanelRef.current;
     if (!panel) return;
     if (timelineCollapsed) {
-      panel.resize(`${expandedTimelineSizeRef.current}%`);
+      panel.expand();
       setTimelineCollapsed(false);
     } else {
-      expandedTimelineSizeRef.current = panel.getSize().asPercentage;
-      panel.resize('36px');
+      panel.collapse();
       setTimelineCollapsed(true);
     }
   };
@@ -1472,91 +1463,6 @@ export default function Studio() {
     }
   };
 
-  const persistComposedTake = useCallback(
-    async (nextTake: typeof activeTake) => {
-      if (!activeTake || !nextTake) return false;
-      const tracks = nextTake.tracks;
-      await updateTimelineData({
-        zooms: nextTake.zooms ?? [],
-        captions: nextTake.captions ?? [],
-        cuts: nextTake.cuts ?? [],
-        effects: nextTake.effects ?? [],
-        overlays: nextTake.overlays ?? [],
-        ...(tracks ? { tracks } : {}),
-      });
-      if (tracks) {
-        timelineStore.setTracksAndDuration(
-          convertTakeToTimeline(nextTake),
-          effectiveDurationMs,
-          true,
-          true,
-        );
-      }
-      await loadTake(activeTake.id);
-      return true;
-    },
-    [activeTake, effectiveDurationMs, loadTake, updateTimelineData],
-  );
-
-  const handleApplyRecordingSuggestion = useCallback(
-    async (suggestion: RecordingSuggestion) => {
-      if (!activeTake) return false;
-      const projected = materializeProjectTracks(activeTake);
-      const result = applyRecordingSuggestion(projected, suggestion);
-      if (result.error) {
-        toast.error(result.error);
-        return false;
-      }
-      const persisted = await persistComposedTake(result.take);
-      if (persisted) {
-        toast.success(
-          result.cutAdded ? 'Trim added to the timeline' : `Added ${suggestion.title}`,
-        );
-      }
-      return persisted;
-    },
-    [activeTake, persistComposedTake],
-  );
-
-  const handleAutoComposeTake = useCallback(
-    async (intent?: string) => {
-      if (!activeTake) return { count: 0, suggestionIds: [] };
-      try {
-        const mouseEvents = await window.electron.ipc.invoke<
-          MouseTrackerEvent[]
-        >('studio:get-mouse-events', { takeId: activeTake.id });
-        const projected = materializeProjectTracks(activeTake);
-        const signals = extractRecordingSignals(projected, mouseEvents ?? []);
-        const composed = autoComposeTake(projected, signals, {
-          maxItems: 5,
-          intent,
-          includeCuts: true,
-        });
-        if (composed.applied.length === 0) {
-          toast.info('No safe edits were found for this take');
-          return { count: 0, suggestionIds: [] };
-        }
-        const persisted = await persistComposedTake(composed.take);
-        if (persisted) {
-          toast.success(
-            `Auto composed ${composed.applied.length} edit${
-              composed.applied.length === 1 ? '' : 's'
-            }`,
-          );
-        }
-        return {
-          count: persisted ? composed.applied.length : 0,
-          suggestionIds: persisted ? composed.applied.map((item) => item.id) : [],
-        };
-      } catch (error) {
-        console.error('[Studio] Failed to auto-compose take.', error);
-        toast.error('Could not compose this take');
-        return { count: 0, suggestionIds: [] };
-      }
-    },
-    [activeTake, persistComposedTake],
-  );
-
   const handleInsertClip = async (
     clipPayload: ContentItemPayload,
     startMs?: number,
@@ -1711,6 +1617,21 @@ export default function Studio() {
     );
     return true;
   };
+
+  const timelineSceneSelector = activeTake ? (
+    <StudioSceneSelector
+      scenes={scenes}
+      activeSceneId={activeTake.activeSceneId ?? activeScene?.id}
+      onSelectScene={(sceneId) => {
+        void handleSwitchScene(sceneId);
+      }}
+      onAddScene={handleOpenAddScene}
+      onDuplicateScene={handleDuplicateScene}
+      onRenameScene={handleOpenRenameScene}
+      onDeleteScene={handleDeleteScene}
+      onExportScene={handleExportScene}
+    />
+  ) : null;
 
   return (
     <div className="flex flex-col h-screen w-full bg-background overflow-hidden select-none">
@@ -1970,28 +1891,6 @@ export default function Studio() {
                     <PanelRightIcon className="w-3.5 h-3.5" />
                   </Button>
 
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn(
-                      'size-7 shrink-0 text-muted-foreground hover:text-foreground',
-                      timelineCollapsed && 'bg-primary/10 text-primary',
-                    )}
-                    onClick={toggleTimelinePanel}
-                    title={
-                      timelineCollapsed ? 'Expand Timeline' : 'Collapse Timeline'
-                    }
-                    aria-label={
-                      timelineCollapsed ? 'Expand Timeline' : 'Collapse Timeline'
-                    }
-                  >
-                    {timelineCollapsed ? (
-                      <ChevronUpIcon className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDownIcon className="w-3.5 h-3.5" />
-                    )}
-                  </Button>
-
                   <div className="mx-0.5 h-3.5 w-px shrink-0 bg-border/60" />
 
                   {/* Primary AI Actions */}
@@ -2088,7 +1987,6 @@ export default function Studio() {
               id="studio-top-workspace"
               defaultSize="65%"
               minSize="45%"
-              maxSize="80%"
               className="flex flex-col min-h-0 overflow-hidden"
             >
               <ResizablePanelGroup
@@ -2128,28 +2026,6 @@ export default function Studio() {
                     activeTab={contentTab}
                     onActiveTabChange={setContentTab}
                     activeTake={activeTake}
-                    onApplyRecordingSuggestion={handleApplyRecordingSuggestion}
-                    onAutoComposeTake={handleAutoComposeTake}
-                    primitiveContext={
-                      activeTake
-                        ? {
-                            aspectRatio: activeTake.styling.aspectRatio,
-                            durationMs: effectiveDurationMs,
-                            hasRecording: Boolean(
-                              activeTake.videoPath ||
-                                activeTake.mediaAssets?.some((a) => a.kind === 'video'),
-                            ),
-                            hasAudio: Boolean(
-                              activeTake.audioPath ||
-                                activeTake.mediaAssets?.some((a) => a.kind === 'audio'),
-                            ),
-                            transcript: activeTake.captions
-                              .map((c) => c.text)
-                              .join(' ')
-                              .slice(0, 2000),
-                          }
-                        : undefined
-                    }
                   />
                 </ResizablePanel>
 
@@ -2165,7 +2041,7 @@ export default function Studio() {
                 >
                   <main className="flex-1 flex flex-col overflow-hidden h-full w-full">
                     {/* 60fps Real-Time Video Preview Canvas — full container, no padding */}
-                    <div className="relative flex-1 w-full h-full flex items-center justify-center min-h-0 overflow-hidden">
+                    <div className="relative flex-1 w-full flex items-center justify-center min-h-0 overflow-hidden">
                       <StudioCanvas
                         key={activeTake.activeSceneId ?? activeTake.id}
                         videoUrl={liveScreenStream ? null : activeSceneHasSourceVideo ? videoUrl : null}
@@ -2216,6 +2092,17 @@ export default function Studio() {
                           </div>
                         )}
                     </div>
+                    {timelineCollapsed && (
+                      <TimelineCollapsedHeader
+                        durationMs={effectiveDurationMs}
+                        isPlaying={isPlaying}
+                        onSeek={handlePreviewTimeUpdate}
+                        onTogglePlay={handleTogglePlayback}
+                        onRestartPlayback={handleRestartPlayback}
+                        onExpand={toggleTimelinePanel}
+                        sceneSelector={timelineSceneSelector}
+                      />
+                    )}
                   </main>
                 </ResizablePanel>
 
@@ -2246,22 +2133,22 @@ export default function Studio() {
               </ResizablePanelGroup>
             </ResizablePanel>
 
-            <ResizableHandle withHandle />
+            <ResizableHandle
+              withHandle
+              className={timelineCollapsed ? "pointer-events-none opacity-0" : undefined}
+            />
 
             {/* Bottom Full-Width Multi-Track Timeline Panel */}
             <ResizablePanel
               id="studio-bottom-timeline"
               panelRef={timelinePanelRef}
               defaultSize="35%"
-              minSize="36px"
+              minSize="0px"
               maxSize="55%"
               collapsible
-              collapsedSize="36px"
+              collapsedSize="0px"
               onResize={(size) => {
-                const isCollapsed = size.inPixels <= 36;
-                if (!isCollapsed) {
-                  expandedTimelineSizeRef.current = size.asPercentage;
-                }
+                const isCollapsed = size.inPixels <= 1;
                 setTimelineCollapsed(isCollapsed);
               }}
               className="p-0 bg-background flex flex-col min-h-0 overflow-hidden"
@@ -2282,22 +2169,8 @@ export default function Studio() {
                   openStudioAddon(addonId, clipId)
                 }
                 collapsed={timelineCollapsed}
-                sceneSelector={
-                  activeTake ? (
-                    <StudioSceneSelector
-                      scenes={scenes}
-                      activeSceneId={activeTake.activeSceneId ?? activeScene?.id}
-                      onSelectScene={(sceneId) => {
-                        void handleSwitchScene(sceneId);
-                      }}
-                      onAddScene={handleOpenAddScene}
-                      onDuplicateScene={handleDuplicateScene}
-                      onRenameScene={handleOpenRenameScene}
-                      onDeleteScene={handleDeleteScene}
-                      onExportScene={handleExportScene}
-                    />
-                  ) : null
-                }
+                onCollapseTimeline={toggleTimelinePanel}
+                sceneSelector={timelineSceneSelector}
                 storyStrip={
                   hasMultipleScenes ? (
                     <StudioSceneStrip

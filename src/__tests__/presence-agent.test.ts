@@ -88,6 +88,29 @@ describe('presence copilot policy', () => {
     ).toBe('not-applicable');
   });
 
+  it('classifies app knowledge and routing as reads', () => {
+    // A handoff performs no mutation; it names a destination and a route.
+    for (const toolName of [
+      'queryAppKnowledge',
+      'getModuleDetails',
+      'openWorkspace',
+    ]) {
+      expect(
+        presenceCopilotApprovalPolicy({
+          toolCall: { toolName, dynamic: false },
+        }),
+      ).toBe('not-applicable');
+    }
+  });
+
+  it('does not carry developer docs tools into a content coach', () => {
+    // libraryDocs was exposed but never named by the instructions, and reading
+    // library APIs is not social work. It should stay out of both the map and
+    // the agent's tool set.
+    expect(presenceCopilotToolPolicies.libraryDocs).toBeUndefined();
+    expect(exposedToolNames()).not.toContain('libraryDocs');
+  });
+
   it('fails closed on an unclassified tool', () => {
     const decision = presenceCopilotApprovalPolicy({
       toolCall: { toolName: 'mysteryPresenceTool', dynamic: false },
@@ -96,6 +119,15 @@ describe('presence copilot policy', () => {
     expect((decision as { reason?: string }).reason).toContain(
       'mysteryPresenceTool',
     );
+  });
+});
+
+describe('presence copilot tool budget', () => {
+  it('keeps the agent at or under 25 tools', () => {
+    // Presence is a planner over 11 presence verbs plus contacts, grounding and
+    // two route lookups. A tool that is not one of those belongs to another
+    // agent; add it here only with a matching instruction that names it.
+    expect(exposedToolNames().length).toBeLessThanOrEqual(25);
   });
 });
 
