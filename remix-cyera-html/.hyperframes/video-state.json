@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "historyId": "82146de9-f34b-4212-85ee-6afa3e061eb2",
+  "currentRevision": "344215e6-2f25-408e-a26d-376261e8902d",
+  "pendingChanges": false,
+  "files": {
+    "AGENTS.md": {
+      "hash": "97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/97/97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013"
+    },
+    "CLAUDE.md": {
+      "hash": "97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/97/97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013"
+    },
+    "hyperframes.json": {
+      "hash": "53dbce1e19aa713cbb12ee0bc4d206143b45ab15e6ffbfcaa8f69572d4d24d50",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/53/53dbce1e19aa713cbb12ee0bc4d206143b45ab15e6ffbfcaa8f69572d4d24d50"
+    },
+    "index.html": {
+      "hash": "d2a0adb29326813601b5a38a03c495907e98d6bf826b86cf8cc0be3ae1f8b2fd",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/d2/d2a0adb29326813601b5a38a03c495907e98d6bf826b86cf8cc0be3ae1f8b2fd"
+    },
+    "meta.json": {
+      "hash": "dbfa949bda30457154cee5f7610d09c5edec48a96e1d8d4f0e520f54c2c07537",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/db/dbfa949bda30457154cee5f7610d09c5edec48a96e1d8d4f0e520f54c2c07537"
+    },
+    "package.json": {
+      "hash": "0e4e740fc97a8bc5a776cc0fdfae07884e5e89d0badd8c024f246891b46fd2ff",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/0e/0e4e740fc97a8bc5a776cc0fdfae07884e5e89d0badd8c024f246891b46fd2ff"
+    },
+    "remix-cyera-reference.mp4": {
+      "hash": "697ba81ec9e546cd6ee5c7b00ef1f7ef8c2e84cbf012a807e5cc2aacb8c01dd4",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/69/697ba81ec9e546cd6ee5c7b00ef1f7ef8c2e84cbf012a807e5cc2aacb8c01dd4"
+    },
+    "REVERSE.md": {
+      "hash": "c6ae4313ec97e8212a75dcaa48a0a1f49a6cc9ac4ce8f3a476675c3329cd64e7",
+      "content": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/c6/c6ae4313ec97e8212a75dcaa48a0a1f49a6cc9ac4ce8f3a476675c3329cd64e7"
+    }
+  },
+  "revisions": {
+    "52cb536e-fa5a-47b8-b515-709f27e52d3d": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796518098876,
+      "endedAt": 1796518098897,
+      "files": {
+        "index.html": {
+          "before": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/c7/c70e5cf8c051f39aa00fe1db7c21ea5fc28bd3075e95343bc5d3529ef7e9c627",
+          "after": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/62/62c43a458ee5aa2250f3c46558948bf93be544d9f84696dfdb3b85f6d541678e"
+        }
+      }
+    },
+    "429030f7-816b-4f5c-8415-9fdd77816dad": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796518240432,
+      "endedAt": 1796518240439,
+      "files": {
+        "index.html": {
+          "before": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/62/62c43a458ee5aa2250f3c46558948bf93be544d9f84696dfdb3b85f6d541678e",
+          "after": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/d2/d2a0adb29326813601b5a38a03c495907e98d6bf826b86cf8cc0be3ae1f8b2fd"
+        }
+      }
+    },
+    "344215e6-2f25-408e-a26d-376261e8902d": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796518711196,
+      "endedAt": 1796518711228,
+      "files": {
+        "REVERSE.md": {
+          "before": null,
+          "after": "/home/sage/.cache/hyperframes/history/82146de9-f34b-4212-85ee-6afa3e061eb2/blobs/c6/c6ae4313ec97e8212a75dcaa48a0a1f49a6cc9ac4ce8f3a476675c3329cd64e7"
+        }
+      }
+    }
+  },
+  "checks": {
+    "latest": {
+      "revision": "429030f7-816b-4f5c-8415-9fdd77816dad",
+      "id": "d07a9179-0dfb-4627-b6da-eae5368a751c"
+    },
+    "revisions": {
+      "52cb536e-fa5a-47b8-b515-709f27e52d3d": [
+        {
+          "id": "dd54ed04-0dd9-4378-b71e-713d895ea83d",
+          "scope": "project",
+          "metadata": {
+            "ok": false,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796518134629,
+          "contentHash": "f6436013db41194cd2d0010c4397b18917cf4915a9171793557f907f6c950057",
+          "revision": "52cb536e-fa5a-47b8-b515-709f27e52d3d",
+          "inputFingerprint": "e6f293c78231ab81324ce348e62fabb3e926a46974adff451b2323139b7ee4fd",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision",
+          "status": "cleaned",
+          "cleanedAfterRender": "79dca8ab-e1b8-4018-bdcd-4afb65c57111"
+        }
+      ],
+      "429030f7-816b-4f5c-8415-9fdd77816dad": [
+        {
+          "id": "d07a9179-0dfb-4627-b6da-eae5368a751c",
+          "scope": "project",
+          "report": "/data/projects/qeda/qeda-desktop/remix-cyera-html/.hyperframes/artifacts/checks/d07a9179-0dfb-4627-b6da-eae5368a751c.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796518262878,
+          "contentHash": "5b1122afbcc6384c4e56234d2e19a30d5f4d5d0bc0953e0178f0120ec54c9d68",
+          "revision": "429030f7-816b-4f5c-8415-9fdd77816dad",
+          "inputFingerprint": "97082808406f8ccd172c6368fa3686339ca2bfe161bbdbdcf9c940f2edfade9f",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": [
+      {
+        "id": "f2b8c9c4-a9c8-44fa-a801-02ad72beb7c2",
+        "scope": "project",
+        "report": "/data/projects/qeda/qeda-desktop/remix-cyera-html/.hyperframes/artifacts/checks/f2b8c9c4-a9c8-44fa-a801-02ad72beb7c2.json",
+        "metadata": {
+          "ok": true,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1796517970039,
+        "contentHash": "dc0bcecc4006eaa28d0361a736e253674a3d3695fcffcc0dc73ff2de53ce3b2b",
+        "revision": null,
+        "inputFingerprint": "5d269f5f9ee9836437f2e0e52eebf758f7cc9f4ea3f99bfb89f63089908eb6f0",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": null,
+    "revisions": {},
+    "unversioned": []
+  },
+  "renders": {
+    "latest": {
+      "id": "79dca8ab-e1b8-4018-bdcd-4afb65c57111",
+      "completedAt": 1796518423716,
+      "output": "/data/projects/qeda/qeda-desktop/remix-cyera-html/renders/remix-cyera-html_2026-12-06_02-51-12.mp4",
+      "status": "completed",
+      "revision": "429030f7-816b-4f5c-8415-9fdd77816dad"
+    },
+    "retainedRevisions": [
+      "429030f7-816b-4f5c-8415-9fdd77816dad"
+    ]
+  },
+  "pendingArtifactCleanup": []
+}

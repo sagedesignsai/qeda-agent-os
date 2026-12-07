@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1280, height=720" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 720px;
+        overflow: hidden;
+        background: #12002f;
+      }
+      body {
+        font-family: "Inter", sans-serif;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+      }
+      .stage:not(#scene-1) { opacity: 0; }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        letter-spacing: -1px;
+      }
+      .brand-mark {
+        width: 44px;
+        height: 44px;
+        position: relative;
+        display: inline-block;
+      }
+      .brand-mark i {
+        position: absolute;
+        width: 8px;
+        height: 18px;
+        left: 18px;
+        top: 13px;
+        border-radius: 8px;
+        background: currentColor;
+        transform-origin: 4px 9px;
+      }
+      .brand-mark i:nth-child(1) { transform: rotate(0deg) translateY(-13px); }
+      .brand-mark i:nth-child(2) { transform: rotate(45deg) translateY(-13px); }
+      .brand-mark i:nth-child(3) { transform: rotate(90deg) translateY(-13px); }
+      .brand-mark i:nth-child(4) { transform: rotate(135deg) translateY(-13px); }
+      .brand-mark i:nth-child(5) { transform: rotate(180deg) translateY(-13px); }
+      .brand-mark i:nth-child(6) { transform: rotate(225deg) translateY(-13px); }
+      .brand-mark i:nth-child(7) { transform: rotate(270deg) translateY(-13px); }
+      .brand-mark i:nth-child(8) { transform: rotate(315deg) translateY(-13px); }
+      .grid-lines {
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+        background-size: 160px 160px;
+      }
+      .ray {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 950px;
+        height: 1px;
+        transform-origin: left center;
+        background: linear-gradient(90deg, rgba(255,255,255,.8), transparent);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="30"
+      data-width="1280"
+      data-height="720"
+    >
+      <audio
+        id="reference-audio"
+        class="clip"
+        src="remix-cyera-reference.mp4"
+        data-start="0"
+        data-duration="30"
+        data-track-index="0"
+        data-has-audio="true"
+      ></audio>
+
+      <div id="scene-1" class="stage clip" data-start="0" data-duration="2.733" data-track-index="1" style="background:#f4edf5">
+        <div class="grid-lines" style="opacity:.55"></div>
+        <div id="orbit-1" style="position:absolute;left:640px;top:360px;width:300px;height:300px;margin:-150px;border:1px solid #d8cedd;border-radius:50%"></div>
+        <div id="orbit-2" style="position:absolute;left:640px;top:360px;width:180px;height:180px;margin:-90px;border:1px solid #cfc2d4;border-radius:50%"></div>
+        <div id="orbit-core" style="position:absolute;left:622px;top:342px;width:36px;height:36px;border-radius:50%;background:#12002f"></div>
+      </div>
+
+      <div id="scene-2" class="stage clip" data-start="2.733" data-duration="1.434" data-track-index="2" style="background:#170049">
+        <div class="brand" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:48px;color:#fff">
+          <span class="brand-mark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span>cyera</span>
+        </div>
+      </div>
+
+      <div id="scene-3" class="stage clip" data-start="4.167" data-duration="2.2" data-track-index="3" style="background:#cb75ff">
+        <div data-layout-allow-overlap style="position:absolute;left:90px;bottom:45px;font-size:82px;font-weight:800;line-height:.82;letter-spacing:-7px;color:#170049" data-layout-allow-overflow>
+          <div>from prompts</div>
+          <div>to impact.</div>
+          <div>The architect<span style="font-size:45px;vertical-align:middle">®</span></div>
+        </div>
+      </div>
+
+      <div id="scene-4" class="stage clip" data-start="6.367" data-duration="3.966" data-track-index="4" style="background:#0f0045">
+        <div style="position:absolute;left:100px;top:220px;font-size:68px;font-weight:700;line-height:.9;color:#ec88ff">
+          <div>Protect</div>
+          <div style="color:#fff;font-size:24px;letter-spacing:4px;margin-top:22px">CYBER RESILIENCE</div>
+        </div>
+        <div class="grid-lines" style="opacity:.15"></div>
+      </div>
+
+      <div id="scene-5" class="stage clip" data-start="10.333" data-duration="3.467" data-track-index="5" style="background:#15023b">
+        <div style="position:absolute;left:110px;top:170px;font-size:72px;font-weight:700;line-height:.95;color:#e8a2ff">
+          <div>Protect</div>
+          <div style="color:#fff">your data.</div>
+          <div style="font-size:40px;color:#dda5ff;margin-top:20px">Secure AI.</div>
+        </div>
+        <div style="position:absolute;right:120px;top:220px;width:250px;height:250px;border:1px solid #bfa2ff;border-radius:50%;box-shadow:0 0 80px #6f38ff"></div>
+      </div>
+
+      <div id="scene-6" class="stage clip" data-start="13.8" data-duration="4.433" data-track-index="6" style="background:#c5b9d7">
+        <div class="grid-lines" style="background-size:100px 100px;opacity:.32"></div>
+        <div style="position:absolute;left:390px;bottom:55px;width:500px;height:290px;border:22px solid #f8f8fb;border-radius:32px;transform:perspective(900px) rotateX(2deg);box-shadow:0 30px 60px rgba(31,18,58,.28)">
+          <div style="position:absolute;inset:20px;background:linear-gradient(135deg,#f4efff,#d6c6ea);border-radius:12px">
+            <div class="brand" style="position:absolute;left:30px;top:30px;font-size:22px;color:#170049">
+              <span class="brand-mark" style="width:28px;height:28px;transform:scale(.64);transform-origin:left center"></span>
+              <span>cyera</span>
+            </div>
+          </div>
+        </div>
+        <div data-layout-allow-overflow style="position:absolute;left:510px;bottom:-30px;width:260px;height:34px;border-radius:50%;background:#8d8199"></div>
+        <div style="position:absolute;left:50%;top:80px;transform:translateX(-50%);font-size:38px;color:#fff;font-weight:700">New Release</div>
+      </div>
+
+      <div id="scene-7" class="stage clip" data-start="18.233" data-duration="4.634" data-track-index="7" style="background:#12003a">
+        <div class="grid-lines" style="opacity:.18"></div>
+        <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)">
+          <div class="brand" style="font-size:54px;color:#fff">
+            <span class="brand-mark"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span>cyera</span>
+          </div>
+          <div style="text-align:center;color:#c8b2df;font-size:25px;margin-top:18px">school of ai</div>
+        </div>
+      </div>
+
+      <div id="scene-8" class="stage clip" data-start="22.867" data-duration="7.133" data-track-index="8" style="background:#160040">
+        <div style="position:absolute;left:90px;bottom:65px;width:1100px;height:2px;background:#5a3a91"></div>
+        <div class="brand" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:54px;color:#fff">
+          <span class="brand-mark" style="color:#cc76ff"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span>cyera community</span>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      gsap.set(".stage:not(#scene-1)", { opacity: 0 });
+      tl.from("#orbit-1", { scale: 0.2, opacity: 0, duration: 1.2 }, 0);
+      tl.from("#orbit-2", { scale: 0.4, opacity: 0, duration: 1.2, delay: 0.15 }, 0);
+      tl.from("#orbit-core", { scale: 0, duration: 0.8 }, 0.4);
+
+      tl.set("#scene-1", { opacity: 0 }, 2.733);
+      tl.set("#scene-2", { opacity: 1 }, 2.733);
+      tl.from("#scene-2 .brand", { scale: 0.7, opacity: 0, duration: 0.8 }, 2.733);
+
+      tl.set("#scene-2", { opacity: 0 }, 4.167);
+      tl.set("#scene-3", { opacity: 1 }, 4.167);
+      tl.from("#scene-3 > div", { x: -80, opacity: 0, duration: 0.9 }, 4.167);
+
+      tl.set("#scene-3", { opacity: 0 }, 6.367);
+      tl.set("#scene-4", { opacity: 1 }, 6.367);
+      tl.from("#scene-4 > div:first-child", { x: -100, opacity: 0, duration: 0.7 }, 6.367);
+
+      tl.set("#scene-4", { opacity: 0 }, 10.333);
+      tl.set("#scene-5", { opacity: 1 }, 10.333);
+      tl.from("#scene-5 > div:first-child", { y: 60, opacity: 0, duration: 0.8 }, 10.333);
+      tl.from("#scene-5 > div:last-child", { scale: 0.5, opacity: 0, duration: 1.2 }, 10.5);
+
+      tl.set("#scene-5", { opacity: 0 }, 13.8);
+      tl.set("#scene-6", { opacity: 1 }, 13.8);
+      tl.from("#scene-6 > div:nth-child(2)", { y: 100, opacity: 0, duration: 1 }, 13.8);
+
+      tl.set("#scene-6", { opacity: 0 }, 18.233);
+      tl.set("#scene-7", { opacity: 1 }, 18.233);
+      tl.from("#scene-7 .brand", { scale: 0.8, opacity: 0, duration: 0.8 }, 18.233);
+
+      tl.set("#scene-7", { opacity: 0 }, 22.867);
+      tl.set("#scene-8", { opacity: 1 }, 22.867);
+      tl.from("#scene-8 .brand", { y: 30, opacity: 0, duration: 1 }, 22.867);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
