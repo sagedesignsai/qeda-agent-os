@@ -286,8 +286,7 @@ export const listTraceProjectsTool = tool({
   execute: ({ projectId }) => {
     try {
       const { TraceProjectIndex } = require('../trace/trace-project-index.js') as typeof import('../trace/trace-project-index.js');
-      const traceDir = require('electron').app.getPath('userData');
-      const index = new TraceProjectIndex(traceDir);
+      const index = new TraceProjectIndex();
       const projects = index.list();
       
       // If projectId provided, filter to connected projects

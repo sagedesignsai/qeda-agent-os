@@ -373,6 +373,84 @@ export function evaluateEffectIntensity(
   return value === undefined ? effect.intensity : value;
 }
 
+/**
+ * Re-base a clip's keyframes onto a new clip-local range.
+ *
+ * Used by trim and split: trimming a clip's start removes media from the
+ * front, so every remaining key must shift by `-fromMs`; trimming the end (or
+ * splitting) cuts keys that fall outside the range. A key is placed at both
+ * boundaries whenever the curve crosses them, otherwise the surviving keys
+ * would hold the wrong value inside the visible range.
+ *
+ * Returns keyframe times relative to `fromMs` (0 … `toMs - fromMs`).
+ */
+export function sliceKeyframes(
+  keyframes: readonly StudioKeyframe[],
+  fromMs: number,
+  toMs: number,
+): StudioKeyframe[] {
+  const lengthMs = toMs - fromMs;
+  if (keyframes.length === 0 || lengthMs <= 0) return [];
+
+  const byProperty = new Map<string, StudioKeyframe[]>();
+  for (const keyframe of keyframes) {
+    const list = byProperty.get(keyframe.property);
+    if (list) list.push(keyframe);
+    else byProperty.set(keyframe.property, [keyframe]);
+  }
+
+  const sliced: StudioKeyframe[] = [];
+  const endMs = fromMs + lengthMs;
+
+  for (const [property, list] of byProperty) {
+    const sorted = [...list].sort((a, b) => a.timeMs - b.timeMs);
+    const epsilon = 0.5;
+    const hasKeyAtStart = sorted.some(
+      (keyframe) => Math.abs(keyframe.timeMs - fromMs) <= epsilon,
+    );
+    const hasKeyAtEnd = sorted.some(
+      (keyframe) => Math.abs(keyframe.timeMs - endMs) <= epsilon,
+    );
+    const crossesEnd = sorted.some((keyframe) => keyframe.timeMs > endMs + epsilon);
+
+    // A start boundary keeps the curve's value at the cut instead of letting
+    // the first surviving key snap the property.
+    if (fromMs > 0 && !hasKeyAtStart) {
+      const nextKey = sorted.find((keyframe) => keyframe.timeMs > fromMs);
+      sliced.push({
+        id: generateKeyframeId(),
+        property,
+        timeMs: 0,
+        value: evaluateKeyframesAt(sorted, fromMs, property) ?? sorted[0].value,
+        easing: nextKey?.easing ?? 'linear',
+      });
+    }
+
+    for (const keyframe of sorted) {
+      if (keyframe.timeMs < fromMs - epsilon) continue;
+      if (keyframe.timeMs > endMs + epsilon) continue;
+      sliced.push({
+        ...keyframe,
+        timeMs: Math.min(Math.max(0, keyframe.timeMs - fromMs), lengthMs),
+      });
+    }
+
+    // An end boundary keeps the segment that crosses the cut from flattening
+    // early after the trailing keys are removed.
+    if (crossesEnd && !hasKeyAtEnd) {
+      sliced.push({
+        id: generateKeyframeId(),
+        property,
+        timeMs: lengthMs,
+        value: evaluateKeyframesAt(sorted, endMs, property) ?? sorted[sorted.length - 1].value,
+        easing: 'linear',
+      });
+    }
+  }
+
+  return sliced;
+}
+
 let keyframeCounter = 0;
 
 /** Stable-ish ids for new keyframes. */

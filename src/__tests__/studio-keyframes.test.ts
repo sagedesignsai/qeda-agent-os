@@ -270,9 +270,14 @@ describe('timelineStore keyframe CRUD', () => {
     const id = keyframes[0].id;
     expect(keyframes[0]).toMatchObject({ property: 'x', timeMs: 100, value: 42 });
 
-    // Adding again at the same time+property is a no-op.
+    // Adding at the same time+property updates that key instead of silently
+    // doing nothing (and never creates an unreachable duplicate).
     expect(timelineStore.addClipKeyframe('clip-1', 'x', 100, 99)).toBe(true);
     expect(storedKeyframes()).toHaveLength(1);
+    expect(storedKeyframes()[0]).toMatchObject({ value: 99, timeMs: 100 });
+    // Undo restores the value the same key had before the update.
+    timelineStore.undo();
+    expect(storedKeyframes()[0]).toMatchObject({ value: 42, timeMs: 100 });
 
     // Update value; undo reverts it.
     timelineStore.updateClipKeyframeValue('clip-1', id, 55);

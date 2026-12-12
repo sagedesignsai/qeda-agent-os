@@ -3,23 +3,31 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * Shared metadata for canvas-side keyframe UI.
  *
- * Used by `TimelineCanvasViewport` (diamond markers on clip rows) and the
- * inspector's "Keyframes" section: per-property display info, value ranges,
- * and the vertical drag sensitivity of the canvas editor.
+ * Used by `TimelineCanvasViewport` (diamond markers on clip rows), the
+ * inspector's "Keyframes" section and the dedicated keyframe view:
+ * per-property display info, value ranges, lane packing, effect-aware labels
+ * and colors, and the static/base value patches keyframe edits fall back to.
  *
- * Two diamond rows are drawn per clip (transform row above, effect row below
- * the center): `x`, `y`, `scale`, `rotation`, `intensity` stack on the center
- * line; `speed`, `opacity` stack slightly below it.
+ * Every property that actually has keyframes gets its own lane, packed around
+ * the clip's vertical center (`keyframeRowOffsets`). Drawing and hit-testing
+ * both consume that map, so a diamond can never be painted somewhere it cannot
+ * be grabbed — the previous fixed offsets stacked x/y/scale/rotation on the
+ * same pixel row and every effect on one shared circle row.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
 import type {
+  ClipEffect,
   StudioKeyframe,
   TimelineClip,
   TimelineTrack,
 } from '../types';
-import { staticSpeed } from '../keyframes';
+import {
+  effectIntensityProperty,
+  staticSpeed,
+} from '../keyframes';
 import { isStudioZoomClip } from '../effects/zoom-presets';
+import { getStudioEffectDefinition } from '../effects/catalog';
 
 export interface KeyframeUiInfo {
   /** Keyframe property namespace (see `StudioKeyframe.property`). */
@@ -37,8 +45,6 @@ export interface KeyframeUiInfo {
   step: number;
   /** Magnitude of value change per pixel of downward drag. */
   unitsPerPixelDown: number;
-  /** Absolute y offset from the clip center (px) for canvas diamonds. */
-  rowOffset: number;
 }
 
 /**
@@ -65,6 +71,25 @@ export function keyframeUiRowProperties(
     default:
       return [];
   }
+}
+
+/**
+ * Properties that make sense for this specific clip.
+ *
+ * The effects track contains both ordinary effect clips and kinetic zoom
+ * clips. They share a track type but have disjoint keyframe channels; showing
+ * both sets on every clip creates controls that do not affect its rendering.
+ */
+export function keyframeUiPropertiesForClip(
+  track: Pick<TimelineTrack, 'type'>,
+  clip: Pick<TimelineClip, 'itemType' | 'payload'>,
+): string[] {
+  if (track.type === 'effects') {
+    return isStudioZoomClip(clip)
+      ? ['zoomScale', 'zoomTargetX', 'zoomTargetY']
+      : ['intensity'];
+  }
+  return keyframeUiRowProperties(track.type);
 }
 
 /** Property to add when the user double-clicks a clip (`null` when none). */
@@ -94,10 +119,7 @@ export function defaultAddKeyframePropertyForClip(
   trackType: TimelineTrack['type'],
   clip: Pick<TimelineClip, 'itemType' | 'payload'>,
 ): string | null {
-  if (
-    trackType === 'effects' &&
-    isStudioZoomClip(clip)
-  ) {
+  if (trackType === 'effects' && isStudioZoomClip(clip)) {
     return 'zoomScale';
   }
   return defaultAddKeyframePropertyForTrack(trackType);
@@ -108,31 +130,27 @@ export function keyframeUiInfoFor(property: string): KeyframeUiInfo | undefined 
 }
 
 const KEYFRAME_UI_INFO: Record<string, KeyframeUiInfo> = {
-  x: { property: 'x', label: 'Position X', color: '#f59e0b', min: -2000, max: 2000, suffix: 'px', step: 2, unitsPerPixelDown: 1, rowOffset: 0 },
-  y: { property: 'y', label: 'Position Y', color: '#84cc16', min: -2000, max: 2000, suffix: 'px', step: 2, unitsPerPixelDown: 1, rowOffset: 0 },
-  scale: { property: 'scale', label: 'Scale', color: '#a855f7', min: 0.1, max: 20, suffix: 'x', step: 0.05, unitsPerPixelDown: 0.05, rowOffset: 0 },
-  rotation: { property: 'rotation', label: 'Rotation', color: '#38bdf8', min: -360, max: 360, suffix: '°', step: 1, unitsPerPixelDown: 0.5, rowOffset: 0 },
-  opacity: { property: 'opacity', label: 'Opacity', color: '#f87171', min: 0, max: 1, suffix: '%', step: 0.02, unitsPerPixelDown: 0.02, rowOffset: 6 },
-  speed: { property: 'speed', label: 'Speed', color: '#2dd4bf', min: 0.05, max: 20, suffix: 'x', step: 0.05, unitsPerPixelDown: 0.05, rowOffset: 6 },
-  intensity: { property: 'intensity', label: 'Intensity', color: '#4ade80', min: 0, max: 1, suffix: '%', step: 0.02, unitsPerPixelDown: 0.02, rowOffset: 0 },
-  zoomScale: { property: 'zoomScale', label: 'Zoom Scale', color: '#c084fc', min: 1, max: 5, suffix: 'x', step: 0.05, unitsPerPixelDown: 0.02, rowOffset: 0 },
-  zoomTargetX: { property: 'zoomTargetX', label: 'Zoom X', color: '#fb923c', min: 0, max: 1, suffix: '', step: 0.01, unitsPerPixelDown: 0.004, rowOffset: 0 },
-  zoomTargetY: { property: 'zoomTargetY', label: 'Zoom Y', color: '#a3e635', min: 0, max: 1, suffix: '', step: 0.01, unitsPerPixelDown: 0.004, rowOffset: 0 },
+  x: { property: 'x', label: 'Position X', color: '#f59e0b', min: -2000, max: 2000, suffix: 'px', step: 2, unitsPerPixelDown: 1 },
+  y: { property: 'y', label: 'Position Y', color: '#84cc16', min: -2000, max: 2000, suffix: 'px', step: 2, unitsPerPixelDown: 1 },
+  scale: { property: 'scale', label: 'Scale', color: '#a855f7', min: 0.1, max: 20, suffix: 'x', step: 0.05, unitsPerPixelDown: 0.05 },
+  rotation: { property: 'rotation', label: 'Rotation', color: '#38bdf8', min: -360, max: 360, suffix: '°', step: 1, unitsPerPixelDown: 0.5 },
+  opacity: { property: 'opacity', label: 'Opacity', color: '#f87171', min: 0, max: 1, suffix: '%', step: 0.01, unitsPerPixelDown: 0.02 },
+  speed: { property: 'speed', label: 'Speed', color: '#2dd4bf', min: 0.05, max: 20, suffix: 'x', step: 0.05, unitsPerPixelDown: 0.05 },
+  intensity: { property: 'intensity', label: 'Intensity', color: '#4ade80', min: 0, max: 1, suffix: '%', step: 0.01, unitsPerPixelDown: 0.02 },
+  zoomScale: { property: 'zoomScale', label: 'Zoom Scale', color: '#c084fc', min: 1, max: 5, suffix: 'x', step: 0.05, unitsPerPixelDown: 0.02 },
+  zoomTargetX: { property: 'zoomTargetX', label: 'Zoom X', color: '#fb923c', min: 0, max: 1, suffix: '', step: 0.01, unitsPerPixelDown: 0.004 },
+  zoomTargetY: { property: 'zoomTargetY', label: 'Zoom Y', color: '#a3e635', min: 0, max: 1, suffix: '', step: 0.01, unitsPerPixelDown: 0.004 },
 };
 
-// ── Effect keyframe colors (visual distinction) ────────────────────────────
+// ── Effect keyframes ────────────────────────────────────────────────────────
 
-/**
- * Color mapping for effect keyframes (circles instead of diamonds).
- * Property format: 'effect:<effectId>:intensity' → effect type color
- */
-const EFFECT_TYPE_COLORS: Record<string, string> = {
-  'spotlight': '#f59e0b',     // orange
-  'neon-glow': '#6366f1',     // indigo
-  'vignette': '#475569',      // slate
-  'film-grain': '#a8a29e',    // brown
-  'scanlines': '#22d3ee',     // cyan
-};
+const DEFAULT_EFFECT_COLOR = '#6366f1';
+
+function humanizeEffectType(type: string): string {
+  return type
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
 
 /**
  * Check if a keyframe property is an effect intensity keyframe.
@@ -142,11 +160,7 @@ export function isEffectKeyframe(property: string): boolean {
   return property.startsWith('effect:') && property.endsWith(':intensity');
 }
 
-/**
- * Extract effect type from effect keyframe property.
- * From 'effect:<effectId>:intensity', return null (effect ID is not the type).
- * This function is used to get the base color; actual type comes from the clip's effects.
- */
+/** Extract the effect id from 'effect:<effectId>:intensity'. */
 export function parseEffectKeyframeProperty(property: string): {
   effectId: string;
 } | null {
@@ -156,18 +170,66 @@ export function parseEffectKeyframeProperty(property: string): {
   return { effectId: match[1] };
 }
 
-/**
- * Get effect keyframe color. Defaults to indigo if effect type unknown.
- * Note: effect type is not in the property string, so we return a generic effect color.
- */
-export function getEffectKeyframeColor(property: string): string {
-  // For now, return a neutral effect color since we don't have effect type in property
-  // Future enhancement: pass clip context to get effect type
-  return '#6366f1'; // indigo as default effect color
+function effectForProperty(
+  clip: Pick<TimelineClip, 'payload'> | null | undefined,
+  property: string,
+): ClipEffect | undefined {
+  const effectId = parseEffectKeyframeProperty(property)?.effectId;
+  if (!effectId) return undefined;
+  return (clip?.payload?.effects ?? []).find((effect) => effect.id === effectId);
 }
+
+/** Display info for one attached effect's intensity channel. */
+export function effectIntensityKeyframeInfo(
+  effect: Pick<ClipEffect, 'id' | 'type'>,
+): KeyframeUiInfo {
+  const definition = getStudioEffectDefinition(effect.type);
+  return {
+    property: effectIntensityProperty(effect.id),
+    label: `${definition?.label ?? humanizeEffectType(effect.type)} · Intensity`,
+    color: definition?.accent ?? DEFAULT_EFFECT_COLOR,
+    min: 0,
+    max: 1,
+    suffix: '%',
+    step: 0.01,
+    unitsPerPixelDown: 0.02,
+  };
+}
+
+/**
+ * Effect keyframe color. Resolved from the clip's attached effect so the
+ * marker matches the effect's catalog accent (all effects used to share one
+ * indigo circle regardless of type).
+ */
+export function getEffectKeyframeColor(
+  clip: Pick<TimelineClip, 'payload'> | null | undefined,
+  property: string,
+): string {
+  const effect = effectForProperty(clip, property);
+  if (!effect) return DEFAULT_EFFECT_COLOR;
+  return (
+    getStudioEffectDefinition(effect.type)?.accent ??
+    effectIntensityKeyframeInfo(effect).color
+  );
+}
+
+/** Human label for an effect keyframe ("Neon Glow Intensity"). */
+export function effectKeyframeLabel(
+  clip: Pick<TimelineClip, 'payload'> | null | undefined,
+  property: string,
+): string {
+  const effect = effectForProperty(clip, property);
+  if (!effect) return 'Effect Intensity';
+  return effectIntensityKeyframeInfo(effect).label;
+}
+
+// ── Values ──────────────────────────────────────────────────────────────────
 
 /** Static value a new keyframe should start from (the "Add" preview value). */
 export function staticValueForProperty(clip: TimelineClip, property: string): number {
+  const effect = effectForProperty(clip, property);
+  if (effect) return effect.intensity ?? 0.6;
+
   switch (property) {
     case 'x':
       return clip.payload?.transform?.position?.x ?? 0;
@@ -194,19 +256,189 @@ export function staticValueForProperty(clip: TimelineClip, property: string): nu
   }
 }
 
+/**
+ * Patch that writes a property's *base* (non-keyframed) value.
+ *
+ * Kept next to `staticValueForProperty` so the inspector, effect editor and
+ * keyframe view cannot disagree about where a value lives.
+ */
+export function staticPatchForProperty(
+  clip: TimelineClip,
+  property: string,
+  value: number,
+): Partial<TimelineClip> {
+  const payload = clip.payload ?? {};
+  const transform = clip.payload?.transform ?? {};
+
+  const effectId = parseEffectKeyframeProperty(property)?.effectId;
+  if (effectId) {
+    return {
+      payload: {
+        ...payload,
+        effects: (payload.effects ?? []).map((effect) =>
+          effect.id === effectId ? { ...effect, intensity: value } : effect,
+        ),
+      },
+    };
+  }
+
+  switch (property) {
+    // Transform lives on `payload`; the old inspector patch returned it at the
+    // clip root, so those base-value edits were written to a field nothing
+    // reads (and appeared to be ignored).
+    case 'x':
+      return {
+        payload: {
+          ...payload,
+          transform: {
+            ...transform,
+            position: { x: value, y: transform.position?.y ?? 0 },
+          },
+        },
+      };
+    case 'y':
+      return {
+        payload: {
+          ...payload,
+          transform: {
+            ...transform,
+            position: { x: transform.position?.x ?? 0, y: value },
+          },
+        },
+      };
+    case 'scale':
+      return {
+        payload: {
+          ...payload,
+          transform: {
+            ...transform,
+            scale: { x: value, y: transform.scale?.y ?? 1 },
+          },
+        },
+      };
+    case 'rotation':
+      return {
+        payload: { ...payload, transform: { ...transform, rotation: value } },
+      };
+    case 'opacity':
+      return { payload: { ...payload, opacity: value } };
+    case 'speed':
+      return { payload: { ...payload, speed: value } };
+    case 'intensity':
+      return { payload: { ...payload, intensity: value } };
+    case 'zoomScale':
+      return { payload: { ...payload, scale: value } };
+    case 'zoomTargetX':
+      return { payload: { ...payload, targetX: value } };
+    case 'zoomTargetY':
+      return { payload: { ...payload, targetY: value } };
+    default:
+      return { payload: { ...payload, [property]: value } };
+  }
+}
+
+export interface ClipKeyframePropertyDef {
+  property: string;
+  info: KeyframeUiInfo;
+  staticValue: number;
+}
+
+/**
+ * Every animatable channel of a clip: the track type's transform/speed lanes
+ * plus one intensity lane per attached effect.
+ *
+ * Both inspector sections used to build this list separately; the effect
+ * keyframes lived in their own editor with their own add/delete semantics.
+ */
+export function clipKeyframePropertyDefs(
+  track: Pick<TimelineTrack, 'type'>,
+  clip: TimelineClip,
+): ClipKeyframePropertyDef[] {
+  const defs: ClipKeyframePropertyDef[] = [];
+  const seen = new Set<string>();
+
+  for (const property of keyframeUiPropertiesForClip(track, clip)) {
+    const info = keyframeUiInfoFor(property);
+    if (!info) continue;
+    seen.add(property);
+    defs.push({
+      property,
+      info,
+      staticValue: staticValueForProperty(clip, property),
+    });
+  }
+
+  for (const effect of (clip.payload?.effects ?? []) as ClipEffect[]) {
+    const property = effectIntensityProperty(effect.id);
+    if (seen.has(property)) continue;
+    seen.add(property);
+    defs.push({
+      property,
+      info: effectIntensityKeyframeInfo(effect),
+      staticValue: effect.intensity ?? 0.6,
+    });
+  }
+
+  return defs;
+}
+
+// ── Lane packing ────────────────────────────────────────────────────────────
+
+/** Vertical distance between packed keyframe lanes on a timeline clip. */
+const KEYFRAME_LANE_STEP_PX = 5;
+
+/**
+ * Lane offset (px from the clip center) for every keyframed property.
+ *
+ * Only properties that actually have keys get a lane, evenly packed around the
+ * center, so two properties can no longer paint diamonds on the exact same
+ * pixels. Returns an empty map when the clip has no keyframes.
+ */
+export function keyframeRowOffsets(
+  track: Pick<TimelineTrack, 'type'>,
+  clip: Pick<TimelineClip, 'payload'>,
+): Map<string, number> {
+  const present = new Set(
+    (clip.payload?.keyframes ?? []).map((keyframe) => keyframe.property),
+  );
+  if (present.size === 0) return new Map();
+
+  const canonical = keyframeUiRowProperties(track.type);
+  const ordered = [
+    ...canonical.filter((property) => present.has(property)),
+    ...[...present].filter((property) => !canonical.includes(property)).sort(),
+  ];
+
+  const offsets = new Map<string, number>();
+  ordered.forEach((property, index) => {
+    offsets.set(
+      property,
+      (index - (ordered.length - 1) / 2) * KEYFRAME_LANE_STEP_PX,
+    );
+  });
+  return offsets;
+}
+
+/** Value scale for display: fraction properties render as percentages. */
+export function keyframeDisplayScale(info: Pick<KeyframeUiInfo, 'suffix'>): number {
+  return info.suffix === '%' ? 100 : 1;
+}
+
+// ── Hit-testing & painting ──────────────────────────────────────────────────
+
 export interface KeyframeHit {
   keyframe: StudioKeyframe;
   property: string;
 }
 
-/** Diamond hit-test radius (px) around a keyframe diamond center. */
+/** Diamond hit-test radius (px) around a keyframe marker center. */
 const DIAMOND_HIT_RADIUS = 6;
 
 /**
- * Find the keyframe diamond nearest the pointer for a clip.
+ * Find the keyframe marker nearest the pointer for a clip.
  *
  * `clipX`/`clipY`/`clipH` are the clip's screen rect on the timeline;
- * `zoomPxPerMs` is the timeline zoom. Returns `null` when no diamond is hit.
+ * `zoomPxPerMs` is the timeline zoom. Returns `null` when no marker is hit.
  */
 export function findClipKeyframeDiamond(
   track: TimelineTrack,
@@ -218,42 +450,26 @@ export function findClipKeyframeDiamond(
   pointerY: number,
   zoomPxPerMs: number,
 ): KeyframeHit | null {
-  const properties = keyframeUiRowProperties(track.type);
+  const offsets = keyframeRowOffsets(track, clip);
+  if (offsets.size === 0) return null;
+
   const centerY = clipY + clipH / 2;
   const keyframes = clip.payload?.keyframes ?? [];
   let best: KeyframeHit | null = null;
   let bestDist = DIAMOND_HIT_RADIUS;
 
-  // Check standard keyframes for this track type
-  for (const property of properties) {
-    const info = keyframeUiInfoFor(property);
-    if (!info) continue;
-    const rowY = centerY + info.rowOffset;
-    for (const kf of keyframes) {
-      if (kf.property !== property) continue;
-      const cx = clipX + kf.timeMs * zoomPxPerMs;
+  for (const [property, offset] of offsets) {
+    const rowY = centerY + offset;
+    for (const keyframe of keyframes) {
+      if (keyframe.property !== property) continue;
+      const cx = clipX + keyframe.timeMs * zoomPxPerMs;
       const dx = pointerX - cx;
       const dy = pointerY - rowY;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist <= bestDist) {
         bestDist = dist;
-        best = { keyframe: kf, property };
+        best = { keyframe, property };
       }
-    }
-  }
-
-  // Also check for effect keyframes on this clip
-  // Effect keyframes appear in a separate row (rowOffset: 12, below opacity/speed)
-  const effectRowY = centerY + 12;
-  for (const kf of keyframes) {
-    if (!isEffectKeyframe(kf.property)) continue;
-    const cx = clipX + kf.timeMs * zoomPxPerMs;
-    const dx = pointerX - cx;
-    const dy = pointerY - effectRowY;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist <= bestDist) {
-      bestDist = dist;
-      best = { keyframe: kf, property: kf.property };
     }
   }
 
@@ -265,10 +481,10 @@ export function drawKeyframeDiamond(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  info: KeyframeUiInfo,
+  info: { color: string },
   opts: { isSelected?: boolean; isHovered?: boolean } = {},
 ): void {
-  const size = opts.isSelected || opts.isHovered ? 5.5 : 4.5;
+  const size = opts.isSelected || opts.isHovered ? 5 : 4;
   ctx.fillStyle = info.color;
   ctx.beginPath();
   ctx.moveTo(cx, cy - size);
@@ -289,8 +505,8 @@ export function drawKeyframeDiamond(
 }
 
 /**
- * Draw a circle marker for an effect keyframe (visual distinction from diamonds).
- * Circles are used for effect intensity keyframes with effect-type colors.
+ * Draw a circle marker for an effect keyframe (visual distinction from
+ * diamonds). Circles are used for effect intensity keyframes.
  */
 export function drawEffectKeyframeCircle(
   ctx: CanvasRenderingContext2D,
@@ -315,7 +531,7 @@ export function drawEffectKeyframeCircle(
   }
 }
 
-/** Draw all diamonds for a clip's universal keyframes (rows, then culled by viewport). */
+/** Draw every marker for a clip's keyframes (lanes, then culled by viewport). */
 export function drawClipKeyframeDiamonds(
   ctx: CanvasRenderingContext2D,
   options: {
@@ -344,48 +560,41 @@ export function drawClipKeyframeDiamonds(
     onTooltip,
   } = options;
 
+  const offsets = keyframeRowOffsets(track, clip);
   const centerY = clipY + clipH / 2;
-  
-  // Draw standard keyframes (transform, speed, etc.)
-  for (const property of keyframeUiRowProperties(track.type)) {
-    const info = keyframeUiInfoFor(property);
-    if (!info) continue;
-    const rowY = centerY + info.rowOffset;
-    for (const kf of clip.payload?.keyframes ?? []) {
-      if (kf.property !== property) continue;
-      const cx = clipX + kf.timeMs * zoomPxPerMs;
-      const isSelected = selectedKeyframeId === kf.id;
-      const isHovered = hoveredKeyframeId === kf.id;
-      drawKeyframeDiamond(ctx, cx, rowY, info, { isSelected, isHovered });
+  const keyframes = clip.payload?.keyframes ?? [];
 
-      // Value tooltip for the hovered diamond.
-      if (isHovered && onTooltip && maxRight) {
-        const text = `${info.label}: ${Math.round(kf.value * 10) / 10}${info.suffix ?? ''}`;
+  for (const [property, offset] of offsets) {
+    const rowY = centerY + offset;
+    const info = keyframeUiInfoFor(property);
+    const isEffect = isEffectKeyframe(property);
+    const color = isEffect
+      ? getEffectKeyframeColor(clip, property)
+      : info?.color ?? DEFAULT_EFFECT_COLOR;
+    const label = isEffect
+      ? effectKeyframeLabel(clip, property)
+      : info?.label ?? property;
+    const scale = isEffect ? 100 : info ? keyframeDisplayScale(info) : 1;
+    const suffix = isEffect ? '%' : info?.suffix ?? '';
+
+    for (const keyframe of keyframes) {
+      if (keyframe.property !== property) continue;
+      const cx = clipX + keyframe.timeMs * zoomPxPerMs;
+      if (maxRight !== undefined && cx > maxRight) continue;
+
+      const isSelected = selectedKeyframeId === keyframe.id;
+      const isHovered = hoveredKeyframeId === keyframe.id;
+
+      if (isEffect) {
+        drawEffectKeyframeCircle(ctx, cx, rowY, color, { isSelected, isHovered });
+      } else {
+        drawKeyframeDiamond(ctx, cx, rowY, { color }, { isSelected, isHovered });
+      }
+
+      if (isHovered && onTooltip && maxRight !== undefined) {
+        const text = `${label}: ${Math.round(keyframe.value * scale * 10) / 10}${suffix}`;
         onTooltip(text, cx, rowY - 12, maxRight - cx - 8);
       }
-    }
-  }
-
-  // Draw effect keyframes as circles (visual distinction)
-  // Effect keyframes appear in their own row (rowOffset: 12)
-  const effectRowY = centerY + 12;
-  for (const kf of clip.payload?.keyframes ?? []) {
-    if (!isEffectKeyframe(kf.property)) continue;
-    const cx = clipX + kf.timeMs * zoomPxPerMs;
-    if (maxRight && cx > maxRight) continue;  // Cull off-screen
-
-    const isSelected = selectedKeyframeId === kf.id;
-    const isHovered = hoveredKeyframeId === kf.id;
-    const color = getEffectKeyframeColor(kf.property);
-
-    drawEffectKeyframeCircle(ctx, cx, effectRowY, color, { isSelected, isHovered });
-
-    // Value tooltip for hovered circle
-    if (isHovered && onTooltip && maxRight) {
-      const parsed = parseEffectKeyframeProperty(kf.property);
-      const label = parsed ? `Effect Intensity (${parsed.effectId})` : 'Effect Intensity';
-      const text = `${label}: ${Math.round(kf.value * 10) / 10}`;
-      onTooltip(text, cx, effectRowY - 12, maxRight - cx - 8);
     }
   }
 }

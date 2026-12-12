@@ -275,17 +275,40 @@ export function ClipPlaybackSpeedField({
       ? clip.sourceDurationMs
       : clip.durationMs * playbackSpeed;
 
+  // Speed keyframes override `payload.speed` during evaluation, so changing the
+  // base speed has to rescale the curve too — otherwise the control looks
+  // accepted while playback keeps using the keyframed rate.
+  const speedKeyframes =
+    clip.payload?.keyframes?.filter(
+      (keyframe) => keyframe.property === 'speed',
+    ) ?? [];
+
   return (
     <StudioFieldRow label="Speed">
       <Select
         value={String(selectedSpeed)}
         onValueChange={(value) => {
           const speed = Number(value);
-          onUpdateClip(clip.id, {
+          const patch = {
             durationMs: Math.max(1, sourceDurationMs / speed),
             sourceDurationMs,
             payload: { speed },
-          });
+          };
+          if (speedKeyframes.length === 0 || playbackSpeed <= 0) {
+            onUpdateClip(clip.id, patch);
+            return;
+          }
+          const ratio = speed / playbackSpeed;
+          timelineStore.beginUndoTransaction();
+          for (const keyframe of speedKeyframes) {
+            timelineStore.updateClipKeyframeValue(
+              clip.id,
+              keyframe.id,
+              Math.max(0.05, Math.min(20, keyframe.value * ratio)),
+            );
+          }
+          onUpdateClip(clip.id, patch);
+          timelineStore.endUndoTransaction();
         }}
       >
         <SelectTrigger className="h-7 text-xs">

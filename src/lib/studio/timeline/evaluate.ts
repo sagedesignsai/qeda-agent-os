@@ -54,6 +54,78 @@ const TRACK_TYPES: TrackType[] = [
   'overlays',
 ];
 
+/**
+ * How far a clip edge may drift from a cut and still pair with a transition.
+ *
+ * Drag, trim and transform edits land on rounded millisecond values, so an
+ * exact match is too strict; anything larger risks pairing clips that are not
+ * actually adjacent. The store and the evaluator both read this constant, so a
+ * transition can never render while the store considers it misaligned.
+ */
+export const TRANSITION_ALIGNMENT_TOLERANCE_MS = 5;
+
+/** Shortest transition the editor creates or keeps. */
+export const MIN_TRANSITION_DURATION_MS = 100;
+
+/** Composition time of the cut at the end of the outgoing clip. */
+export function transitionCutMs(from: TimelineClip): number {
+  return from.startMs + from.durationMs;
+}
+
+/**
+ * Transition duration for a cut, clamped to what both participants can spare
+ * and to the media available before the cut. Shared by `addTransitionClip`
+ * and `alignCutTransitions` so they cannot disagree about geometry.
+ */
+export function transitionDurationForCut(
+  requestedDurationMs: number,
+  from: TimelineClip,
+  to: TimelineClip,
+): number {
+  const cutMs = transitionCutMs(from);
+  return Math.floor(
+    Math.min(
+      requestedDurationMs,
+      from.durationMs,
+      to.durationMs,
+      cutMs * 2,
+    ),
+  );
+}
+
+/** A transition is centred on the cut, so it starts half its length early. */
+export function transitionStartForCut(
+  cutMs: number,
+  durationMs: number,
+): number {
+  return cutMs - durationMs / 2;
+}
+
+/** True when `to` begins at `from`'s cut, within alignment tolerance. */
+export function clipsAreAdjacent(
+  from: TimelineClip,
+  to: TimelineClip,
+): boolean {
+  return (
+    Math.abs(to.startMs - transitionCutMs(from)) <=
+    TRANSITION_ALIGNMENT_TOLERANCE_MS
+  );
+}
+
+/** True when the transition window is centred on the clip's cut. */
+export function transitionIsCenteredOnCut(
+  transition: TimelineClip,
+  from: TimelineClip,
+): boolean {
+  return (
+    Math.abs(
+      transition.startMs +
+        transition.durationMs / 2 -
+        transitionCutMs(from),
+    ) <= TRANSITION_ALIGNMENT_TOLERANCE_MS
+  );
+}
+
 function evaluateClip(
   track: TimelineTrack,
   clip: TimelineClip,
@@ -97,23 +169,25 @@ function evaluateTransitionParticipant(
   timeMs: number,
 ): EvaluatedTimelineClip {
   const transitionDurationMs = Math.max(1, transitionClip.durationMs);
-  // FIX: Clamp transitionLocalMs to transition duration to prevent overshoot
+  // Clamp to the transition window so an overshooting playhead cannot walk the
+  // participants past their own cut.
   const transitionLocalMs = Math.max(0, Math.min(transitionDurationMs, timeMs - transitionClip.startMs));
   const halfSpeedLocalMs = transitionLocalMs / 2;
-  const sourceRate = sourceRateForClip(clip);
+  // Both participants walk their media at half rate through the transition:
+  // the outgoing clip covers its last half-window, the incoming its first.
   const localTimeMs = role === 'outgoing'
     ? Math.min(clip.durationMs, clip.durationMs - transitionDurationMs / 2 + halfSpeedLocalMs)
     : Math.min(clip.durationMs, halfSpeedLocalMs);
-  const sourceStartMs = role === 'outgoing'
-    ? clip.sourceStartMs + Math.max(0, clip.sourceDurationMs - transitionDurationMs * sourceRate / 2)
-    : clip.sourceStartMs;
+  // Speed keyframes (time remap) apply exactly as they do outside a
+  // transition. With no speed curve this is the static half-rate walk.
+  const sourceTimeMs = clip.sourceStartMs + integratedSpeedAtMs(clip, localTimeMs);
 
   return {
     track,
     clip,
     itemType: resolveTimelineItemType(track.type, clip.itemType, clip.payload),
     localTimeMs,
-    sourceTimeMs: sourceStartMs + halfSpeedLocalMs * sourceRate,
+    sourceTimeMs,
     transition: {
       id: transitionClip.id,
       type: transitionClip.payload?.transitionType ?? 'fade',
@@ -159,14 +233,10 @@ export function evaluateEditorTimeline(
     const from = videoClipsById.get(fromClipId);
     const to = videoClipsById.get(toClipId);
     if (!from?.clip || !to?.clip) continue;
-    const cutMs = from.clip.startMs + from.clip.durationMs;
-    // FIX: Tolerance was 1ms (too tight for floating-point from drag operations)
-    // Now 5ms to allow for rounding from transform edits
-    const alignmentToleranceMs = 5;
     if (
       from.track.id !== to.track.id ||
-      Math.abs(to.clip.startMs - cutMs) > alignmentToleranceMs ||
-      Math.abs(transition.clip.startMs + transition.clip.durationMs / 2 - cutMs) > alignmentToleranceMs
+      !clipsAreAdjacent(from.clip, to.clip) ||
+      !transitionIsCenteredOnCut(transition.clip, from.clip)
     ) continue;
 
     const type = transition.clip.payload?.transitionType ?? 'fade';

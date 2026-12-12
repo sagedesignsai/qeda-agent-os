@@ -12,6 +12,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  FilmIcon,
+  KeyRoundIcon,
   MousePointerIcon,
   ScissorsIcon,
   MagnetIcon,
@@ -37,6 +39,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { timelineStore, useTimelineTools } from '@/hooks/use-timeline-store';
+import { cn } from '@/lib/utils';
 
 interface TimelineToolbarProps {
   durationMs: number;
@@ -47,6 +50,9 @@ interface TimelineToolbarProps {
   onCollapseTimeline: () => void;
   /** Scene scope switcher, rendered next to the transport. */
   sceneSelector?: ReactNode;
+  /** Timeline rows vs. the dedicated keyframe workspace. */
+  view?: 'timeline' | 'keyframes';
+  onViewChange?: (view: 'timeline' | 'keyframes') => void;
 }
 
 function formatTimecode(ms: number): string {
@@ -95,6 +101,8 @@ export function TimelineToolbar({
   onZoomToFit,
   onCollapseTimeline,
   sceneSelector,
+  view = 'timeline',
+  onViewChange,
 }: TimelineToolbarProps) {
   const {
     activeTool,
@@ -306,8 +314,45 @@ export function TimelineToolbar({
         <TimelineTimecodeDisplay durationMs={durationMs} />
       </div>
 
-      {/* ── Right: Lane Visibility & Zoom Controls (Compact) ────────────────── */}
+      {/* ── Right: View switch, Lane Visibility & Zoom Controls (Compact) ───── */}
       <div className="flex items-center gap-1">
+        {onViewChange && (
+          <div
+            role="group"
+            aria-label="Timeline view"
+            className="flex items-center rounded-md border border-border/50 bg-muted/20 p-0.5"
+          >
+            {(
+              [
+                { id: 'timeline', label: 'Timeline', icon: FilmIcon },
+                { id: 'keyframes', label: 'Keyframes', icon: KeyRoundIcon },
+              ] as const
+            ).map((option) => {
+              const Icon = option.icon;
+              const active = view === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onViewChange(option.id)}
+                  className={cn(
+                    'flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium transition-colors',
+                    active
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Icon className="size-3" />
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mx-0.5 h-3 w-px bg-border/40" />
+
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

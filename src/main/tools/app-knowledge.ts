@@ -98,8 +98,7 @@ function getCounts(): AppCounts {
   const trace = safe(() => {
     const { TraceProjectIndex } =
       require('../trace/trace-project-index.js') as typeof import('../trace/trace-project-index.js');
-    const dir = (require('electron') as typeof import('electron')).app.getPath('userData');
-    return new TraceProjectIndex(dir).list().length;
+    return new TraceProjectIndex().list().length;
   });
   if (trace !== undefined) counts.traceProjects = trace;
 

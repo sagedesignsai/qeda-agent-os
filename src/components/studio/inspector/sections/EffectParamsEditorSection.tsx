@@ -9,7 +9,7 @@
  * filled from the schema defaults before editing, which also migrates effects
  * created before their parameters shipped.
  *
- * Intensity (keyframable) is edited by `EffectKeyframeEditorSection`; this
+ * Intensity (keyframable) is edited by the inspector's Keyframes section; this
  * section owns only the non-keyframable parameters.
  * ─────────────────────────────────────────────────────────────────────────────
  */

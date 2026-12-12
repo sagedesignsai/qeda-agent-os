@@ -40,6 +40,7 @@ import type {
   StudioAddonId,
 } from '@/components/studio/addons/StudioAddonRegistry';
 import { buildTimelineRows } from '@/lib/studio/timeline/rows';
+import { StudioKeyframeEditor } from '@/components/studio/keyframes/StudioKeyframeEditor';
 import { toast } from 'sonner';
 
 interface StudioCanvasTimelineProps {
@@ -87,6 +88,7 @@ export function StudioCanvasTimeline({
   const { durationMs: storeDurationMs, isMultiTrack, expandedTrackIds } =
     useTimelineState();
   const timelineDurationMs = isMultiTrack ? storeDurationMs : durationMs;
+  const [view, setView] = useState<'timeline' | 'keyframes'>('timeline');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   // Vertical scrolling writes the header offset straight to the DOM. Driving it
@@ -254,10 +256,20 @@ export function StudioCanvasTimeline({
         onZoomToFit={handleZoomToFit}
         onCollapseTimeline={onCollapseTimeline}
         sceneSelector={sceneSelector}
+        view={view}
+        onViewChange={setView}
       />
 
       {storyStrip}
 
+      {view === 'keyframes' ? (
+        <StudioKeyframeEditor
+          isPlaying={isPlaying}
+          onSeek={onSeek}
+          onTogglePlay={onTogglePlay}
+        />
+      ) : (
+        <>
       {/* ── Main Multi-Track Body: Left Headers + Right 60fps Canvas ───────── */}
       <div className="flex flex-1 w-full overflow-hidden bg-background/50 min-h-0">
         {/* Fixed Width DOM Track Headers (Lock, Eye, Mute) */}
@@ -282,6 +294,8 @@ export function StudioCanvasTimeline({
           onRunAddon={onRunAddon}
         />
       </div>
+        </>
+      )}
     </div>
   );
 }

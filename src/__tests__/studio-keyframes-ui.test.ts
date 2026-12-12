@@ -11,6 +11,7 @@ import {
   defaultAddKeyframePropertyForClip,
   defaultAddKeyframePropertyForTrack,
   findClipKeyframeDiamond,
+  keyframeRowOffsets,
   keyframeUiInfoFor,
   keyframeUiRowProperties,
   staticValueForProperty,
@@ -153,46 +154,52 @@ describe('findClipKeyframeDiamond', () => {
     },
   });
 
-  it('finds the diamond under the pointer (same time, different properties)', () => {
+  it('finds the diamond on its own packed lane', () => {
+    const track = makeTrack('video');
+    const offsets = keyframeRowOffsets(track, clip);
     const hit = findClipKeyframeDiamond(
-      makeTrack('video'),
+      track,
       clip,
       CLIP_X,
       CLIP_Y,
       CLIP_H,
       40, // 500ms → cx = 40 (CLIP_X + 500 * 0.08)
-      CENTER_Y, // transform row
+      CENTER_Y + (offsets.get('x') ?? 0),
       ZOOM,
     );
-    expect(hit).toBeDefined();
-    expect(['x', 'y']).toContain(hit!.property);
+    expect(hit?.property).toBe('x');
   });
 
-  it('distinguishes the transform row from the effect row at the same time', () => {
-    // x diamond at (40, 52); speed diamond at (40, 58).
-    const hitSpeed = findClipKeyframeDiamond(
-      makeTrack('video'),
-      clip,
-      CLIP_X,
-      CLIP_Y,
-      CLIP_H,
-      40,
-      CENTER_Y + 6,
-      ZOOM,
-    );
-    expect(hitSpeed?.property).toBe('speed');
+  it('separates properties that share a keyframe time', () => {
+    const track = makeTrack('video');
+    const offsets = keyframeRowOffsets(track, clip);
+
+    // x and speed are keyed at the same time; each gets its own lane.
+    expect(offsets.get('x')).not.toBe(offsets.get('speed'));
 
     const hitX = findClipKeyframeDiamond(
-      makeTrack('video'),
+      track,
       clip,
       CLIP_X,
       CLIP_Y,
       CLIP_H,
       40,
-      CENTER_Y,
+      CENTER_Y + (offsets.get('x') ?? 0),
       ZOOM,
     );
     expect(hitX?.property).toBe('x');
+
+    const hitSpeed = findClipKeyframeDiamond(
+      track,
+      clip,
+      CLIP_X,
+      CLIP_Y,
+      CLIP_H,
+      40,
+      CENTER_Y + (offsets.get('speed') ?? 0),
+      ZOOM,
+    );
+    expect(hitSpeed?.property).toBe('speed');
   });
 
   it('returns null when no diamond is near the pointer', () => {

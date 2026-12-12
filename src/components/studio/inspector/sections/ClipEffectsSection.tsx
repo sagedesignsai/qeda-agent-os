@@ -28,7 +28,6 @@ import { timelineStore } from '@/hooks/use-timeline-store';
 import { StudioPanelSection } from '../components';
 import { ClipEffectsStudioDialog } from '../ClipEffectsStudioDialog';
 import { EffectPickerDialog } from '../../features/EffectPickerDialog';
-import { EffectKeyframeEditorSection } from './EffectKeyframeEditorSection';
 import { EffectParamsEditorSection } from './EffectParamsEditorSection';
 import { nanoid } from 'nanoid';
 
@@ -260,12 +259,10 @@ export function ClipEffectsSection({
                 {/* Keyframe Editor (shown when selected) */}
                 {selectedEffectId === effect.id && (
                   <div className="space-y-2 border-l-2 border-primary/30 pl-2">
+                    {/* Intensity keyframes are edited with every other
+                        property in the inspector's Keyframes section, so this
+                        editor owns only the non-keyframable parameters. */}
                     <EffectParamsEditorSection
-                      clip={clip}
-                      effect={effect}
-                      onUpdateClip={onUpdateClip}
-                    />
-                    <EffectKeyframeEditorSection
                       clip={clip}
                       effect={effect}
                       onUpdateClip={onUpdateClip}

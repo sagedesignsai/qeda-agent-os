@@ -12,6 +12,7 @@
 
 import {
   compositionDurationMs,
+  convertTakeToTimeline,
   convertTakeToTracks,
   extractCaptionsFromTracks,
   extractCutsFromTracks,
@@ -134,6 +135,37 @@ describe('Studio Multi-Track Timeline Engine', () => {
     expect(tracks[3].clips).toHaveLength(2);
     expect(tracks[3].clips[1].startMs).toBe(6000);
     expect(tracks[3].clips[0].name).toBe('Microphone');
+  });
+
+  it('projects legacy takes in canonical lane order', () => {
+    const withOverlay = {
+      ...sampleTakeWithCuts,
+      overlays: [
+        {
+          id: 'overlay-1',
+          kind: 'image' as const,
+          srcPath: '/dummy/path/overlay.png',
+          startMs: 1000,
+          endMs: 3000,
+          x: 0.5,
+          y: 0.5,
+          widthPct: 30,
+          opacity: 1,
+          rotation: 0,
+          cornerRadius: 8,
+        },
+      ],
+    };
+
+    // Effects, captions, overlays, video, audio — the same lane order the
+    // persisted multi-track branch produces.
+    expect(convertTakeToTimeline(withOverlay).map((track) => track.type)).toEqual([
+      'effects',
+      'captions',
+      'overlays',
+      'video',
+      'audio',
+    ]);
   });
 
   it('reports the composition duration, not the recording duration', () => {
@@ -736,6 +768,56 @@ describe('Cut-centered transitions', () => {
     expect(incoming).not.toBeNull();
     expect(outgoing!.transition!.progress).toBeCloseTo(0.5);
     expect(incoming!.transition!.progress).toBeCloseTo(0.5);
+  });
+
+  it('applies speed keyframes to both transition participants', () => {
+    const { evaluateEditorTimeline } = require('../lib/studio/timeline/evaluate');
+
+    buildAdjacentClips();
+    timelineStore.seek(5000, true);
+    // Half-speed media: 4850ms of composition time is 2425ms of source.
+    timelineStore.addClipKeyframe('clip-a', 'speed', 0, 0.5);
+    expect(
+      timelineStore.addTransitionClip({
+        transitionType: 'fade',
+        durationMs: 600,
+      }),
+    ).not.toBeNull();
+
+    const frame = evaluateEditorTimeline(timelineStore.getState().tracks, 5000);
+    const outgoing = frame.video.find(
+      (v: any) => v.clip.id === 'clip-a' && v.transition?.role === 'outgoing',
+    );
+
+    expect(outgoing?.localTimeMs).toBeCloseTo(4850);
+    expect(outgoing?.sourceTimeMs).toBeCloseTo(2425);
+  });
+
+  it('keeps a transition when a clip drifts within alignment tolerance', () => {
+    const { evaluateEditorTimeline } = require('../lib/studio/timeline/evaluate');
+
+    buildAdjacentClips();
+    timelineStore.seek(5000, true);
+    expect(
+      timelineStore.addTransitionClip({
+        transitionType: 'fade',
+        durationMs: 600,
+      }),
+    ).not.toBeNull();
+
+    // 3ms of rounding from a drag is still the same cut: the store and the
+    // evaluator share one tolerance, so the pair must stay paired.
+    timelineStore.moveClip('track-video-1', 'clip-b', 5003);
+    const state = timelineStore.getState();
+    const transitionTrack = state.tracks.find((t) => t.type === 'transitions');
+    expect(transitionTrack?.clips).toHaveLength(1);
+
+    const frame = evaluateEditorTimeline(state.tracks, 5000);
+    expect(
+      frame.video.some(
+        (v: any) => v.clip.id === 'clip-b' && v.transition?.role === 'incoming',
+      ),
+    ).toBe(true);
   });
 
   it('evaluates transition progress at start and end of transition window', () => {

@@ -742,7 +742,10 @@ export function extractClipsFromTracks(
 export function convertTakeToTimeline(take: StudioTake): TimelineTrack[] {
   const legacyTracks = convertTakeToTracks(take);
   const multiTrack = convertProjectToTracks(take);
-  if (multiTrack === null) return legacyTracks;
+  // The legacy projection is built lane by lane, not in row order; sort it so
+  // the timeline shows overlays above video and video above audio, exactly as
+  // the persisted multi-track branch already does.
+  if (multiTrack === null) return sortTracksForTimeline(legacyTracks);
   const persistedClipIds = new Set(multiTrack.flatMap((track) => track.clips.map((clip) => clip.id)));
   const uniqueLegacyTracks = legacyTracks
     .map((track) => ({

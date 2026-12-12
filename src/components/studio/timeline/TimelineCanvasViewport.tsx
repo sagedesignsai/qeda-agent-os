@@ -17,7 +17,11 @@
  */
 
 import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
-import { timelineStore, useTimelineState } from '@/hooks/use-timeline-store';
+import {
+  timelineStore,
+  useTimelineState,
+  type TimelineTool,
+} from '@/hooks/use-timeline-store';
 import { useTimelineMedia } from '@/hooks/use-timeline-media';
 import { drawBitmapIfLive } from '@/lib/image-bitmap-lifetime';
 import { evaluateClipKeyframeValues } from '@/lib/studio/keyframes';
@@ -35,6 +39,7 @@ import {
   collectRowBands,
   collectRowMarkers,
   timelineRowsHeight,
+  type TimelineRow,
   type TimelineRowMarker,
 } from '@/lib/studio/timeline/rows';
 import {
@@ -48,6 +53,196 @@ import type {
   StudioAddonDefinition,
   StudioAddonId,
 } from '@/components/studio/addons/StudioAddonRegistry';
+
+interface TimelineHoverCut {
+  cutMs: number;
+  trackId: string;
+}
+
+interface TimelineOverlayInput {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  rulerHeight: number;
+  scrollX: number;
+  scrollY: number;
+  zoomPxPerMs: number;
+  currentTimeMs: number;
+  snapLineMs: number | null;
+  bladeX: number | null;
+  activeTool: TimelineTool;
+  rows: readonly TimelineRow[];
+  hoverCut: TimelineHoverCut | null;
+}
+
+/**
+ * Keep the offscreen snapshot canvas in step with the visible canvas.
+ *
+ * The snapshot holds everything except the time-dependent chrome. Playback and
+ * scrubbing blit it and repaint only that chrome, so a frame costs one copy
+ * instead of a full redraw of ruler, clips, waveforms and thumbnails.
+ */
+function ensureStaticFrame(
+  ref: { current: HTMLCanvasElement | null },
+  canvas: HTMLCanvasElement,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  let frame = ref.current;
+  if (!frame) {
+    frame = document.createElement('canvas');
+    ref.current = frame;
+  }
+  if (frame.width !== canvas.width || frame.height !== canvas.height) {
+    frame.width = canvas.width;
+    frame.height = canvas.height;
+  }
+  return frame;
+}
+
+/**
+ * Paint the chrome that moves with the playhead or pointer: blade cursor, snap
+ * guide, transition hover indicator and the playhead itself.
+ *
+ * These are the only elements that change while scrubbing or playing, which is
+ * what lets the viewport blit a cached frame and repaint just this overlay on
+ * every animation frame.
+ */
+function drawTimelineOverlay(input: TimelineOverlayInput): void {
+  const {
+    ctx,
+    width,
+    height,
+    rulerHeight,
+    scrollX,
+    scrollY,
+    zoomPxPerMs,
+    currentTimeMs,
+    snapLineMs,
+    bladeX,
+    activeTool,
+    rows,
+    hoverCut,
+  } = input;
+
+  // Guides stay inside the track area; only the playhead crosses the ruler.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, rulerHeight, width, Math.max(0, height - rulerHeight));
+  ctx.clip();
+
+  // Blade cut cursor line, shown while the blade tool hovers the canvas.
+  if (activeTool === 'blade' && bladeX !== null) {
+    ctx.save();
+    ctx.strokeStyle = '#f43f5e'; // Rose-500
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(bladeX, rulerHeight);
+    ctx.lineTo(bladeX, height);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Magnetic snap guide line (glowing cyan).
+  if (snapLineMs !== null) {
+    const snapX = snapLineMs * zoomPxPerMs - scrollX;
+    if (snapX >= 0 && snapX <= width) {
+      ctx.save();
+      ctx.strokeStyle = '#06b6d4'; // Cyan-500
+      ctx.lineWidth = 1.5;
+      ctx.shadowColor = '#06b6d4';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(snapX, rulerHeight);
+      ctx.lineTo(snapX, height);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Transition hover indicator: pink dashed line plus a swap icon on the row.
+  if (hoverCut) {
+    const cutX = hoverCut.cutMs * zoomPxPerMs - scrollX;
+    if (cutX >= 0 && cutX <= width) {
+      const trackRow = rows.find(
+        (row) => row.kind === 'track' && row.track.id === hoverCut.trackId,
+      );
+      if (trackRow) {
+        const trackY = rulerHeight + trackRow.y - scrollY;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(219, 39, 119, 0.8)'; // Pink-600
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.shadowColor = 'rgba(219, 39, 119, 0.5)';
+        ctx.shadowBlur = 6;
+        ctx.beginPath();
+        ctx.moveTo(cutX, trackY);
+        ctx.lineTo(cutX, trackY + trackRow.height);
+        ctx.stroke();
+        // Transition icon (double arrow) at the center of the track.
+        const iconY = trackY + trackRow.height / 2;
+        ctx.fillStyle = '#db2777';
+        ctx.beginPath();
+        ctx.roundRect(cutX - 14, iconY - 10, 28, 20, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fff1f2';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('↔', cutX, iconY);
+        ctx.restore();
+      }
+    }
+  }
+
+  ctx.restore();
+
+  // Playhead needle and scrubber head.
+  const playheadX = currentTimeMs * zoomPxPerMs - scrollX;
+  if (playheadX >= -10 && playheadX <= width + 10) {
+    ctx.save();
+
+    // Glow underneath, then the needle itself.
+    ctx.shadowColor = 'rgba(239, 68, 68, 0.6)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+
+    ctx.strokeStyle = '#ff2d2d';
+    ctx.lineWidth = 3.5;
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(playheadX, rulerHeight);
+    ctx.lineTo(playheadX, height);
+    ctx.stroke();
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0)'; // Clear shadow
+
+    // Triangular pointer head in the ruler.
+    ctx.fillStyle = '#ff2d2d';
+    ctx.beginPath();
+    ctx.moveTo(playheadX - 8, 0);
+    ctx.lineTo(playheadX + 8, 0);
+    ctx.lineTo(playheadX + 8, rulerHeight - 6);
+    ctx.lineTo(playheadX, rulerHeight + 2);
+    ctx.lineTo(playheadX - 8, rulerHeight - 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright center dot on the playhead.
+    ctx.shadowColor = 'rgba(239, 68, 68, 0.5)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(playheadX, rulerHeight - 3, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
 
 interface TimelineCanvasViewportProps {
   videoUrl: string | null;
@@ -99,6 +294,8 @@ export function TimelineCanvasViewport({
   const internalContainerRef = useRef<HTMLDivElement | null>(null);
   const containerRef = externalContainerRef || internalContainerRef;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** Offscreen copy of the static frame (everything but the playhead chrome). */
+  const staticFrameRef = useRef<HTMLCanvasElement | null>(null);
 
   // General timeline state subscription (only re-renders on structural mutations: zoom, tool, clips)
   const {
@@ -245,6 +442,28 @@ export function TimelineCanvasViewport({
     [snappingEnabled, zoomPxPerMs, tracks],
   );
 
+  // Draws only the time-dependent chrome on top of a freshly painted frame.
+  const paintOverlay = useCallback(
+    (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+      drawTimelineOverlay({
+        ctx,
+        width,
+        height,
+        rulerHeight,
+        scrollX: scrollLeftRef.current,
+        scrollY: scrollYRef.current,
+        zoomPxPerMs,
+        currentTimeMs: currentTimeMsRef.current,
+        snapLineMs: snapLineMsRef.current,
+        bladeX: hoverBladeXRef.current,
+        activeTool,
+        rows,
+        hoverCut: hoverCutTransitionRef.current,
+      });
+    },
+    [activeTool, rulerHeight, rows, zoomPxPerMs],
+  );
+
   // ── High-Performance Canvas Rendering Routine ─────────────────────────────
   const renderCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -258,11 +477,12 @@ export function TimelineCanvasViewport({
     const height = canvas.height / dpr;
     const scrollX = scrollLeftRef.current;
     const scrollY = scrollYRef.current;
-    const currentTimeMs = currentTimeMsRef.current;
-    const snapLineMs = snapLineMsRef.current;
 
-    // Reset transform & scale for HiDPI
+    // Reset transform & scale for HiDPI. Text alignment is reset too: the
+    // overlay's transition badge centres text, and a leaked alignment would
+    // re-centre every ruler label on the next static repaint.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textAlign = 'left';
 
     // 1. Background
     ctx.fillStyle = '#080c14'; // Ultra-deep slate
@@ -976,141 +1196,29 @@ export function TimelineCanvasViewport({
             ctx,
             cx,
             centerY,
-            {
-              property: marker.property ?? '',
-              label: marker.label,
-              color: marker.color,
-              min: 0,
-              max: 1,
-              step: 1,
-              unitsPerPixelDown: 1,
-              rowOffset: 0,
-            },
+            { color: marker.color },
             { isSelected, isHovered },
           );
         }
       }
     });
 
-    // 5. Blade Cut Cursor Line (If Blade tool is active)
-    if (activeTool === 'blade' && hoverBladeXRef.current !== null) {
-      const bladeX = hoverBladeXRef.current;
-      ctx.save();
-      ctx.strokeStyle = '#f43f5e'; // Rose-500
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.moveTo(bladeX, rulerHeight);
-      ctx.lineTo(bladeX, height);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 6. Magnetic Snap Guide Line (Glowing cyan)
-    if (snapLineMs !== null) {
-      const snapX = snapLineMs * zoomPxPerMs - scrollX;
-      if (snapX >= 0 && snapX <= width) {
-        ctx.save();
-        ctx.strokeStyle = '#06b6d4'; // Cyan-500
-        ctx.lineWidth = 1.5;
-        ctx.shadowColor = '#06b6d4';
-        ctx.shadowBlur = 8;
-        ctx.beginPath();
-        ctx.moveTo(snapX, rulerHeight);
-        ctx.lineTo(snapX, height);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // 6.5. Transition Hover Indicator (pink dashed line with icon)
-    const hoverCut = hoverCutTransitionRef.current;
-    if (hoverCut) {
-      const cutX = hoverCut.cutMs * zoomPxPerMs - scrollX;
-      if (cutX >= 0 && cutX <= width) {
-        // Find the track's Y position
-        const trackRow = rows.find(
-          (row) => row.kind === 'track' && row.track.id === hoverCut.trackId,
-        );
-        if (trackRow) {
-          const trackY = rulerHeight + trackRow.y - scrollYRef.current;
-          ctx.save();
-          // Dashed vertical line
-          ctx.strokeStyle = 'rgba(219, 39, 119, 0.8)'; // Pink-600
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 4]);
-          ctx.shadowColor = 'rgba(219, 39, 119, 0.5)';
-          ctx.shadowBlur = 6;
-          ctx.beginPath();
-          ctx.moveTo(cutX, trackY);
-          ctx.lineTo(cutX, trackY + trackRow.height);
-          ctx.stroke();
-          // Transition icon (double arrow) at center of track
-          const iconY = trackY + trackRow.height / 2;
-          ctx.fillStyle = '#db2777'; // Pink-600
-          ctx.beginPath();
-          ctx.roundRect(cutX - 14, iconY - 10, 28, 20, 4);
-          ctx.fill();
-          ctx.fillStyle = '#fff1f2';
-          ctx.font = 'bold 11px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('↔', cutX, iconY);
-          ctx.restore();
-        }
-      }
-    }
-
     ctx.restore(); // Restore tracks area clip
 
-    // 7. Playhead Needle & Scrubber Head (Enhanced Visibility with Glow)
-    const playheadX = currentTimeMs * zoomPxPerMs - scrollX;
-    if (playheadX >= -10 && playheadX <= width + 10) {
-      ctx.save();
-
-      // Playhead glow effect (enhanced shadow underneath)
-      ctx.shadowColor = 'rgba(239, 68, 68, 0.6)';
-      ctx.shadowBlur = 16;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 0;
-
-      // Playhead vertical line - thicker and more vibrant
-      ctx.strokeStyle = '#ff2d2d'; // Even brighter red
-      ctx.lineWidth = 3.5; // Thicker line
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, rulerHeight);
-      ctx.lineTo(playheadX, height);
-      ctx.stroke();
-
-      ctx.shadowColor = 'rgba(0, 0, 0, 0)'; // Clear shadow
-
-      // Playhead triangular pointer head in ruler - more prominent
-      ctx.fillStyle = '#ff2d2d';
-      ctx.beginPath();
-      ctx.moveTo(playheadX - 8, 0);
-      ctx.lineTo(playheadX + 8, 0);
-      ctx.lineTo(playheadX + 8, rulerHeight - 6);
-      ctx.lineTo(playheadX, rulerHeight + 2);
-      ctx.lineTo(playheadX - 8, rulerHeight - 6);
-      ctx.closePath();
-      ctx.fill();
-
-      // Add shadow glow behind the triangle pointer
-      ctx.shadowColor = 'rgba(239, 68, 68, 0.5)';
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 0;
-      
-      // Center bright dot on playhead - larger and more visible
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.arc(playheadX, rulerHeight - 3, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
+    // Snapshot the static frame before the time-dependent chrome is drawn.
+    // Scrubbing and playback then repaint by blitting this snapshot and
+    // redrawing only the playhead/snap/blade overlay, instead of rebuilding the
+    // ruler, every clip, waveform, thumbnail and lane tint on each frame.
+    const cache = ensureStaticFrame(staticFrameRef, canvas);
+    if (cache) {
+      const cacheCtx = cache.getContext('2d', { alpha: false });
+      if (cacheCtx) {
+        cacheCtx.setTransform(1, 0, 0, 1, 0, 0);
+        cacheCtx.drawImage(canvas, 0, 0);
+      }
     }
+
+    paintOverlay(ctx, width, height);
   }, [
     rulerHeight,
     trackHeight,
@@ -1121,21 +1229,53 @@ export function TimelineCanvasViewport({
     zoomPxPerMs,
     selectedClipId,
     selectedClipIds,
-    activeTool,
     audioPeaks,
     thumbnails,
     durationMs,
+    paintOverlay,
   ]);
   renderCanvasRef.current = renderCanvas;
+
+  /**
+   * Repaint only the time-dependent chrome.
+   *
+   * Falls back to a full repaint when no snapshot exists yet (first paint, or a
+   * resize invalidated it), which also rebuilds it.
+   */
+  const paintCurrentFrame = useCallback(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d', { alpha: false });
+    if (!canvas || !ctx) return;
+
+    const frame = staticFrameRef.current;
+    if (
+      !frame ||
+      frame.width !== canvas.width ||
+      frame.height !== canvas.height
+    ) {
+      renderCanvasRef.current();
+      return;
+    }
+
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(frame, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintOverlay(ctx, canvas.width / dpr, canvas.height / dpr);
+  }, [paintOverlay]);
+
+  const paintCurrentFrameRef = useRef(paintCurrentFrame);
+  paintCurrentFrameRef.current = paintCurrentFrame;
 
   // ── High-Frequency Playhead Synchronization & RAF Loop ────────────────────
   useEffect(() => {
     // Subscribe to playhead changes without triggering React re-renders
     const unsubscribeTime = timelineStore.subscribeTime((ms) => {
       currentTimeMsRef.current = ms;
-      // If not currently playing in RAF loop, request single frame redraw
+      // While playing, the RAF loop owns repainting; when idle, a scrub only
+      // needs the overlay redrawn over the cached static frame.
       if (!timelineStore.getState().isPlaying) {
-        renderCanvasRef.current();
+        paintCurrentFrameRef.current();
       }
     });
 
@@ -1149,7 +1289,7 @@ export function TimelineCanvasViewport({
     let animId: number;
 
     const tick = () => {
-      renderCanvasRef.current();
+      paintCurrentFrameRef.current();
       if (timelineStore.getState().isPlaying) {
         animId = requestAnimationFrame(tick);
       }
@@ -1158,7 +1298,7 @@ export function TimelineCanvasViewport({
     if (isPlaying) {
       animId = requestAnimationFrame(tick);
     } else {
-      renderCanvasRef.current();
+      paintCurrentFrameRef.current();
     }
 
     return () => {

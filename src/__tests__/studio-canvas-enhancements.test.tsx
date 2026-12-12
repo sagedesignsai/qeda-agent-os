@@ -265,6 +265,87 @@ describe('Studio Canvas Enhancements', () => {
     });
   });
 
+  describe('Timeline repaint strategy', () => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    let contexts: WeakMap<
+      HTMLCanvasElement,
+      { ctx: CanvasRenderingContext2D; calls: { drawImage: number; fillRect: number } }
+    >;
+
+    function fakeContext() {
+      const gradient = { addColorStop: jest.fn() };
+      const calls = { drawImage: 0, fillRect: 0 };
+      const target: Record<string, unknown> = {};
+      const ctx = new Proxy(target, {
+        get(obj, prop) {
+          if (typeof prop !== 'string') return undefined;
+          if (prop in obj) return obj[prop];
+          if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
+            return () => gradient;
+          }
+          if (prop === 'measureText') return () => ({ width: 10 });
+          if (prop === 'drawImage') {
+            return () => {
+              calls.drawImage += 1;
+            };
+          }
+          if (prop === 'fillRect') {
+            return () => {
+              calls.fillRect += 1;
+            };
+          }
+          const fn = jest.fn();
+          obj[prop] = fn;
+          return fn;
+        },
+        set(obj, prop, value) {
+          if (typeof prop === 'string') obj[prop] = value;
+          return true;
+        },
+      });
+      return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
+    }
+
+    beforeEach(() => {
+      contexts = new WeakMap();
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+      ) {
+        let entry = contexts.get(this);
+        if (!entry) {
+          entry = fakeContext();
+          contexts.set(this, entry);
+        }
+        return entry.ctx;
+      } as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    });
+
+    afterEach(() => {
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+    });
+
+    it('repaints only the playhead overlay when the playhead moves', () => {
+      render(<TimelineCanvasViewport videoUrl={null} />);
+
+      const canvas = document.querySelector('canvas') as HTMLCanvasElement;
+      const entry = contexts.get(canvas);
+      expect(entry).toBeDefined();
+      // Mounting paints the full frame and snapshots it.
+      expect(entry!.calls.fillRect).toBeGreaterThan(0);
+      entry!.calls.drawImage = 0;
+      entry!.calls.fillRect = 0;
+
+      act(() => {
+        timelineStore.seek(6000, true);
+      });
+
+      // A scrub blits the cached frame and redraws the playhead; it must not
+      // rebuild the ruler, rows, clips, waveforms or thumbnails.
+      expect(entry!.calls.drawImage).toBe(1);
+      expect(entry!.calls.fillRect).toBe(0);
+    });
+  });
+
   describe('Timeline Keyboard Shortcuts', () => {
     it('nudges playhead backward by 50ms on ArrowLeft and 1000ms with Shift', () => {
       render(<TimelineCanvasViewport videoUrl={null} />);

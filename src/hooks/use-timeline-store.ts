@@ -20,12 +20,19 @@ import type {
   StudioAnimationEasing,
 } from '@/lib/studio-types';
 import { inferTimelineItemType } from '@/lib/studio/timeline/item-type';
-import { generateKeyframeId } from '@/lib/studio/keyframes';
+import { generateKeyframeId, sliceKeyframes } from '@/lib/studio/keyframes';
 import {
   moveTrackWithinType,
   sortTracksForTimeline,
 } from '@/lib/studio/timeline/layers';
 import { trackHasDetailLanes } from '@/lib/studio/timeline/rows';
+import {
+  clipsAreAdjacent,
+  MIN_TRANSITION_DURATION_MS,
+  transitionCutMs,
+  transitionDurationForCut,
+  transitionStartForCut,
+} from '@/lib/studio/timeline/evaluate';
 
 export type TimelineTool = 'select' | 'blade';
 
@@ -174,27 +181,26 @@ class TimelineStore {
         }
         const orderedClips = [...from.track.clips].sort((a, b) => a.startMs - b.startMs);
         const fromIndex = orderedClips.findIndex((clip) => clip.id === fromId);
-        const cutMs = from.clip.startMs + from.clip.durationMs;
+        const cutMs = transitionCutMs(from.clip);
         if (
           fromIndex < 0 ||
           orderedClips[fromIndex + 1]?.id !== toId ||
-          Math.abs(to.clip.startMs - cutMs) > 1
+          !clipsAreAdjacent(from.clip, to.clip)
         ) {
           changed = true;
           continue;
         }
 
-        const durationMs = Math.floor(Math.min(
+        const durationMs = transitionDurationForCut(
           transition.durationMs,
-          from.clip.durationMs,
-          to.clip.durationMs,
-          cutMs * 2,
-        ));
-        if (durationMs < 100) {
+          from.clip,
+          to.clip,
+        );
+        if (durationMs < MIN_TRANSITION_DURATION_MS) {
           changed = true;
           continue;
         }
-        const startMs = cutMs - durationMs / 2;
+        const startMs = transitionStartForCut(cutMs, durationMs);
         if (transition.startMs !== startMs || transition.durationMs !== durationMs) {
           changed = true;
           clips.push({ ...transition, startMs, durationMs });
@@ -733,10 +739,34 @@ class TimelineStore {
     const secondSourceDuration = secondDuration * sourceRate;
     const secondSourceStart = target.sourceStartMs + firstSourceDuration;
 
+    // Keyframes are clip-local, so each half gets the slice of the curve that
+    // covers it (with boundary keys at the cut) instead of inheriting the
+    // whole track of keys, including ones that now sit past the clip's end.
+    const splitKeyframes = target.payload?.keyframes ?? [];
+    const firstPayload =
+      splitKeyframes.length > 0
+        ? {
+            ...target.payload,
+            keyframes: sliceKeyframes(splitKeyframes, 0, firstDuration),
+          }
+        : target.payload;
+    const secondPayload =
+      splitKeyframes.length > 0
+        ? {
+            ...target.payload,
+            keyframes: sliceKeyframes(
+              splitKeyframes,
+              firstDuration,
+              target.durationMs,
+            ),
+          }
+        : target.payload;
+
     const firstClip: TimelineClip = {
       ...target,
       durationMs: firstDuration,
       sourceDurationMs: firstSourceDuration,
+      payload: firstPayload,
     };
 
     const secondClip: TimelineClip = {
@@ -747,6 +777,7 @@ class TimelineStore {
       durationMs: secondDuration,
       sourceStartMs: secondSourceStart,
       sourceDurationMs: secondSourceDuration,
+      payload: secondPayload,
     };
 
     const updatedClips = [...track.clips];
@@ -823,6 +854,26 @@ class TimelineStore {
         ...clip,
         durationMs: clampedEnd - clip.startMs,
         sourceDurationMs: (clampedEnd - clip.startMs) * sourceRate,
+      };
+    }
+
+    // Keys are clip-local: a start trim shifts the origin, an end trim cuts
+    // the tail. Without this, keys ended up pointing before the clip start (so
+    // they painted off the clip) or past its end (invisible but still driving
+    // the evaluation of the visible range).
+    const trimKeyframes = clip.payload?.keyframes ?? [];
+    if (trimKeyframes.length > 0) {
+      const sliceFrom = edge === 'start' ? updatedClip.startMs - clip.startMs : 0;
+      updatedClip = {
+        ...updatedClip,
+        payload: {
+          ...clip.payload,
+          keyframes: sliceKeyframes(
+            trimKeyframes,
+            sliceFrom,
+            sliceFrom + updatedClip.durationMs,
+          ),
+        },
       };
     }
 
@@ -1244,7 +1295,21 @@ class TimelineStore {
     const t = Math.min(Math.max(0, timeMs), durationMs);
     const payload = found.clip.payload ?? {};
     const keyframes = payload.keyframes ?? [];
-    if (keyframes.some((k) => k.property === property && k.timeMs === t)) {
+    // Adding at a time that is already keyed updates that key instead of
+    // returning silently: "Add" must always leave visible feedback, and a
+    // near-duplicate sub-millisecond key would be impossible to select.
+    const existing = keyframes.find(
+      (k) => k.property === property && Math.abs(k.timeMs - t) < 0.5,
+    );
+    if (existing) {
+      this.updateClip(clipId, {
+        payload: {
+          ...payload,
+          keyframes: keyframes.map((k) =>
+            k.id === existing.id ? { ...k, value, easing } : k,
+          ),
+        },
+      });
       return true;
     }
     this.updateClip(clipId, {
@@ -1279,12 +1344,31 @@ class TimelineStore {
     const found = this.findClip(clipId);
     if (!found) return;
     const payload = found.clip.payload ?? {};
-    const t = Math.max(0, timeMs);
+    const t = Math.max(0, Math.min(timeMs, Math.max(0, found.clip.durationMs)));
     this.updateClip(clipId, {
       payload: {
         ...payload,
         keyframes: (payload.keyframes ?? []).map((k) =>
           k.id === keyframeId ? { ...k, timeMs: t } : k,
+        ),
+      },
+    });
+  };
+
+  /** Set the easing curve of an existing universal keyframe. */
+  updateClipKeyframeEasing = (
+    clipId: string,
+    keyframeId: string,
+    easing: StudioAnimationEasing,
+  ) => {
+    const found = this.findClip(clipId);
+    if (!found) return;
+    const payload = found.clip.payload ?? {};
+    this.updateClip(clipId, {
+      payload: {
+        ...payload,
+        keyframes: (payload.keyframes ?? []).map((k) =>
+          k.id === keyframeId ? { ...k, easing } : k,
         ),
       },
     });
@@ -1328,8 +1412,8 @@ class TimelineStore {
       for (let index = 0; index < clips.length - 1; index += 1) {
         const from = clips[index];
         const to = clips[index + 1];
-        const cutMs = from.startMs + from.durationMs;
-        if (Math.abs(to.startMs - cutMs) > 1) continue;
+        const cutMs = transitionCutMs(from);
+        if (!clipsAreAdjacent(from, to)) continue;
         if (selectedVideoId && from.id !== selectedVideoId && to.id !== selectedVideoId) continue;
         candidates.push({ track, from, to, cutMs });
       }
@@ -1339,15 +1423,14 @@ class TimelineStore {
     const candidate = candidates[0];
     if (!candidate) return null;
 
-    const durationMs = Math.floor(Math.min(
+    const durationMs = transitionDurationForCut(
       data.durationMs,
-      candidate.from.durationMs,
-      candidate.to.durationMs,
-      candidate.cutMs * 2,
-    ));
-    if (durationMs < 100) return null;
+      candidate.from,
+      candidate.to,
+    );
+    if (durationMs < MIN_TRANSITION_DURATION_MS) return null;
 
-    const startMs = candidate.cutMs - durationMs / 2;
+    const startMs = transitionStartForCut(candidate.cutMs, durationMs);
     const transitionPatch = {
       name: data.name ?? `${data.transitionType ?? 'fade'} transition`,
       durationMs,
