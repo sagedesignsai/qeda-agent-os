@@ -1,6 +1,20 @@
-import React, { useMemo } from 'react';
-import { KeyRoundIcon, ZapIcon } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowDownToLineIcon,
+  ArrowLeftToLineIcon,
+  ArrowRightToLineIcon,
+  ArrowUpToLineIcon,
+  BlendIcon,
+  CircleDotIcon,
+  Clock3Icon,
+  CornerDownLeftIcon,
+  ExpandIcon,
+  KeyRoundIcon,
+  MoveUpRightIcon,
+  RotateCwIcon,
+  SparklesIcon,
+  ZapIcon,
+} from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -17,13 +31,10 @@ import {
   ANIMATION_PRESETS,
   transitionTypeToPresetId,
 } from '@/lib/studio/animation-presets';
-import {
-  StudioFieldRow,
-  StudioPanelSection,
-  StudioScrubField,
-} from '../../components';
+import { StudioPanelSection, StudioScrubField } from '../../components';
 
 type AnimationKey = 'enterAnimation' | 'exitAnimation';
+type MotionDirection = 'enter' | 'exit';
 
 interface ClipAnimationsSectionProps {
   clip: TimelineClip;
@@ -47,26 +58,53 @@ const EASING_OPTIONS: { value: StudioAnimationEasing; label: string }[] = [
   { value: 'linear', label: 'Linear' },
 ];
 
+const PRESET_VISUALS: Record<
+  string,
+  { icon: React.ElementType; hint: string }
+> = {
+  'fly-in-left': { icon: ArrowLeftToLineIcon, hint: 'From left' },
+  'fly-in-right': { icon: ArrowRightToLineIcon, hint: 'From right' },
+  'fly-in-up': { icon: ArrowUpToLineIcon, hint: 'From top' },
+  'fly-in-down': { icon: ArrowDownToLineIcon, hint: 'From bottom' },
+  'zoom-in': { icon: ExpandIcon, hint: 'Grow into view' },
+  fade: { icon: BlendIcon, hint: 'Fade in or out' },
+  'bounce-in': { icon: CircleDotIcon, hint: 'Soft bounce' },
+  'elastic-pop': { icon: SparklesIcon, hint: 'Springy pop' },
+  'spin-in': { icon: RotateCwIcon, hint: 'Turn into view' },
+  'drop-in': { icon: ArrowDownToLineIcon, hint: 'Drop into place' },
+  'blur-reveal': { icon: SparklesIcon, hint: 'Sharpen into view' },
+  'slide-scale': { icon: MoveUpRightIcon, hint: 'Slide and grow' },
+  'wipe-left': { icon: CornerDownLeftIcon, hint: 'Wipe across' },
+};
+
+function formatPresetName(name: string) {
+  return name.replace(/-/g, ' ');
+}
+
 export function ClipAnimationsSection({
   clip,
   onUpdateClip,
   open,
   onOpenChange,
 }: ClipAnimationsSectionProps) {
+  const [direction, setDirection] = useState<MotionDirection>('enter');
+  const key: AnimationKey =
+    direction === 'enter' ? 'enterAnimation' : 'exitAnimation';
+  const animation = clip.payload?.[key] ?? null;
   const enterAnim = clip.payload?.enterAnimation ?? null;
   const exitAnim = clip.payload?.exitAnimation ?? null;
 
-  const setAnimation = (key: AnimationKey, patch: Partial<ClipAnimation>) => {
-    const existing = key === 'enterAnimation' ? enterAnim : exitAnim;
+  const setAnimation = (patch: Partial<ClipAnimation>) => {
     const next: ClipAnimation = {
-      type: existing?.type ?? 'none',
-      durationMs: existing?.durationMs ?? 300,
+      type: animation?.type ?? 'none',
+      durationMs: animation?.durationMs ?? 300,
+      ...animation,
       ...patch,
     };
     onUpdateClip(clip.id, { payload: { [key]: next } });
   };
 
-  const setAnimationPreset = (key: AnimationKey, presetId: string | null) => {
+  const setAnimationPreset = (presetId: string | null) => {
     if (!presetId) {
       onUpdateClip(clip.id, { payload: { [key]: undefined } });
       return;
@@ -75,126 +113,38 @@ export function ClipAnimationsSection({
     const preset = ANIMATION_PRESETS[presetId];
     if (!preset) return;
 
-    const next: ClipAnimation = {
+    setAnimation({
       type: 'fade',
-      durationMs: preset.defaultDurationMs,
-      easing: preset.defaultEasing,
+      durationMs: animation?.durationMs ?? preset.defaultDurationMs,
+      easing: animation?.easing ?? preset.defaultEasing,
       presetId,
-    };
-    onUpdateClip(clip.id, { payload: { [key]: next } });
+      keyframes: undefined,
+    });
   };
 
-  const getPresetId = (
-    anim: ClipAnimation | null | undefined,
-  ): string | null => {
-    if (!anim) return null;
-    if (anim.presetId) return anim.presetId;
-    return transitionTypeToPresetId(anim.type);
-  };
-
-  const keyframeCount = (anim: ClipAnimation | null | undefined): number => {
-    if (!anim) return 0;
-    if (anim.keyframes) return anim.keyframes.length;
-    if (anim.presetId && ANIMATION_PRESETS[anim.presetId]) {
-      return ANIMATION_PRESETS[anim.presetId].generateKeyframes(
-        'enter',
-        anim.durationMs,
-      ).length;
-    }
-    return 0;
-  };
-
-  const visiblePhaseMs = useMemo(() => {
-    const visible =
-      clip.durationMs -
-      (enterAnim?.durationMs ?? 0) -
-      (exitAnim?.durationMs ?? 0);
-    return Math.max(0, visible);
-  }, [clip.durationMs, enterAnim?.durationMs, exitAnim?.durationMs]);
-
-  const renderPresetGrid = (key: AnimationKey, anim: ClipAnimation | null) => {
-    const currentPreset = getPresetId(anim);
-    const presets = Object.values(ANIMATION_PRESETS);
-
-    return (
-      <div className="grid grid-cols-3 gap-1">
-        <Button
-          type="button"
-          variant={currentPreset === null ? 'default' : 'outline'}
-          size="sm"
-          className="h-7 text-[10px]"
-          onClick={() => setAnimationPreset(key, null)}
-        >
-          None
-        </Button>
-        {presets.map((preset) => (
-          <Button
-            key={preset.id}
-            type="button"
-            variant={currentPreset === preset.id ? 'default' : 'outline'}
-            size="sm"
-            className="h-7 text-[10px]"
-            onClick={() => setAnimationPreset(key, preset.id)}
-            title={preset.name}
-          >
-            {preset.name
-              .replace(/-/g, ' ')
-              .replace(/\b\w/g, (character) => character.toUpperCase())}
-          </Button>
-        ))}
-      </div>
-    );
-  };
-
-  const renderAnimationControls = (
-    key: AnimationKey,
-    anim: ClipAnimation | null,
-    label: string,
-  ) => {
-    if (!anim || (!anim.presetId && anim.type === 'none')) return null;
-
-    return (
-      <>
-        <StudioFieldRow label="Duration">
-          <StudioScrubField
-            label={`${label} Duration`}
-            value={anim.durationMs}
-            min={100}
-            max={1000}
-            step={50}
-            suffix="ms"
-            onChange={(durationMs) => setAnimation(key, { durationMs })}
-          />
-        </StudioFieldRow>
-        <div className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-[11px] text-muted-foreground">
-            Easing
-          </span>
-          <Select
-            value={anim.easing ?? 'ease-out'}
-            onValueChange={(easing) => setAnimation(key, { easing })}
-          >
-            <SelectTrigger className="h-7 flex-1 text-[11px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {EASING_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {keyframeCount(anim) > 0 && (
-            <span className="ml-auto flex items-center gap-0.5 text-[10px] text-muted-foreground">
-              <KeyRoundIcon className="h-3 w-3" />
-              {keyframeCount(anim)}
-            </span>
-          )}
-        </div>
-      </>
-    );
-  };
+  const currentPreset =
+    animation?.presetId ??
+    (animation ? transitionTypeToPresetId(animation.type) : null);
+  const visiblePhaseMs = useMemo(
+    () =>
+      Math.max(
+        0,
+        clip.durationMs -
+          (enterAnim?.durationMs ?? 0) -
+          (exitAnim?.durationMs ?? 0),
+      ),
+    [clip.durationMs, enterAnim?.durationMs, exitAnim?.durationMs],
+  );
+  const keyframeCount = animation
+    ? (animation.keyframes?.length ??
+      (currentPreset && ANIMATION_PRESETS[currentPreset]
+        ? ANIMATION_PRESETS[currentPreset].generateKeyframes(
+            direction,
+            animation.durationMs,
+          ).length
+        : 0))
+    : 0;
+  const activePreset = currentPreset ? ANIMATION_PRESETS[currentPreset] : null;
 
   return (
     <StudioPanelSection
@@ -202,39 +152,168 @@ export function ClipAnimationsSection({
       open={open}
       onOpenChange={onOpenChange}
     >
-      <div className="space-y-2">
-        <div>
-          <div className="mb-1 flex items-center gap-1">
-            <ZapIcon className="h-3 w-3 text-purple-400" />
-            <span className="text-[11px] font-medium text-foreground">
-              Enter
-            </span>
-          </div>
-          {renderPresetGrid('enterAnimation', enterAnim)}
+      <div className="space-y-3">
+        <div
+          aria-label="Animation direction"
+          className="grid grid-cols-2 rounded-md bg-muted/55 p-0.5"
+          role="tablist"
+        >
+          {(['enter', 'exit'] as const).map((phase) => {
+            const selected = direction === phase;
+            const phaseAnimation = phase === 'enter' ? enterAnim : exitAnim;
+            return (
+              <button
+                key={phase}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setDirection(phase)}
+                className={`flex h-7 items-center justify-center gap-1.5 rounded text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  selected
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <ZapIcon
+                  className={`h-3 w-3 ${phase === 'enter' ? 'text-sky-400' : 'text-orange-400'}`}
+                />
+                {phase === 'enter' ? 'Enter' : 'Exit'}
+                {phaseAnimation && (
+                  <span
+                    aria-label="Animation set"
+                    className="h-1.5 w-1.5 rounded-full bg-primary"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
-        {renderAnimationControls('enterAnimation', enterAnim, 'Enter')}
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            aria-pressed={currentPreset === null}
+            onClick={() => setAnimationPreset(null)}
+            className={`flex min-h-[54px] items-center gap-2 rounded-md border px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              currentPreset === null
+                ? 'border-primary/70 bg-primary/10'
+                : 'border-border/70 bg-background/30 hover:border-muted-foreground/50 hover:bg-muted/40'
+            }`}
+          >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-muted/70 text-muted-foreground">
+              <span className="text-sm leading-none">—</span>
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[11px] font-medium">
+                None
+              </span>
+              <span className="block truncate text-[9px] text-muted-foreground">
+                No movement
+              </span>
+            </span>
+          </button>
+          {Object.values(ANIMATION_PRESETS).map((preset) => {
+            const selected = currentPreset === preset.id;
+            const visual = PRESET_VISUALS[preset.id] ?? {
+              icon: SparklesIcon,
+              hint: 'Motion preset',
+            };
+            const Icon = visual.icon;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setAnimationPreset(preset.id)}
+                className={`flex min-h-[54px] items-center gap-2 rounded-md border px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  selected
+                    ? 'border-primary/70 bg-primary/10'
+                    : 'border-border/70 bg-background/30 hover:border-muted-foreground/50 hover:bg-muted/40'
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded ${
+                    selected
+                      ? 'bg-primary/15 text-primary'
+                      : 'bg-muted/70 text-muted-foreground'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[11px] font-medium capitalize">
+                    {formatPresetName(preset.name)}
+                  </span>
+                  <span className="block truncate text-[9px] text-muted-foreground">
+                    {visual.hint}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {animation && currentPreset && (
+          <div className="space-y-2 rounded-md border border-border/70 bg-muted/20 p-2">
+            <div className="flex items-center justify-between">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Clock3Icon className="h-3 w-3 shrink-0 text-primary" />
+                <span className="truncate text-[11px] font-medium capitalize">
+                  {formatPresetName(activePreset?.name ?? 'Animation')}
+                </span>
+              </div>
+              {keyframeCount > 0 && (
+                <span
+                  className="flex items-center gap-1 text-[9px] text-muted-foreground"
+                  title={`${keyframeCount} keyframes`}
+                >
+                  <KeyRoundIcon className="h-3 w-3" />
+                  {keyframeCount}
+                </span>
+              )}
+            </div>
+            <StudioScrubField
+              label={`${direction === 'enter' ? 'Enter' : 'Exit'} duration`}
+              value={animation.durationMs}
+              min={100}
+              max={1000}
+              step={50}
+              suffix="ms"
+              onChange={(durationMs) => setAnimation({ durationMs })}
+            />
+            <div className="flex items-center gap-2">
+              <span className="w-14 shrink-0 text-[10px] text-muted-foreground">
+                Easing
+              </span>
+              <Select
+                value={animation.easing ?? 'ease-out'}
+                onValueChange={(easing) =>
+                  setAnimation({ easing: easing as StudioAnimationEasing })
+                }
+              >
+                <SelectTrigger className="h-7 flex-1 text-[10px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {EASING_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        )}
 
         {(enterAnim || exitAnim) && (
-          <div className="flex items-center gap-2 rounded bg-muted/40 px-1 py-1">
-            <span className="text-[10px] text-muted-foreground">
-              Visible hold
-            </span>
-            <span className="ml-auto font-mono text-[10px] text-foreground">
+          <div className="flex items-center justify-between border-t border-border/60 pt-2 text-[10px]">
+            <span className="text-muted-foreground">Visible hold</span>
+            <span className="font-mono text-foreground">
               {(visiblePhaseMs / 1000).toFixed(1)}s
             </span>
           </div>
         )}
-
-        <div>
-          <div className="mb-1 flex items-center gap-1">
-            <ZapIcon className="h-3 w-3 text-orange-400" />
-            <span className="text-[11px] font-medium text-foreground">
-              Exit
-            </span>
-          </div>
-          {renderPresetGrid('exitAnimation', exitAnim)}
-        </div>
-        {renderAnimationControls('exitAnimation', exitAnim, 'Exit')}
       </div>
     </StudioPanelSection>
   );

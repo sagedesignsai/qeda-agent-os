@@ -52,6 +52,12 @@ import {
   type StudioComposeInput,
 } from '@/lib/studio/render/compose';
 import { renderStudioFrame } from '@/lib/studio/render/frame-renderer';
+import { isWebCodecsPreviewEnabled } from '@/lib/studio/render/frame-source-flag';
+import {
+  hasWebCodecsSupport,
+  WebCodecsFrameSourceManager,
+  type ActiveVideoClip,
+} from '@/lib/studio/render/webcodecs/frame-source-manager';
 import {
   renderCodeFrameForItem,
   resolveCodeFrameRequest,
@@ -65,6 +71,9 @@ import {
   evaluateEditorTimeline,
   type EditorTimelineFrame,
 } from '@/lib/studio/timeline/evaluate';
+import { speedMultiplierAtMs } from '@/lib/studio/keyframes';
+import { shouldPauseSharedVideo } from '@/lib/studio/timeline/media-lifecycle';
+import { shouldSeekForPlaybackDrift } from '@/lib/studio/timeline/playback-sync';
 import { StudioAudioMixer } from '@/lib/studio/audio/mixer';
 import {
   studioOverlayMediaUrl,
@@ -327,6 +336,15 @@ export function StudioCanvas({
   const clipInstanceAssetsRef = useRef<Map<string, StudioOverlayAsset>>(new Map());
   const clipInstanceVideosRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const clipInstanceSourcesRef = useRef<Map<string, string>>(new Map());
+  // WebCodecs preview. These decoders replace the `<video>` elements as the
+  // source of a clip's pixels once they produce a frame; until then the
+  // element path above keeps painting, so an unsupported codec degrades
+  // instead of showing a blank clip.
+  const webCodecsRef = useRef<WebCodecsFrameSourceManager | null>(null);
+  const webCodecsDrawFramesRef = useRef<
+    Map<string, { frame: VideoFrame; sourceTimeMs: number }>
+  >(new Map());
+  const installedWebCodecsFramesRef = useRef<Map<string, VideoFrame>>(new Map());
   const overlayVideoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
   const liveCameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const glowRef = useRef<{
@@ -355,28 +373,41 @@ export function StudioCanvas({
         .reverse()
         .find((item) => item.itemType === 'video');
       const mediaAssetId = videoItem?.clip.payload?.mediaAssetId;
-      const recordingFrame = videoItem
-        ? mediaAssetId
-          ? clipInstanceVideosRef.current.get(videoItem.clip.id) ??
-            clipVideosRef.current.get(mediaAssetId)
-          : videoItem.track.id === 'track-video'
-            ? clipInstanceVideosRef.current.get(videoItem.clip.id) ?? videoRef.current
-            : undefined
-        : !isMultiTrackRef.current
-          ? videoRef.current
-          : undefined;
+      // A decoder-backed clip's `<video>` is paused at a stale position, so its
+      // sandboxed primitive input comes from the decoded frame instead.
+      const webCodecsFrame = videoItem
+        ? webCodecsDrawFramesRef.current.get(videoItem.clip.id)
+        : undefined;
+      const recordingFrame = webCodecsFrame
+        ? undefined
+        : videoItem
+          ? mediaAssetId
+            ? clipInstanceVideosRef.current.get(videoItem.clip.id) ??
+              clipVideosRef.current.get(mediaAssetId)
+            : videoItem.track.id === 'track-video'
+              ? clipInstanceVideosRef.current.get(videoItem.clip.id) ?? videoRef.current
+              : undefined
+          : !isMultiTrackRef.current
+            ? videoRef.current
+            : undefined;
       const sourceFrameNumber = videoItem
-        ? Math.floor(videoItem.sourceTimeMs * CODE_PRIMITIVE_FPS / 1000)
+        ? Math.floor(
+            (webCodecsFrame?.sourceTimeMs ?? videoItem.sourceTimeMs) *
+              CODE_PRIMITIVE_FPS / 1000,
+          )
         : recordingFrame
           ? Math.floor(recordingFrame.currentTime * CODE_PRIMITIVE_FPS)
           : -1;
-      const recordingFrameKey =
-        recordingFrame && recordingFrame.readyState >= 2 && recordingFrame.videoWidth > 0
+      const recordingFrameKey = webCodecsFrame
+        ? `${mediaAssetId ?? videoItem?.clip.id ?? 'recording'}:${sourceFrameNumber}`
+        : recordingFrame && recordingFrame.readyState >= 2 && recordingFrame.videoWidth > 0
           ? `${mediaAssetId ?? videoItem?.clip.id ?? 'recording'}:${sourceFrameNumber}`
           : undefined;
-      const usableRecordingFrame = recordingFrameKey
-        ? recordingFrame ?? undefined
-        : undefined;
+      const usableRecordingFrame: CanvasImageSource | undefined = webCodecsFrame
+        ? webCodecsFrame.frame
+        : recordingFrameKey
+          ? recordingFrame ?? undefined
+          : undefined;
       const inputFrameKeys = new Map<string, string>();
       const items = [
         ...frame.overlays,
@@ -760,6 +791,8 @@ export function StudioCanvas({
           video.preload = 'auto';
           video.onloadedmetadata = () => {
             if (clipInstanceVideosRef.current.get(clip.id) !== video || video.videoWidth <= 0) return;
+            // A decoder frame already owns this clip; keep it until released.
+            if (installedWebCodecsFramesRef.current.has(clip.id)) return;
             clipInstanceAssetsRef.current.set(clip.id, {
               element: video,
               width: video.videoWidth,
@@ -887,6 +920,23 @@ export function StudioCanvas({
     syncVideoTime(timelineStore.getState().currentTimeMs);
     return timelineStore.subscribeTime(syncVideoTime);
   }, [videoLoaded, liveVideoStream]);
+
+  // ── WebCodecs preview frame sources ──────────────────────────────────────
+  // Created once per mount and disposed with the canvas. Sources themselves are
+  // created lazily inside the render loop, only for clips at the playhead.
+  useEffect(() => {
+    if (!isWebCodecsPreviewEnabled() || !hasWebCodecsSupport()) return undefined;
+    const manager = new WebCodecsFrameSourceManager({
+      onFrameReady: () => scheduleRenderRef.current(),
+    });
+    webCodecsRef.current = manager;
+    return () => {
+      manager.dispose();
+      webCodecsRef.current = null;
+      installedWebCodecsFramesRef.current.clear();
+      webCodecsDrawFramesRef.current.clear();
+    };
+  }, []);
 
   // ── Main 60fps render loop (delegates to the compose module) ──────────────
   useEffect(() => {
@@ -1026,6 +1076,72 @@ export function StudioCanvas({
       }
 
       const evaluatedTimeline = evaluateEditorTimeline(tracksRef.current, compMs);
+
+      // ── Decoder frames ─────────────────────────────────────────────────────
+      // A clip switches to its decoded frame the moment one exists. Clips
+      // without an asset (legacy recordings), clips whose asset this build
+      // cannot decode, and clips whose first frame has not arrived yet all keep
+      // painting from their `<video>` element.
+      const webCodecsManager = webCodecsRef.current;
+      if (webCodecsManager) {
+        const activeClipRefs: ActiveVideoClip[] = [];
+        for (const item of evaluatedTimeline.video) {
+          if (item.itemType !== 'video') continue;
+          const assetId = item.clip.payload?.mediaAssetId;
+          if (!assetId) continue;
+          activeClipRefs.push({
+            clipId: item.clip.id,
+            assetId,
+            sourceTimeMs: item.sourceTimeMs,
+          });
+        }
+
+        const { frames, removedClipIds } = webCodecsManager.update(activeClipRefs);
+        const drawFrames = webCodecsDrawFramesRef.current;
+        const installed = installedWebCodecsFramesRef.current;
+        drawFrames.clear();
+
+        for (const clip of activeClipRefs) {
+          const frame = frames.get(clip.clipId);
+          if (!frame) continue;
+          if (frame.displayWidth > 0 && frame.displayHeight > 0) {
+            clipInstanceAssetsRef.current.set(clip.clipId, {
+              element: frame,
+              width: frame.displayWidth,
+              height: frame.displayHeight,
+            });
+          }
+          installed.set(clip.clipId, frame);
+          drawFrames.set(clip.clipId, {
+            frame,
+            sourceTimeMs: clip.sourceTimeMs,
+          });
+          // The element is no longer the source of this clip's pixels.
+          const element = clipInstanceVideosRef.current.get(clip.clipId);
+          if (element && !element.paused) element.pause();
+        }
+
+        for (const clipId of removedClipIds) {
+          const previous = installed.get(clipId);
+          installed.delete(clipId);
+          if (!previous) continue;
+          // Only drop the entry if it is still the frame this manager owns.
+          if (clipInstanceAssetsRef.current.get(clipId)?.element !== previous) continue;
+          // Hand the clip back to its `<video>` element rather than leaving a
+          // closed frame installed for the rest of this tick.
+          const element = clipInstanceVideosRef.current.get(clipId);
+          if (element && element.videoWidth > 0) {
+            clipInstanceAssetsRef.current.set(clipId, {
+              element,
+              width: element.videoWidth,
+              height: element.videoHeight,
+            });
+          } else {
+            clipInstanceAssetsRef.current.delete(clipId);
+          }
+        }
+      }
+
       const nextVideoAspect = activeVideoAspectAtTime(
         tracksRef.current,
         compMs,
@@ -1059,23 +1175,37 @@ export function StudioCanvas({
         audioMixerRef.current.pause();
       }
 
-      const activeVideoAssetIds = new Set<string>();
+      const activeSharedVideoAssetIds = new Set<string>();
       const activeVideoClipIds = new Set<string>();
       for (const item of evaluatedTimeline.video) {
         if (item.itemType !== 'video') continue;
         const assetId = item.clip.payload?.mediaAssetId;
         activeVideoClipIds.add(item.clip.id);
-        if (assetId) activeVideoAssetIds.add(assetId);
         const isRecordedSource = !assetId && item.track.id === 'track-video';
+        const clipInstance = clipInstanceAssetsRef.current.get(item.clip.id);
+        const sharedAsset = assetId
+          ? clipAssetsRef.current.get(assetId)
+          : undefined;
         const media = assetId
-          ? clipInstanceAssetsRef.current.get(item.clip.id)?.element ?? clipAssetsRef.current.get(assetId)?.element
+          ? clipInstance?.element ?? sharedAsset?.element
           : isRecordedSource
-            ? clipInstanceAssetsRef.current.get(item.clip.id)?.element ?? video
+            ? clipInstance?.element ?? video
             : undefined;
         if (!(media instanceof HTMLVideoElement) || !(media.duration > 0)) continue;
-        const sourceRate = item.clip.durationMs > 0 && item.clip.sourceDurationMs > 0
-          ? item.clip.sourceDurationMs / item.clip.durationMs
-          : item.clip.payload?.speed ?? 1;
+        // Shared asset elements are valid playback sources for clips that do
+        // not yet have (or do not need) a per-clip decoder. Keep only those
+        // shared sources playing; transition instances use their own elements.
+        if (assetId && !clipInstance && sharedAsset?.element === media) {
+          activeSharedVideoAssetIds.add(assetId);
+        }
+        // Match the timeline evaluator's instantaneous rate for time-remapped
+        // clips. Transition participants use the evaluator's half-speed
+        // transition mapping instead of their regular clip-local speed curve.
+        const sourceRate = item.transition
+          ? item.clip.durationMs > 0 && item.clip.sourceDurationMs > 0
+            ? item.clip.sourceDurationMs / item.clip.durationMs
+            : item.clip.payload?.speed ?? 1
+          : speedMultiplierAtMs(item.clip, item.localTimeMs);
         const effectiveRate = sourceRate * playbackRateRef.current * (item.transition ? 0.5 : 1);
         const clampedRate = Number.isFinite(effectiveRate) && effectiveRate > 0
           ? Math.max(0.0625, Math.min(16, effectiveRate))
@@ -1091,20 +1221,34 @@ export function StudioCanvas({
         );
         // During playback, let the video element advance on its own instead of
         // seeking every frame. Seeking a playing video forces the decoder to
-        // discard frames, causing visible flicker.  Only seek when paused or
-        // when the drift exceeds a frame budget.
+        // discard frames, causing visible flicker. Correct only meaningful
+        // drift, and wait for any in-progress seek to finish.
         const shouldPlay = isPlayingRef.current;
         const seekDiff = Math.abs(media.currentTime - seekTo);
-        if (!shouldPlay && seekDiff > 0.08) media.currentTime = seekTo;
+        if (!shouldPlay && !media.seeking && seekDiff > 0.08) {
+          media.currentTime = seekTo;
+        }
         if (shouldPlay && media.paused) {
           // On initial play or after a pause, seek to the correct position
           media.currentTime = seekTo;
           void media.play().catch(() => {});
+        } else if (
+          shouldPlay &&
+          shouldSeekForPlaybackDrift(seekDiff * 1000, media.seeking)
+        ) {
+          // Let normal decoder cadence run, but recover after a dropped/stalled
+          // clip rather than allowing its frame to stay behind indefinitely.
+          media.currentTime = seekTo;
         }
         if (!shouldPlay && !media.paused) media.pause();
       }
       for (const [assetId, media] of clipVideosRef.current) {
-        if ((isMultiTrackRef.current || !activeVideoAssetIds.has(assetId)) && !media.paused) media.pause();
+        if (
+          shouldPauseSharedVideo(assetId, activeSharedVideoAssetIds) &&
+          !media.paused
+        ) {
+          media.pause();
+        }
       }
       for (const [clipId, media] of clipInstanceVideosRef.current) {
         if (!activeVideoClipIds.has(clipId) && !media.paused) media.pause();
