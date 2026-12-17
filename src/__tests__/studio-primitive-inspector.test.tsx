@@ -13,6 +13,12 @@ import { resolvePrimitiveVars } from '@/lib/studio/primitives/manifest';
 import type { TimelineClip, TimelineTrack } from '@/lib/studio-types';
 import { createBlankTraceProject } from '@/lib/trace/defaults';
 import { createTraceProgramSnapshot } from '@/lib/studio/primitives/trace/render';
+import { createBlankMotionDocument } from '@/lib/motion/defaults';
+import {
+  createMotionProgramSnapshot,
+  MOTION_PROGRAM_PRIMITIVE_ID,
+  MOTION_PROGRAM_PRIMITIVE_VERSION,
+} from '@/lib/studio/primitives/motion/render';
 
 const originalElectronDescriptor = Object.getOwnPropertyDescriptor(
   window,
@@ -334,6 +340,213 @@ describe('PrimitiveInspectorSection', () => {
           primitive: expect.objectContaining({
             traceProgram: {
               programId: 'trace:trace-fork',
+              programVersion: 'r1',
+            },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('updates a pinned Motion program from its latest source revision', async () => {
+    const snapshot = createMotionProgramSnapshot(
+      createBlankMotionDocument({
+        id: 'motion-source',
+        name: 'Source motion',
+        duration: 3,
+        fps: 30,
+      }),
+      3,
+    );
+    const clip: TimelineClip = {
+      id: 'motion-clip',
+      trackId: 'motion-track',
+      itemType: 'primitive',
+      name: 'Source motion · Motion',
+      startMs: 0,
+      durationMs: 3000,
+      sourceStartMs: 0,
+      sourceDurationMs: 3000,
+      payload: {
+        primitive: {
+          primitiveId: MOTION_PROGRAM_PRIMITIVE_ID,
+          primitiveVersion: MOTION_PROGRAM_PRIMITIVE_VERSION,
+          vars: {},
+          motionProgram: {
+            programId: snapshot.id,
+            programVersion: snapshot.version,
+          },
+        },
+      },
+    };
+    const track: TimelineTrack = {
+      id: 'motion-track',
+      type: 'overlays',
+      name: 'Motion programs',
+      locked: false,
+      visible: true,
+      clips: [clip],
+    };
+    const updatedDocument = createBlankMotionDocument({
+      id: 'motion-source',
+      name: 'Source motion updated',
+      duration: 3,
+      fps: 30,
+    });
+    const invoke = jest.fn(async () => ({
+      document: updatedDocument,
+      revision: 4,
+      storageId: 'scm_new',
+      bundledAssetCount: 0,
+      unresolvedAssets: [],
+    }));
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { ipc: { invoke } },
+    });
+    const onUpdateClip = jest.fn();
+    const onUpdateMotionPrograms = jest.fn(async () => undefined);
+
+    render(
+      <ClipPropertiesSection
+        track={track}
+        clip={clip}
+        onUpdateClip={onUpdateClip}
+        onDeleteClip={jest.fn()}
+        onDeselectClip={jest.fn()}
+        motionPrograms={[snapshot]}
+        onUpdateMotionPrograms={onUpdateMotionPrograms}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update from source' }));
+
+    await waitFor(() => expect(onUpdateClip).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenCalledWith('motion:package-for-showcase', {
+      projectId: 'motion-source',
+    });
+    expect(onUpdateMotionPrograms).toHaveBeenCalledWith([
+      snapshot,
+      expect.objectContaining({
+        id: 'motion:motion-source',
+        version: 'r4',
+        sourceProjectId: 'motion-source',
+        sourceRevision: 4,
+        document: expect.objectContaining({
+          meta: expect.objectContaining({ name: 'Source motion updated' }),
+        }),
+      }),
+    ]);
+    expect(onUpdateClip).toHaveBeenCalledWith(
+      'motion-clip',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          primitive: expect.objectContaining({
+            motionProgram: {
+              programId: 'motion:motion-source',
+              programVersion: 'r4',
+            },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('forks a pinned Motion program into a new editable Motion project', async () => {
+    const snapshot = createMotionProgramSnapshot(
+      createBlankMotionDocument({
+        id: 'motion-source',
+        name: 'Source motion',
+        duration: 3,
+        fps: 30,
+      }),
+      3,
+    );
+    const clip: TimelineClip = {
+      id: 'motion-clip',
+      trackId: 'motion-track',
+      itemType: 'primitive',
+      name: 'Source motion · Motion',
+      startMs: 0,
+      durationMs: 3000,
+      sourceStartMs: 0,
+      sourceDurationMs: 3000,
+      payload: {
+        primitive: {
+          primitiveId: MOTION_PROGRAM_PRIMITIVE_ID,
+          primitiveVersion: MOTION_PROGRAM_PRIMITIVE_VERSION,
+          vars: {},
+          motionProgram: {
+            programId: snapshot.id,
+            programVersion: snapshot.version,
+          },
+        },
+      },
+    };
+    const track: TimelineTrack = {
+      id: 'motion-track',
+      type: 'overlays',
+      name: 'Motion programs',
+      locked: false,
+      visible: true,
+      clips: [clip],
+    };
+    const forkedDocument = createBlankMotionDocument({
+      id: 'prj_fork',
+      name: 'Source motion (Showcase fork)',
+      duration: 3,
+      fps: 30,
+    });
+    const invoke = jest.fn(async (channel: string) => {
+      expect(channel).toBe('motion:fork-showcase-program');
+      return {
+        projectId: 'prj_fork',
+        path: '/motion/projects/prj_fork',
+        document: forkedDocument,
+        revision: 1,
+      };
+    });
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { ipc: { invoke } },
+    });
+    const onUpdateClip = jest.fn();
+    const onUpdateMotionPrograms = jest.fn(async () => undefined);
+
+    render(
+      <ClipPropertiesSection
+        track={track}
+        clip={clip}
+        onUpdateClip={onUpdateClip}
+        onDeleteClip={jest.fn()}
+        onDeselectClip={jest.fn()}
+        motionPrograms={[snapshot]}
+        onUpdateMotionPrograms={onUpdateMotionPrograms}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+
+    await waitFor(() => expect(onUpdateClip).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenCalledWith('motion:fork-showcase-program', {
+      document: snapshot.document,
+      name: 'Source motion (Showcase fork)',
+    });
+    expect(onUpdateMotionPrograms).toHaveBeenCalledWith([
+      snapshot,
+      expect.objectContaining({
+        id: 'motion:prj_fork',
+        sourceProjectId: 'prj_fork',
+        version: 'r1',
+      }),
+    ]);
+    expect(onUpdateClip).toHaveBeenCalledWith(
+      'motion-clip',
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          primitive: expect.objectContaining({
+            motionProgram: {
+              programId: 'motion:prj_fork',
               programVersion: 'r1',
             },
           }),

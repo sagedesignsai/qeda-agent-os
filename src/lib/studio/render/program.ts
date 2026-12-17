@@ -20,6 +20,7 @@ import type {
   ClipAnimation,
   StudioCaption,
   StudioOverlay,
+  MotionProgramSnapshot,
   StudioStyling,
   TraceProgramSnapshot,
   StudioVideoCrop,
@@ -75,6 +76,12 @@ import {
   traceProgramFrameKey,
   resolveTraceProgramSnapshot,
 } from '../primitives/trace/render';
+import {
+  MOTION_PROGRAM_MANIFEST,
+  motionProgramFrameKey,
+  motionProgramSnapshotDurationMs,
+  resolveMotionProgramSnapshot,
+} from '../primitives/motion/render';
 import type {
   NativePrimitiveLayoutContext,
   NativeRect,
@@ -124,6 +131,7 @@ export interface BuildFrameProgramInput {
   /** Active recording frame identity for each sandboxed code clip. */
   codePrimitiveInputFrameKeys?: ReadonlyMap<string, string>;
   tracePrograms?: readonly TraceProgramSnapshot[];
+  motionPrograms?: readonly MotionProgramSnapshot[];
   /** Composition length; required for intro/outro cards. */
   totalDurationMs?: number;
   /** Set false when the caller paints motion cards itself. */
@@ -883,13 +891,25 @@ function buildPrimitiveOps(
       ? resolveTraceProgramSnapshot(traceProgramRef, input.tracePrograms ?? [])
       : undefined;
     if (traceProgramRef && !traceProgram) continue;
+    const motionProgramRef = payload.motionProgram;
+    const motionProgram = motionProgramRef
+      ? resolveMotionProgramSnapshot(motionProgramRef, input.motionPrograms ?? [])
+      : undefined;
+    if (motionProgramRef && !motionProgram) continue;
     const resolution = traceProgramRef
       ? { status: 'exact' as const, manifest: TRACE_PROGRAM_MANIFEST }
-      : registry.resolvePinned(payload.primitiveId, payload.primitiveVersion);
+      : motionProgramRef
+        ? { status: 'exact' as const, manifest: MOTION_PROGRAM_MANIFEST }
+        : registry.resolvePinned(payload.primitiveId, payload.primitiveVersion);
     if (resolution.status === 'missing') continue;
     const manifest = traceProgram
       ? { ...TRACE_PROGRAM_MANIFEST, durationMs: traceProgram.project.durationMs }
-      : resolution.manifest;
+      : motionProgram
+        ? {
+            ...MOTION_PROGRAM_MANIFEST,
+            durationMs: motionProgramSnapshotDurationMs(motionProgram),
+          }
+        : resolution.manifest;
     const entry = manifest.execution.entry;
     const handler = getNativePrimitiveHandler(entry);
     const isCode = manifest.kind === 'code';
@@ -1013,6 +1033,15 @@ function buildPrimitiveOps(
         ? traceProgramFrameKey({
             clipId: clip.id,
             snapshot: traceProgram,
+            localTimeMs,
+            width: input.width,
+            height: input.height,
+          })
+        : undefined,
+      motionFrameKey: motionProgram
+        ? motionProgramFrameKey({
+            clipId: clip.id,
+            snapshot: motionProgram,
             localTimeMs,
             width: input.width,
             height: input.height,

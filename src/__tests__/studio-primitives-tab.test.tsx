@@ -24,6 +24,8 @@ import { getPrimitiveRegistry } from '../lib/studio/primitives/registry';
 import { timelineStore } from '../hooks/use-timeline-store';
 import type { AddClipHandler } from '../components/studio/content/items/ContentCardItem';
 import { createBlankTraceProject } from '../lib/trace/defaults';
+import { createBlankMotionDocument } from '../lib/motion/defaults';
+import { motionProgramStorageId } from '../lib/motion/showcase-program';
 import type { StudioTake } from '../lib/studio/types';
 
 jest.setTimeout(30000);
@@ -39,6 +41,7 @@ function renderTab(
   options: {
     activeTake?: StudioTake | null;
     onUpdateTracePrograms?: jest.Mock;
+    onUpdateMotionPrograms?: jest.Mock;
   } = {},
 ) {
   render(
@@ -49,6 +52,9 @@ function renderTab(
         activeTake={options.activeTake}
         onUpdateTracePrograms={
           options.onUpdateTracePrograms ?? jest.fn(async () => undefined)
+        }
+        onUpdateMotionPrograms={
+          options.onUpdateMotionPrograms ?? jest.fn(async () => undefined)
         }
       />
     </TooltipProvider>,
@@ -213,6 +219,89 @@ describe('StudioPrimitivesTab', () => {
     expect(clip.payload?.primitive?.traceProgram).toEqual({
       programId: 'trace:trace-project-1',
       programVersion: 'r9',
+    });
+  });
+
+  it('imports a Motion project as a pinned document snapshot at the playhead', async () => {
+    const invoke = jest.fn(async (channel: string) => {
+      if (channel === 'motion:list-projects') {
+        return {
+          projects: [
+            {
+              id: 'motion-project-1',
+              name: 'Animated infographic',
+              duration: 4.2,
+              width: 1280,
+              height: 720,
+              fps: 30,
+              missing: false,
+            },
+          ],
+        };
+      }
+      if (channel === 'trace:list-projects') return { projects: [] };
+      return {
+        document: createBlankMotionDocument({
+          id: 'motion-project-1',
+          name: 'Animated infographic',
+          duration: 4.2,
+          fps: 30,
+        }),
+        revision: 5,
+        storageId: motionProgramStorageId('motion-project-1', 5),
+        bundledAssetCount: 0,
+        unresolvedAssets: [],
+      };
+    });
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { ipc: { invoke } },
+    });
+    timelineStore.seek(1500);
+    const onUpdateMotionPrograms = jest.fn(async () => undefined);
+    const onAddClip = renderTab(jest.fn(async () => true), {
+      activeTake: {
+        id: 'showcase-take',
+        motionPrograms: [],
+      } as unknown as StudioTake,
+      onUpdateMotionPrograms,
+    });
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('motion:list-projects', {
+        includeMissing: false,
+      }),
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Animated infographic/ }),
+    );
+
+    await waitFor(() => expect(onAddClip).toHaveBeenCalledTimes(1));
+    const [clip, startMs] = onAddClip.mock.calls[0];
+    expect(startMs).toBe(1500);
+    expect(clip.trackType).toBe('overlays');
+    expect(clip.itemType).toBe('primitive');
+    expect(clip.durationMs).toBe(4200);
+    expect(invoke).toHaveBeenCalledWith('motion:package-for-showcase', {
+      projectId: 'motion-project-1',
+    });
+    expect(onUpdateMotionPrograms).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: 'motion:motion-project-1',
+        version: 'r5',
+        sourceProjectId: 'motion-project-1',
+        sourceRevision: 5,
+        document: expect.objectContaining({
+          meta: expect.objectContaining({
+            id: motionProgramStorageId('motion-project-1', 5),
+            name: 'Animated infographic',
+          }),
+        }),
+      }),
+    ]);
+    expect(clip.payload?.primitive?.motionProgram).toEqual({
+      programId: 'motion:motion-project-1',
+      programVersion: 'r5',
     });
   });
 

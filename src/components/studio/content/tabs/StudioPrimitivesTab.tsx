@@ -61,11 +61,26 @@ import {
   createTraceProgramSnapshot,
   traceProgramExternalMediaReferences,
 } from '@/lib/studio/primitives/trace/render';
+import {
+  createMotionProgramClipPayload,
+  createMotionProgramSnapshot,
+  motionProgramSnapshotDurationMs,
+} from '@/lib/studio/primitives/motion/render';
 
 interface TraceProjectListItem {
   id: string;
   name: string;
   durationMs: number;
+  missing: boolean;
+}
+
+interface MotionProjectListItem {
+  id: string;
+  name: string;
+  duration: number;
+  width: number;
+  height: number;
+  fps: number;
   missing: boolean;
 }
 
@@ -88,6 +103,9 @@ interface StudioPrimitivesTabProps {
   activeTake?: StudioTake | null;
   onUpdateTracePrograms?: (
     programs: NonNullable<StudioTake['tracePrograms']>,
+  ) => Promise<void>;
+  onUpdateMotionPrograms?: (
+    programs: NonNullable<StudioTake['motionPrograms']>,
   ) => Promise<void>;
 }
 
@@ -143,6 +161,7 @@ export function StudioPrimitivesTab({
   registry,
   activeTake,
   onUpdateTracePrograms,
+  onUpdateMotionPrograms,
 }: StudioPrimitivesTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<'all' | PrimitiveCategory>('all');
@@ -152,6 +171,9 @@ export function StudioPrimitivesTab({
   const [traceProjects, setTraceProjects] = useState<TraceProjectListItem[]>([]);
   const [traceProjectsLoading, setTraceProjectsLoading] = useState(false);
   const [importingTraceId, setImportingTraceId] = useState<string | null>(null);
+  const [motionProjects, setMotionProjects] = useState<MotionProjectListItem[]>([]);
+  const [motionProjectsLoading, setMotionProjectsLoading] = useState(false);
+  const [importingMotionId, setImportingMotionId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -180,6 +202,41 @@ export function StudioPrimitivesTab({
       })
       .finally(() => {
         if (active) setTraceProjectsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!window.electron?.ipc) {
+      setMotionProjectsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    setMotionProjectsLoading(true);
+    void window.electron.ipc
+      .invoke<{ projects: MotionProjectListItem[] }>('motion:list-projects', {
+        includeMissing: false,
+      })
+      .then(({ projects }) => {
+        if (active && Array.isArray(projects)) {
+          setMotionProjects(projects.filter((project) => !project.missing));
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          toast.error(
+            error instanceof Error
+              ? `Could not load Motion projects: ${error.message}`
+              : 'Could not load Motion projects.',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setMotionProjectsLoading(false);
       });
     return () => {
       active = false;
@@ -357,6 +414,74 @@ export function StudioPrimitivesTab({
     }
   };
 
+  const importMotionProgram = async (projectId: string) => {
+    if (!activeTake || !onUpdateMotionPrograms) {
+      toast.error('Open a Showcase project before adding a Motion program.');
+      return;
+    }
+    setImportingMotionId(projectId);
+    try {
+      const packaged = await window.electron.ipc.invoke<{
+        document: import('@/lib/motion/types').MotionDocument;
+        revision: number;
+        storageId: string;
+        bundledAssetCount: number;
+        unresolvedAssets: string[];
+      }>('motion:package-for-showcase', { projectId });
+      const snapshot = createMotionProgramSnapshot(
+        packaged.document,
+        packaged.revision,
+        { unresolvedAssets: packaged.unresolvedAssets },
+      );
+      const currentPrograms = activeTake?.motionPrograms ?? [];
+      const hasPinnedVersion = currentPrograms.some(
+        (program) =>
+          program.id === snapshot.id && program.version === snapshot.version,
+      );
+      if (!hasPinnedVersion) {
+        await onUpdateMotionPrograms([...currentPrograms, snapshot]);
+      }
+      const durationMs = motionProgramSnapshotDurationMs(snapshot);
+      const inserted = await onAddClip(
+        {
+          trackType: 'overlays',
+          itemType: 'primitive',
+          name: `${packaged.document.meta.name} · Motion`,
+          durationMs,
+          color: '#a855f7',
+          payload: {
+            primitive: createMotionProgramClipPayload(snapshot),
+          },
+        },
+        timelineStore.getState().currentTimeMs,
+      );
+      if (inserted === false) return;
+      if (packaged.unresolvedAssets.length > 0) {
+        toast.warning(
+          `Added ${packaged.document.meta.name}; ${packaged.unresolvedAssets.length} asset ${
+            packaged.unresolvedAssets.length === 1 ? 'is' : 's are'
+          } unresolved.`,
+        );
+      } else if (packaged.bundledAssetCount > 0) {
+        toast.success(
+          `Added ${packaged.document.meta.name} and bundled ${packaged.bundledAssetCount} asset${
+            packaged.bundledAssetCount === 1 ? '' : 's'
+          }.`,
+        );
+      } else {
+        toast.success(`Added ${packaged.document.meta.name} as a Motion program`);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? `Could not add Motion program: ${error.message}`
+          : 'Could not add Motion program.',
+      );
+    } finally {
+      setImportingMotionId(null);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col gap-2 overflow-y-auto overflow-x-hidden pr-1">
       <section className="shrink-0 border-b border-border/50 pb-2">
@@ -404,6 +529,49 @@ export function StudioPrimitivesTab({
                 </span>
                 {importingTraceId === project.id && (
                   <span className="shrink-0 text-[9px] text-sky-300">
+                    Importing…
+                  </span>
+                )}
+              </Button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="shrink-0 rounded-md border border-violet-500/20 bg-violet-500/[0.035] p-2">
+        <div className="mb-1.5 flex items-center gap-1.5">
+          <WorkflowIcon className="size-3.5 text-violet-300" />
+          <h3 className="text-[11px] font-semibold">Motion programs</h3>
+          <span className="ml-auto text-[9px] text-muted-foreground">
+            versioned program package
+          </span>
+        </div>
+        {motionProjectsLoading ? (
+          <p className="px-1 py-2 text-[10px] text-muted-foreground">
+            Loading Motion projects…
+          </p>
+        ) : motionProjects.length === 0 ? (
+          <p className="px-1 py-2 text-[10px] text-muted-foreground">
+            No saved Motion projects found.
+          </p>
+        ) : (
+          <div className="max-h-36 space-y-1 overflow-y-auto">
+            {motionProjects.map((project) => (
+              <Button
+                key={project.id}
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={importingMotionId !== null}
+                onClick={() => void importMotionProgram(project.id)}
+                className="h-7 w-full justify-start gap-2 px-2 text-left text-[10px]"
+              >
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                <span className="shrink-0 font-mono text-[9px] text-muted-foreground">
+                  {project.duration.toFixed(1)}s
+                </span>
+                {importingMotionId === project.id && (
+                  <span className="shrink-0 text-[9px] text-violet-300">
                     Importing…
                   </span>
                 )}

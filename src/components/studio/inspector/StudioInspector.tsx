@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { StudioStyling } from '@/lib/studio-types';
 import type {
+  MotionProgramSnapshot,
   StudioEffectType,
   StudioMediaAsset,
   TraceProgramSnapshot,
@@ -41,6 +42,8 @@ export interface StudioInspectorProps {
   mediaAssets?: StudioMediaAsset[];
   tracePrograms?: TraceProgramSnapshot[];
   onUpdateTracePrograms?: (programs: TraceProgramSnapshot[]) => Promise<void>;
+  motionPrograms?: MotionProgramSnapshot[];
+  onUpdateMotionPrograms?: (programs: MotionProgramSnapshot[]) => Promise<void>;
 }
 
 export function StudioInspector({
@@ -51,6 +54,8 @@ export function StudioInspector({
   mediaAssets = [],
   tracePrograms = [],
   onUpdateTracePrograms,
+  motionPrograms = [],
+  onUpdateMotionPrograms,
 }: StudioInspectorProps) {
   const selectedClipData = useSelectedClip();
   // Agent actions (draft, social kit, export) are the primary commands, so they
@@ -142,6 +147,8 @@ export function StudioInspector({
           mediaAssets={mediaAssets}
           tracePrograms={tracePrograms}
           onUpdateTracePrograms={onUpdateTracePrograms}
+          motionPrograms={motionPrograms}
+          onUpdateMotionPrograms={onUpdateMotionPrograms}
         />
       )}
 

@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import type { TimelineClip, TimelineTrack } from '@/lib/studio-types';
 import type {
+  MotionProgramSnapshot,
   StudioMediaAsset,
   TraceProgramSnapshot,
 } from '@/lib/studio/types';
@@ -49,6 +50,8 @@ interface ClipPropertiesSectionProps {
   mediaAssets?: StudioMediaAsset[];
   tracePrograms?: TraceProgramSnapshot[];
   onUpdateTracePrograms?: (programs: TraceProgramSnapshot[]) => Promise<void>;
+  motionPrograms?: MotionProgramSnapshot[];
+  onUpdateMotionPrograms?: (programs: MotionProgramSnapshot[]) => Promise<void>;
 }
 
 export function ClipPropertiesSection({
@@ -61,6 +64,8 @@ export function ClipPropertiesSection({
   mediaAssets = [],
   tracePrograms = [],
   onUpdateTracePrograms,
+  motionPrograms = [],
+  onUpdateMotionPrograms,
 }: ClipPropertiesSectionProps) {
   const isPrimitiveClip =
     clip.itemType === 'primitive' || Boolean(clip.payload?.primitive);
@@ -188,6 +193,8 @@ export function ClipPropertiesSection({
           onOpenChange={handleSectionToggle('Primitive')}
           tracePrograms={tracePrograms}
           onUpdateTracePrograms={onUpdateTracePrograms}
+          motionPrograms={motionPrograms}
+          onUpdateMotionPrograms={onUpdateMotionPrograms}
         />
       )}
 

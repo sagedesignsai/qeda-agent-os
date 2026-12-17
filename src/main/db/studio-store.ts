@@ -96,6 +96,7 @@ interface StudioTakeRow {
   active_scene_id: string | null;
   sequence_json: string | null;
   trace_programs_json: string | null;
+  motion_programs_json: string | null;
 }
 
 function parseJsonSafe<T>(json: string | null, fallback: T): T {
@@ -207,6 +208,10 @@ function rowToTake(row: StudioTakeRow): StudioTake {
     ),
     tracePrograms: parseJsonSafe<StudioTake['tracePrograms']>(
       row.trace_programs_json,
+      undefined,
+    ),
+    motionPrograms: parseJsonSafe<StudioTake['motionPrograms']>(
+      row.motion_programs_json,
       undefined,
     ),
   };
@@ -547,6 +552,7 @@ export function saveStudioTake(take: {
   activeSceneId?: string;
   sequence?: StudioSequence;
   tracePrograms?: StudioTake['tracePrograms'];
+  motionPrograms?: StudioTake['motionPrograms'];
 }): StudioTake {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
@@ -588,6 +594,7 @@ export function saveStudioTake(take: {
       activeSceneId: 'active_scene_id',
       sequence: 'sequence_json',
       tracePrograms: 'trace_programs_json',
+      motionPrograms: 'motion_programs_json',
     };
     const jsonFields = new Set([
       'cuts',
@@ -603,6 +610,7 @@ export function saveStudioTake(take: {
       'scenes',
       'sequence',
       'tracePrograms',
+      'motionPrograms',
     ]);
     const pathFields = new Set([
       'videoPath',
@@ -682,6 +690,7 @@ export function saveStudioTake(take: {
     activeSceneId: take.activeSceneId,
     sequence: take.sequence,
     tracePrograms: take.tracePrograms ?? [],
+    motionPrograms: take.motionPrograms ?? [],
   };
 
   db.prepare(
@@ -692,9 +701,10 @@ export function saveStudioTake(take: {
         video_crop_json,
         styling_json, social_kit_json,
         media_assets_json, tracks_json,
-        scenes_json, active_scene_id, sequence_json, trace_programs_json,
+        scenes_json, active_scene_id, sequence_json,
+        trace_programs_json, motion_programs_json,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         project_id        = excluded.project_id,
         title             = excluded.title,
@@ -719,6 +729,7 @@ export function saveStudioTake(take: {
         active_scene_id   = excluded.active_scene_id,
         sequence_json     = excluded.sequence_json,
         trace_programs_json = excluded.trace_programs_json,
+        motion_programs_json = excluded.motion_programs_json,
         updated_at        = excluded.updated_at`,
   ).run(
     take.id,
@@ -745,6 +756,7 @@ export function saveStudioTake(take: {
     merged.activeSceneId ?? null,
     merged.sequence ? JSON.stringify(merged.sequence) : null,
     JSON.stringify(merged.tracePrograms),
+    JSON.stringify(merged.motionPrograms),
     now,
     now,
   );

@@ -15,7 +15,10 @@ import { GitForkIcon, RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import type { TimelineClip } from '@/lib/studio-types';
-import type { TraceProgramSnapshot } from '@/lib/studio/types';
+import type {
+  MotionProgramSnapshot,
+  TraceProgramSnapshot,
+} from '@/lib/studio/types';
 import {
   buildPrimitiveVarsUpdate,
   describePinnedPrimitiveProblem,
@@ -27,6 +30,10 @@ import {
   resolveTraceProgramSnapshot,
   traceProgramExternalMediaReferences,
 } from '@/lib/studio/primitives/trace/render';
+import {
+  createMotionProgramSnapshot,
+  resolveMotionProgramSnapshot,
+} from '@/lib/studio/primitives/motion/render';
 import {
   defaultPrimitiveVars,
   PrimitiveVariableGroups,
@@ -40,6 +47,8 @@ interface PrimitiveInspectorSectionProps {
   onOpenChange: (open: boolean) => void;
   tracePrograms?: TraceProgramSnapshot[];
   onUpdateTracePrograms?: (programs: TraceProgramSnapshot[]) => Promise<void>;
+  motionPrograms?: MotionProgramSnapshot[];
+  onUpdateMotionPrograms?: (programs: MotionProgramSnapshot[]) => Promise<void>;
 }
 
 export function PrimitiveInspectorSection({
@@ -49,15 +58,189 @@ export function PrimitiveInspectorSection({
   onOpenChange,
   tracePrograms = [],
   onUpdateTracePrograms,
+  motionPrograms = [],
+  onUpdateMotionPrograms,
 }: PrimitiveInspectorSectionProps) {
   const [varsError, setVarsError] = useState<{
     clipId: string;
     message: string;
   } | null>(null);
   const [traceProgramBusy, setTraceProgramBusy] = useState(false);
+  const [motionProgramBusy, setMotionProgramBusy] = useState(false);
 
   const primitive = clip.payload?.primitive;
   if (!primitive) return null;
+
+  if (primitive.motionProgram) {
+    const program = primitive.motionProgram;
+    const snapshot = resolveMotionProgramSnapshot(program, motionPrograms);
+    const busy = motionProgramBusy;
+    const setClipProgram = (next: MotionProgramSnapshot) => {
+      onUpdateClip(clip.id, {
+        payload: {
+          ...clip.payload,
+          primitive: {
+            ...primitive,
+            motionProgram: {
+              programId: next.id,
+              programVersion: next.version,
+            },
+          },
+        },
+      });
+    };
+    const pinProgram = async (next: MotionProgramSnapshot) => {
+      if (!onUpdateMotionPrograms) return;
+      const hasPackage = motionPrograms.some(
+        (entry) => entry.id === next.id && entry.version === next.version,
+      );
+      if (!hasPackage) await onUpdateMotionPrograms([...motionPrograms, next]);
+      setClipProgram(next);
+    };
+    const updateFromSource = async () => {
+      if (!snapshot || !onUpdateMotionPrograms) return;
+      setMotionProgramBusy(true);
+      try {
+        const packaged = await window.electron.ipc.invoke<{
+          document: import('@/lib/motion/types').MotionDocument;
+          revision: number;
+          storageId: string;
+          bundledAssetCount: number;
+          unresolvedAssets: string[];
+        }>('motion:package-for-showcase', {
+          projectId: snapshot.sourceProjectId,
+        });
+        const next = createMotionProgramSnapshot(
+          packaged.document,
+          packaged.revision,
+          { unresolvedAssets: packaged.unresolvedAssets },
+        );
+        await pinProgram(next);
+        if (packaged.unresolvedAssets.length > 0) {
+          toast.warning(
+            `Updated ${packaged.document.meta.name}; ${packaged.unresolvedAssets.length} asset ${
+              packaged.unresolvedAssets.length === 1 ? 'remains' : 'remain'
+            } unresolved.`,
+          );
+        } else {
+          toast.success(
+            `Updated ${packaged.document.meta.name} to revision ${packaged.revision}`,
+          );
+        }
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? `Could not update Motion program: ${error.message}`
+            : 'Could not update Motion program.',
+        );
+      } finally {
+        setMotionProgramBusy(false);
+      }
+    };
+    const forkProgram = async () => {
+      if (!snapshot || !onUpdateMotionPrograms) return;
+      setMotionProgramBusy(true);
+      try {
+        const name = `${snapshot.document.meta.name} (Showcase fork)`;
+        const forked = await window.electron.ipc.invoke<{
+          projectId: string;
+          path: string;
+          document: import('@/lib/motion/types').MotionDocument;
+          revision: number;
+          storageId: string;
+          unresolvedAssets: string[];
+        }>('motion:fork-showcase-program', {
+          document: snapshot.document,
+          name,
+        });
+        const next = createMotionProgramSnapshot(
+          forked.document,
+          forked.revision,
+          { unresolvedAssets: forked.unresolvedAssets },
+        );
+        await pinProgram(next);
+        if (next.unresolvedAssets?.length) {
+          toast.warning(
+            `Forked Motion program; ${next.unresolvedAssets.length} asset ${
+              next.unresolvedAssets.length === 1 ? 'remains' : 'remain'
+            } unresolved.`,
+          );
+        } else {
+          toast.success(`Forked Motion program as ${forked.projectId}`);
+        }
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? `Could not fork Motion program: ${error.message}`
+            : 'Could not fork Motion program.',
+        );
+      } finally {
+        setMotionProgramBusy(false);
+      }
+    };
+    const legacySnapshot = 'document' in program ? program : null;
+    const unresolvedAssetCount = snapshot?.unresolvedAssets?.length ?? 0;
+    return (
+      <StudioPanelSection
+        title="Motion program"
+        open={open}
+        onOpenChange={onOpenChange}
+      >
+        <div className="space-y-1 rounded-md border border-violet-500/20 bg-violet-500/[0.035] px-2 py-1.5">
+          <p className="truncate text-[11px] font-medium text-foreground">
+            {snapshot?.document.meta.name ?? clip.name}
+          </p>
+          <p className="font-mono text-[9px] text-muted-foreground">
+            {legacySnapshot
+              ? `Source ${legacySnapshot.sourceProjectId} · revision ${legacySnapshot.sourceRevision}`
+              : 'programId' in program
+                ? `${program.programId} · ${program.programVersion}`
+                : 'Unknown Motion program'}
+          </p>
+          <p className="text-[10px] leading-snug text-muted-foreground">
+            This clip pins one reusable Motion package version. Changes to the
+            source project do not silently update it.
+          </p>
+          {unresolvedAssetCount > 0 && (
+            <p
+              role="note"
+              className="text-[10px] leading-snug text-amber-300"
+            >
+              {unresolvedAssetCount} asset{' '}
+              {unresolvedAssetCount === 1 ? 'is' : 's are'} not bundled;
+              playback may omit {unresolvedAssetCount === 1 ? 'it' : 'them'}.
+            </p>
+          )}
+          {onUpdateMotionPrograms && (
+            <div className="flex gap-1 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 flex-1 gap-1 px-1.5 text-[9px]"
+                disabled={busy || !snapshot}
+                onClick={() => void updateFromSource()}
+              >
+                <RefreshCwIcon className="size-3" />
+                Update from source
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 flex-1 gap-1 px-1.5 text-[9px]"
+                disabled={busy || !snapshot}
+                onClick={() => void forkProgram()}
+              >
+                <GitForkIcon className="size-3" />
+                Fork
+              </Button>
+            </div>
+          )}
+        </div>
+      </StudioPanelSection>
+    );
+  }
 
   if (primitive.traceProgram) {
     const program = primitive.traceProgram;

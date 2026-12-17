@@ -1198,6 +1198,18 @@ export function useStudio(
     [activeTake],
   );
 
+  const updateMotionPrograms = useCallback(
+    async (motionPrograms: NonNullable<StudioTake['motionPrograms']>) => {
+      if (!activeTake) return;
+      setActiveTake((prev) => (prev ? { ...prev, motionPrograms } : null));
+      await window.electron.ipc.invoke('studio:save-take', {
+        id: activeTake.id,
+        motionPrograms,
+      });
+    },
+    [activeTake],
+  );
+
   // ── Scenes ────────────────────────────────────────────────────────────────
 
   const saveScenes = useCallback(
@@ -1578,6 +1590,7 @@ export function useStudio(
     updateTimelineData,
     updateTracks,
     updateTracePrograms,
+    updateMotionPrograms,
     updateMediaAssets,
     switchScene,
     addScene,

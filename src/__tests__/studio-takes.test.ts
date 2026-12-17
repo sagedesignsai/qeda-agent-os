@@ -14,6 +14,8 @@ import { applyMigrations } from '../main/db/schema';
 import { useTestDatabase } from '../main/db/client';
 import { createBlankTraceProject } from '../lib/trace/defaults';
 import { createTraceProgramSnapshot } from '../lib/studio/primitives/trace/render';
+import { createBlankMotionDocument } from '../lib/motion/defaults';
+import { createMotionProgramSnapshot } from '../lib/studio/primitives/motion/render';
 import {
   listStudioTakes,
   getStudioTake,
@@ -149,6 +151,33 @@ describe('Showcase Studio Database Store', () => {
 
     expect(getStudioTake('take-trace-program')?.tracePrograms).toEqual([
       traceProgram,
+    ]);
+  });
+
+  it('persists take-level Motion programs across unrelated partial updates', () => {
+    const motionProgram = createMotionProgramSnapshot(
+      createBlankMotionDocument({
+        id: 'motion-diagram',
+        name: 'Reusable Motion diagram',
+        duration: 3,
+        fps: 30,
+      }),
+      5,
+    );
+    saveStudioTake({
+      id: 'take-motion-program',
+      title: 'Motion-backed explainer',
+      videoPath: '/tmp/motion-program.webm',
+      motionPrograms: [motionProgram],
+    });
+
+    saveStudioTake({
+      id: 'take-motion-program',
+      title: 'Renamed explainer',
+    });
+
+    expect(getStudioTake('take-motion-program')?.motionPrograms).toEqual([
+      motionProgram,
     ]);
   });
 

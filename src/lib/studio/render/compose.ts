@@ -29,6 +29,7 @@ import type {
   StudioEffectType,
   StudioOverlay,
   StudioStyling,
+  MotionProgramSnapshot,
   TraceProgramSnapshot,
   StudioVideoCrop,
   TextAnimatorMode,
@@ -133,8 +134,12 @@ export interface StudioComposeInput {
   codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** Pre-rendered frames for embedded Trace program snapshots. */
   traceProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Pre-rendered frames for embedded Motion program snapshots. */
+  motionProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** Take-level immutable Trace program packages referenced by clips. */
   tracePrograms?: readonly TraceProgramSnapshot[];
+  /** Take-level immutable Motion program packages referenced by clips. */
+  motionPrograms?: readonly MotionProgramSnapshot[];
   /** Recording texture identity used to address each sandboxed primitive frame. */
   codePrimitiveInputFrameKeys?: ReadonlyMap<string, string>;
   /** Composition time in ms (for animation evaluation; differs from source time when cuts exist). */

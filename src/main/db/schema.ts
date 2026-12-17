@@ -507,6 +507,7 @@ CREATE TABLE IF NOT EXISTS studio_takes (
   active_scene_id   TEXT,
   sequence_json     TEXT,
   trace_programs_json TEXT,
+  motion_programs_json TEXT,
   created_at        INTEGER NOT NULL DEFAULT (unixepoch()),
   updated_at        INTEGER NOT NULL DEFAULT (unixepoch())
 );
@@ -1757,6 +1758,7 @@ export function applyMigrations(db: {
     addColumn('studio_takes', 'active_scene_id', 'TEXT');
     addColumn('studio_takes', 'sequence_json', 'TEXT');
     addColumn('studio_takes', 'trace_programs_json', 'TEXT');
+    addColumn('studio_takes', 'motion_programs_json', 'TEXT');
 
     // `code_project_id` references code_projects, which is created in
     // MIGRATION_STATEMENTS above. On a legacy database that table does not

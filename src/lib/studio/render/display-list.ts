@@ -337,6 +337,8 @@ export interface PrimitiveDrawOp<
   codeFrameKey?: string;
   /** Cache key for a Trace source snapshot rendered at this local time. */
   traceFrameKey?: string;
+  /** Cache key for a Motion program snapshot rendered at this local time. */
+  motionFrameKey?: string;
 }
 
 export type DrawOp =

@@ -13,6 +13,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import type { MotionDocument } from '../motion/types';
 import type { TraceProject } from '../trace/types';
 
 // ── Camera / edit primitives ──────────────────────────────────────────────────
@@ -679,6 +680,8 @@ export interface StudioTake {
   mediaAssets?: StudioMediaAsset[];
   /** Versioned reusable Trace programs referenced by primitive clips. */
   tracePrograms?: TraceProgramSnapshot[];
+  /** Versioned reusable Motion programs referenced by primitive clips. */
+  motionPrograms?: MotionProgramSnapshot[];
   /** Named media and effect tracks holding the project's clips. */
   tracks?: StudioTrack[];
   /**
@@ -1033,6 +1036,8 @@ export interface PrimitiveClipPayload {
   vars: Record<string, unknown>;
   /** Pinned reference into the take's shared Trace program library. */
   traceProgram?: TraceProgramReference | EmbeddedTraceProgramSnapshot;
+  /** Pinned reference into the take's shared Motion program library. */
+  motionProgram?: MotionProgramReference | EmbeddedMotionProgramSnapshot;
 }
 
 /**
@@ -1062,6 +1067,36 @@ export interface EmbeddedTraceProgramSnapshot {
 export interface TraceProgramReference {
   programId: string;
   programVersion: string;
+}
+
+/**
+ * A versioned Motion source package stored once on the Studio take and reused
+ * by any number of timeline clips. The embedded document's bundle id points at
+ * the Showcase-owned asset package for this exact revision.
+ */
+export interface MotionProgramSnapshot {
+  formatVersion: 1;
+  id: string;
+  version: string;
+  sourceProjectId: string;
+  sourceRevision: number;
+  document: MotionDocument;
+  /** Asset names/ids that could not be bundled with the package. */
+  unresolvedAssets?: string[];
+}
+
+export interface MotionProgramReference {
+  programId: string;
+  programVersion: string;
+}
+
+/** Compatibility shape for Motion programs embedded directly on a clip. */
+export interface EmbeddedMotionProgramSnapshot {
+  formatVersion: 1;
+  sourceProjectId: string;
+  sourceRevision: number;
+  document: MotionDocument;
+  unresolvedAssets?: string[];
 }
 
 export interface StudioClipPayload {

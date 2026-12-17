@@ -84,7 +84,14 @@ import {
   type StudioOverlayAsset,
 } from '@/lib/studio/render/overlays';
 import { studioMediaAssetUrl } from '@/lib/studio/media';
-import type { TraceProgramSnapshot } from '@/lib/studio/types';
+import type {
+  MotionProgramSnapshot,
+  TraceProgramSnapshot,
+} from '@/lib/studio/types';
+import {
+  renderMotionProgramFrame,
+  resolveMotionProgramFrameRequest,
+} from '@/lib/studio/primitives/motion/render';
 import {
   timelineStore,
   useSelectedClip,
@@ -103,6 +110,7 @@ import {
 } from '@/lib/studio/render/text-style';
 
 const EMPTY_TRACE_PROGRAMS: TraceProgramSnapshot[] = [];
+const EMPTY_MOTION_PROGRAMS: MotionProgramSnapshot[] = [];
 
 interface StudioCanvasProps {
   videoUrl: string | null;
@@ -127,6 +135,7 @@ interface StudioCanvasProps {
   tracks?: TimelineTrack[];
   mediaAssets?: StudioMediaAsset[];
   tracePrograms?: TraceProgramSnapshot[];
+  motionPrograms?: MotionProgramSnapshot[];
   /** Motion Cards are legacy single-scene overlays; scenes replace them. */
   showMotionCards?: boolean;
 }
@@ -319,6 +328,7 @@ export function StudioCanvas({
   tracks,
   mediaAssets = [],
   tracePrograms = EMPTY_TRACE_PROGRAMS,
+  motionPrograms = EMPTY_MOTION_PROGRAMS,
   showMotionCards = true,
 }: StudioCanvasProps) {
   const {
@@ -372,6 +382,10 @@ export function StudioCanvas({
   const traceProgramInFlightRef = useRef<Set<string>>(new Set());
   const traceProgramOrderRef = useRef<string[]>([]);
   const traceProgramGenerationRef = useRef(0);
+  const motionProgramFramesRef = useRef<Map<string, CanvasImageSource>>(new Map());
+  const motionProgramInFlightRef = useRef<Set<string>>(new Set());
+  const motionProgramOrderRef = useRef<string[]>([]);
+  const motionProgramGenerationRef = useRef(0);
   const scheduleRenderRef = useRef<() => void>(() => {});
   // ImageBitmaps are full-resolution; keep the preview cache small enough that
   // a long code-primitive clip cannot grow without bound.
@@ -430,6 +444,49 @@ export function StudioCanvas({
       ];
       for (const item of items) {
         if (item.itemType !== 'primitive') continue;
+        const motionRequest = resolveMotionProgramFrameRequest({
+          item,
+          programs: motionPrograms,
+          width,
+          height,
+        });
+        if (motionRequest) {
+          const cache = motionProgramFramesRef.current;
+          if (
+            !cache.has(motionRequest.key) &&
+            !motionProgramInFlightRef.current.has(motionRequest.key) &&
+            motionProgramInFlightRef.current.size < CODE_FRAME_INFLIGHT_LIMIT
+          ) {
+            motionProgramInFlightRef.current.add(motionRequest.key);
+            const generation = motionProgramGenerationRef.current;
+            void renderMotionProgramFrame(motionRequest)
+              .then((result) => {
+                if (generation !== motionProgramGenerationRef.current) {
+                  result.bitmap.close();
+                  return;
+                }
+                cache.set(result.key, result.bitmap);
+                motionProgramOrderRef.current.push(result.key);
+                while (motionProgramOrderRef.current.length > CODE_FRAME_CACHE_LIMIT) {
+                  const evicted = motionProgramOrderRef.current.shift();
+                  if (!evicted) break;
+                  const bitmap = cache.get(evicted);
+                  cache.delete(evicted);
+                  if (bitmap && 'close' in bitmap) {
+                    (bitmap as ImageBitmap).close();
+                  }
+                }
+                scheduleRenderRef.current();
+              })
+              .catch(() => {
+                // A broken Motion program stays blank in preview; export reports it.
+              })
+              .finally(() => {
+                motionProgramInFlightRef.current.delete(motionRequest.key);
+              });
+          }
+          continue;
+        }
         const traceRequest = resolveTraceProgramFrameRequest({
           item,
           programs: tracePrograms,
@@ -521,7 +578,7 @@ export function StudioCanvas({
       }
       return inputFrameKeys;
     },
-    [tracePrograms],
+    [motionPrograms, tracePrograms],
   );
 
   useEffect(() => {
@@ -539,6 +596,13 @@ export function StudioCanvas({
       traceProgramFramesRef.current.clear();
       traceProgramInFlightRef.current.clear();
       traceProgramOrderRef.current.length = 0;
+      motionProgramGenerationRef.current += 1;
+      for (const bitmap of motionProgramFramesRef.current.values()) {
+        if ('close' in bitmap) (bitmap as ImageBitmap).close();
+      }
+      motionProgramFramesRef.current.clear();
+      motionProgramInFlightRef.current.clear();
+      motionProgramOrderRef.current.length = 0;
       disposeCodePrimitiveRuntime();
     };
   }, []);
@@ -1347,6 +1411,8 @@ export function StudioCanvas({
         codePrimitiveFrames: codePrimitiveFramesRef.current,
         traceProgramFrames: traceProgramFramesRef.current,
         tracePrograms,
+        motionProgramFrames: motionProgramFramesRef.current,
+        motionPrograms,
         codePrimitiveInputFrameKeys,
         compTimeMs:
           !isPlayingRef.current &&
@@ -1500,6 +1566,7 @@ export function StudioCanvas({
     liveCameraStream,
     liveVideoStream,
     mediaAssets,
+    motionPrograms,
     onEnded,
     onTimeUpdate,
     renderOverlays,

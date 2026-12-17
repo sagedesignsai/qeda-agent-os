@@ -524,6 +524,29 @@ export interface IpcChannels {
     res: { projectId: string; path: string };
   };
   'motion:open-project': { req: { projectId: string }; res: MotionOpenResult };
+  /** Copy a Motion project revision + assets into a Showcase-owned package. */
+  'motion:package-for-showcase': {
+    req: { projectId: string };
+    res: {
+      document: MotionDocument;
+      revision: number;
+      storageId: string;
+      bundledAssetCount: number;
+      unresolvedAssets: string[];
+    };
+  };
+  /** Copy a pinned Motion program into a new editable Motion project. */
+  'motion:fork-showcase-program': {
+    req: { document: MotionDocument; name: string };
+    res: {
+      projectId: string;
+      path: string;
+      document: MotionDocument;
+      revision: number;
+      storageId: string;
+      unresolvedAssets: string[];
+    };
+  };
   'motion:save-project': {
     req: {
       projectId: string;
@@ -2324,6 +2347,7 @@ export interface IpcChannels {
       activeSceneId?: string;
       sequence?: StudioSequence;
       tracePrograms?: StudioTake['tracePrograms'];
+      motionPrograms?: StudioTake['motionPrograms'];
     };
     res: StudioTake;
   };

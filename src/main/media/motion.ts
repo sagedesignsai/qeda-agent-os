@@ -10,7 +10,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { getMotionAssetStore } from '../motion/service.js';
+import { getMotionAssetStore, getMotionProjectStore } from '../motion/service.js';
+import { resolveShowcaseMotionMedia } from '../motion/showcase-package.js';
 import { serveFileRequest } from './http.js';
 
 export async function serveMotionMedia(
@@ -19,6 +20,7 @@ export async function serveMotionMedia(
     ReturnType<typeof getMotionAssetStore>,
     'resolveAsset' | 'resolveAssetFile' | 'resolveAssetFrame' | 'resolveStaged'
   > = getMotionAssetStore(),
+  options: { motionDirectory?: string } = {},
 ): Promise<Response> {
   const url = new URL(request.url);
   const staging = url.hostname === 'motion-staging';
@@ -33,8 +35,17 @@ export async function serveMotionMedia(
     return new Response(null, { status: 400 });
   }
 
+  // Pinned Showcase Motion programs have deterministic `scm_` bundle ids and
+  // live outside the Motion project index; try those packages before opening a
+  // normal project so `scm_` ids never hit the authoring project store.
+  const showcasePackage =
+    !staging && typeof segments[0] === 'string' && segments[0].startsWith('scm_');
   let media: { path: string; mimeType: string; hash?: string } | null = null;
-  if (staging && segments.length === 1) {
+  if (showcasePackage) {
+    const motionDirectory =
+      options.motionDirectory ?? getMotionProjectStore().motionDirectory;
+    media = await resolveShowcaseMotionMedia(motionDirectory, segments);
+  } else if (staging && segments.length === 1) {
     media = await assetStore.resolveStaged(segments[0]);
   } else if (!staging && segments.length === 2) {
     media = await assetStore.resolveAsset(segments[0], segments[1]);

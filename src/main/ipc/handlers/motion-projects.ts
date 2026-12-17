@@ -11,6 +11,10 @@ import { getMotionAssetStore, getMotionProjectStore } from '../../motion/service
 import { listLocalModels, resolveLocalModelPath } from '../../motion/local-models.js';
 import { stageTemplateModels } from '../../motion/template-assets.js';
 import { MotionRemoteAssetClient } from '../../motion/remote-assets.js';
+import {
+  forkMotionProgramForShowcase,
+  packageMotionProjectForShowcase,
+} from '../../motion/showcase-package.js';
 import { createBlankMotionDocument } from '../../../lib/motion/defaults.js';
 import { createMotionTemplate } from '../../../lib/motion/templates/index.js';
 
@@ -72,6 +76,16 @@ export function registerMotionProjectsHandlers({ mainWindow }: { mainWindow: Bro
   });
 
   ipcMain.handle('motion:open-project', async (_event, { projectId }: { projectId: string }) => store.openProject(projectId));
+
+  ipcMain.handle('motion:package-for-showcase', async (_event, { projectId }: { projectId: string }) =>
+    packageMotionProjectForShowcase(store, projectId),
+  );
+
+  ipcMain.handle('motion:fork-showcase-program', async (_event, req: { document: import('../../../lib/motion/types').MotionDocument; name: string }) => {
+    const forked = await forkMotionProgramForShowcase(store, req);
+    changed();
+    return forked;
+  });
 
   ipcMain.handle('motion:save-project', async (_event, req: { projectId: string; document: import('../../../lib/motion/types').MotionDocument; expectedRevision: number; destructive?: boolean; forceBackup?: boolean }) =>
     store.saveProject(req.projectId, req.document, {
