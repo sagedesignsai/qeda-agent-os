@@ -11,15 +11,22 @@
  */
 
 import { useState } from 'react';
-import { RotateCcwIcon } from 'lucide-react';
+import { GitForkIcon, RefreshCwIcon, RotateCcwIcon } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import type { TimelineClip } from '@/lib/studio-types';
+import type { TraceProgramSnapshot } from '@/lib/studio/types';
 import {
   buildPrimitiveVarsUpdate,
   describePinnedPrimitiveProblem,
 } from '@/lib/studio/editing/primitives';
 import { resolvePrimitiveVars } from '@/lib/studio/primitives/manifest';
 import { getPrimitiveRegistry } from '@/lib/studio/primitives/registry';
+import {
+  createTraceProgramSnapshot,
+  resolveTraceProgramSnapshot,
+  traceProgramExternalMediaReferences,
+} from '@/lib/studio/primitives/trace/render';
 import {
   defaultPrimitiveVars,
   PrimitiveVariableGroups,
@@ -31,6 +38,8 @@ interface PrimitiveInspectorSectionProps {
   onUpdateClip: (clipId: string, patch: Partial<TimelineClip>) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  tracePrograms?: TraceProgramSnapshot[];
+  onUpdateTracePrograms?: (programs: TraceProgramSnapshot[]) => Promise<void>;
 }
 
 export function PrimitiveInspectorSection({
@@ -38,14 +47,206 @@ export function PrimitiveInspectorSection({
   onUpdateClip,
   open,
   onOpenChange,
+  tracePrograms = [],
+  onUpdateTracePrograms,
 }: PrimitiveInspectorSectionProps) {
   const [varsError, setVarsError] = useState<{
     clipId: string;
     message: string;
   } | null>(null);
+  const [traceProgramBusy, setTraceProgramBusy] = useState(false);
 
   const primitive = clip.payload?.primitive;
   if (!primitive) return null;
+
+  if (primitive.traceProgram) {
+    const program = primitive.traceProgram;
+    const snapshot = resolveTraceProgramSnapshot(program, tracePrograms);
+    const busy = traceProgramBusy;
+    const setClipProgram = (next: TraceProgramSnapshot) => {
+      onUpdateClip(clip.id, {
+        payload: {
+          ...clip.payload,
+          primitive: {
+            ...primitive,
+            traceProgram: {
+              programId: next.id,
+              programVersion: next.version,
+            },
+          },
+        },
+      });
+    };
+    const pinProgram = async (next: TraceProgramSnapshot) => {
+      if (!onUpdateTracePrograms) return;
+      const hasPackage = tracePrograms.some(
+        (entry) => entry.id === next.id && entry.version === next.version,
+      );
+      if (!hasPackage) await onUpdateTracePrograms([...tracePrograms, next]);
+      setClipProgram(next);
+    };
+    const updateFromSource = async () => {
+      if (!snapshot || !onUpdateTracePrograms) return;
+      setTraceProgramBusy(true);
+      try {
+        const packaged = await window.electron.ipc.invoke<{
+          project: import('@/lib/trace/types').TraceProject;
+          revision: number;
+          bundledMediaCount: number;
+          unresolvedMedia: string[];
+        }>('trace:package-for-showcase', {
+          projectId: snapshot.sourceProjectId,
+        });
+        const next = createTraceProgramSnapshot(
+          packaged.project,
+          packaged.revision,
+        );
+        await pinProgram(next);
+        const unresolvedMedia =
+          packaged.unresolvedMedia.length > 0
+            ? packaged.unresolvedMedia
+            : traceProgramExternalMediaReferences(next.project);
+        if (unresolvedMedia.length > 0) {
+          toast.warning(
+            `Updated ${packaged.project.name}; ${unresolvedMedia.length} image link${
+              unresolvedMedia.length === 1 ? '' : 's'
+            } remain external.`,
+          );
+        } else {
+          toast.success(
+            `Updated ${packaged.project.name} to revision ${packaged.revision}`,
+          );
+        }
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? `Could not update Trace program: ${error.message}`
+            : 'Could not update Trace program.',
+        );
+      } finally {
+        setTraceProgramBusy(false);
+      }
+    };
+    const forkProgram = async () => {
+      if (!snapshot || !onUpdateTracePrograms) return;
+      setTraceProgramBusy(true);
+      let forkProjectId: string | null = null;
+      try {
+        const name = `${snapshot.project.name} (Showcase fork)`;
+        const created = await window.electron.ipc.invoke<{
+          projectId: string;
+          path: string;
+        }>('trace:create-project', {
+          name,
+          width: snapshot.project.width,
+          height: snapshot.project.height,
+        });
+        forkProjectId = created.projectId;
+        const forkedProject = {
+          ...snapshot.project,
+          id: created.projectId,
+          name,
+        };
+        const saved = await window.electron.ipc.invoke<{
+          revision: number;
+          savedAt: string;
+        }>('trace:save-project', {
+          projectId: created.projectId,
+          project: forkedProject,
+          expectedRevision: 0,
+        });
+        const fork = createTraceProgramSnapshot(forkedProject, saved.revision);
+        await pinProgram(fork);
+        const unresolvedMedia = traceProgramExternalMediaReferences(fork.project);
+        if (unresolvedMedia.length > 0) {
+          toast.warning(
+            `Forked Trace program; ${unresolvedMedia.length} image link${
+              unresolvedMedia.length === 1 ? '' : 's'
+            } remain external.`,
+          );
+        } else {
+          toast.success(`Forked Trace program as ${created.projectId}`);
+        }
+      } catch (error) {
+        if (forkProjectId) {
+          await window.electron.ipc
+            .invoke('trace:delete-project', { projectId: forkProjectId })
+            .catch(() => undefined);
+        }
+        toast.error(
+          error instanceof Error
+            ? `Could not fork Trace program: ${error.message}`
+            : 'Could not fork Trace program.',
+        );
+      } finally {
+        setTraceProgramBusy(false);
+      }
+    };
+    const legacySnapshot = 'project' in program ? program : null;
+    const externalMediaCount = snapshot
+      ? traceProgramExternalMediaReferences(snapshot.project).length
+      : 0;
+    return (
+      <StudioPanelSection
+        title="Trace program"
+        open={open}
+        onOpenChange={onOpenChange}
+      >
+        <div className="space-y-1 rounded-md border border-sky-500/20 bg-sky-500/[0.035] px-2 py-1.5">
+          <p className="truncate text-[11px] font-medium text-foreground">
+            {legacySnapshot?.project.name ?? clip.name}
+          </p>
+          <p className="font-mono text-[9px] text-muted-foreground">
+            {legacySnapshot
+              ? `Source ${legacySnapshot.sourceProjectId} · revision ${legacySnapshot.sourceRevision}`
+              : 'programId' in program
+                ? `${program.programId} · ${program.programVersion}`
+                : 'Unknown Trace program'}
+          </p>
+          <p className="text-[10px] leading-snug text-muted-foreground">
+            This clip pins one reusable Trace package version. Changes to the
+            source project do not silently update it.
+          </p>
+          {externalMediaCount > 0 && (
+            <p
+              role="note"
+              className="text-[10px] leading-snug text-amber-300"
+            >
+              {externalMediaCount} linked image{' '}
+              {externalMediaCount === 1 ? 'is' : 'sources are'} not bundled;
+              access to those files or URLs is still required.
+            </p>
+          )}
+          {onUpdateTracePrograms && (
+            <div className="flex gap-1 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 flex-1 gap-1 px-1.5 text-[9px]"
+                disabled={busy || !snapshot}
+                onClick={() => void updateFromSource()}
+              >
+                <RefreshCwIcon className="size-3" />
+                Update from source
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 flex-1 gap-1 px-1.5 text-[9px]"
+                disabled={busy || !snapshot}
+                onClick={() => void forkProgram()}
+              >
+                <GitForkIcon className="size-3" />
+                Fork
+              </Button>
+            </div>
+          )}
+        </div>
+      </StudioPanelSection>
+    );
+  }
 
   const registry = getPrimitiveRegistry();
   const resolution = registry.resolvePinned(

@@ -12,6 +12,8 @@
 import Database from 'better-sqlite3';
 import { applyMigrations } from '../main/db/schema';
 import { useTestDatabase } from '../main/db/client';
+import { createBlankTraceProject } from '../lib/trace/defaults';
+import { createTraceProgramSnapshot } from '../lib/studio/primitives/trace/render';
 import {
   listStudioTakes,
   getStudioTake,
@@ -126,6 +128,28 @@ describe('Showcase Studio Database Store', () => {
     const summary = listStudioTakes().find((take) => take.id === 'take-scenes');
     expect(summary?.sceneCount).toBe(2);
     expect(summary?.durationMs).toBe(8500);
+  });
+
+  it('persists take-level Trace packages across unrelated partial updates', () => {
+    const traceProgram = createTraceProgramSnapshot(
+      createBlankTraceProject('Reusable diagram', { id: 'trace-diagram' }),
+      12,
+    );
+    saveStudioTake({
+      id: 'take-trace-program',
+      title: 'Trace-backed explainer',
+      videoPath: '/tmp/trace-program.webm',
+      tracePrograms: [traceProgram],
+    });
+
+    saveStudioTake({
+      id: 'take-trace-program',
+      title: 'Renamed explainer',
+    });
+
+    expect(getStudioTake('take-trace-program')?.tracePrograms).toEqual([
+      traceProgram,
+    ]);
   });
 
   it('applies partial updates without clearing untouched take fields', () => {

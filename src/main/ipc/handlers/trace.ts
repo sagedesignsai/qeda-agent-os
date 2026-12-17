@@ -12,6 +12,7 @@ import { generateProjectThumbnail } from '../../../lib/trace/serialize/thumbnail
 import type { TraceProject } from '../../../lib/trace/types';
 import type { TtsProviderId } from '../../../lib/tts/types';
 import { getTraceProjectStore } from '../../trace/service.js';
+import { bundleTraceProjectMedia } from '../../trace/showcase-package.js';
 import { synthesizeNarrationLines } from '../../trace/narration-service.js';
 
 export function registerTraceHandlers({
@@ -73,6 +74,21 @@ export function registerTraceHandlers({
     'trace:open-project',
     async (_event, req: { projectId: string }) =>
       store.openProject(req.projectId, { repair: true }),
+  );
+
+  ipcMain.handle(
+    'trace:package-for-showcase',
+    async (_event, req: { projectId: string }) => {
+      const opened = await store.openProject(req.projectId, { repair: true });
+      const packaged = await bundleTraceProjectMedia(
+        opened.project,
+        opened.path,
+      );
+      return {
+        ...packaged,
+        revision: opened.revision,
+      };
+    },
   );
 
   ipcMain.handle(

@@ -57,6 +57,9 @@ interface StudioContentPanelProps {
   activeTab?: ContentTab;
   onActiveTabChange?: (tab: ContentTab) => void;
   activeTake?: StudioTake | null;
+  onUpdateTracePrograms?: (
+    programs: NonNullable<StudioTake['tracePrograms']>,
+  ) => Promise<void>;
   onImportMediaAssets?: (assets: StudioMediaAsset[]) => Promise<void>;
 }
 
@@ -70,6 +73,7 @@ export function StudioContentPanel({
   activeTab: controlledTab,
   onActiveTabChange,
   activeTake,
+  onUpdateTracePrograms,
   onImportMediaAssets,
 }: StudioContentPanelProps) {
   const [internalTab, setInternalTab] = useState<ContentTab>('media');
@@ -266,6 +270,7 @@ export function StudioContentPanel({
             onAddClip={onAddClip}
             registry={registry}
             activeTake={activeTake}
+            onUpdateTracePrograms={onUpdateTracePrograms}
           />
         )}
         {activeTab === 'text' && <StudioTextTab onAddClip={onAddClip} />}

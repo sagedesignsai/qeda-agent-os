@@ -1186,6 +1186,18 @@ export function useStudio(
     [persistContentPatch],
   );
 
+  const updateTracePrograms = useCallback(
+    async (tracePrograms: NonNullable<StudioTake['tracePrograms']>) => {
+      if (!activeTake) return;
+      setActiveTake((prev) => (prev ? { ...prev, tracePrograms } : null));
+      await window.electron.ipc.invoke('studio:save-take', {
+        id: activeTake.id,
+        tracePrograms,
+      });
+    },
+    [activeTake],
+  );
+
   // ── Scenes ────────────────────────────────────────────────────────────────
 
   const saveScenes = useCallback(
@@ -1565,6 +1577,7 @@ export function useStudio(
     updateOverlays,
     updateTimelineData,
     updateTracks,
+    updateTracePrograms,
     updateMediaAssets,
     switchScene,
     addScene,

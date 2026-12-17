@@ -13,6 +13,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import type { TraceProject } from '../trace/types';
+
 // ── Camera / edit primitives ──────────────────────────────────────────────────
 
 export interface StudioCut {
@@ -675,6 +677,8 @@ export interface StudioTake {
    * and a clip references it by id.
    */
   mediaAssets?: StudioMediaAsset[];
+  /** Versioned reusable Trace programs referenced by primitive clips. */
+  tracePrograms?: TraceProgramSnapshot[];
   /** Named media and effect tracks holding the project's clips. */
   tracks?: StudioTrack[];
   /**
@@ -1027,6 +1031,37 @@ export interface PrimitiveClipPayload {
   primitiveId: string;
   primitiveVersion: string;
   vars: Record<string, unknown>;
+  /** Pinned reference into the take's shared Trace program library. */
+  traceProgram?: TraceProgramReference | EmbeddedTraceProgramSnapshot;
+}
+
+/**
+ * A versioned Trace source package stored once on the Studio take and reused by
+ * any number of timeline clips.
+ */
+export interface TraceProgramSnapshot {
+  formatVersion: 1;
+  id: string;
+  version: string;
+  sourceProjectId: string;
+  sourceRevision: number;
+  project: TraceProject;
+}
+
+/**
+ * Compatibility shape for documents saved before Trace packages moved to the
+ * take-level library. New placements store only TraceProgramReference.
+ */
+export interface EmbeddedTraceProgramSnapshot {
+  formatVersion: 1;
+  sourceProjectId: string;
+  sourceRevision: number;
+  project: TraceProject;
+}
+
+export interface TraceProgramReference {
+  programId: string;
+  programVersion: string;
 }
 
 export interface StudioClipPayload {

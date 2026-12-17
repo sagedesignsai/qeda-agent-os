@@ -335,6 +335,8 @@ export interface PrimitiveDrawOp<
    * primitives leave this undefined.
    */
   codeFrameKey?: string;
+  /** Cache key for a Trace source snapshot rendered at this local time. */
+  traceFrameKey?: string;
 }
 
 export type DrawOp =

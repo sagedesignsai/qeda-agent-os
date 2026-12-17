@@ -62,6 +62,8 @@ export interface RasterAssetRegistry {
   primitiveAssets?: ReadonlyMap<string, CanvasImageSource>;
   /** Pre-rendered sandbox frames for code primitives, keyed by frame hash. */
   codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Pre-rendered Trace source frames, keyed by frame hash. */
+  traceProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** The take's source recording. */
   recordedVideo?: CanvasImageSource | null;
 }
@@ -474,6 +476,21 @@ function renderPrimitiveOp(
   registry: RasterAssetRegistry,
   program: FrameProgram,
 ): void {
+  const traceFrame = op.traceFrameKey
+    ? registry.traceProgramFrames?.get(op.traceFrameKey)
+    : undefined;
+  if (traceFrame) {
+    const frame = program.windowFrame;
+    ctx.drawImage(
+      traceFrame,
+      frame?.contentX ?? 0,
+      frame?.contentY ?? 0,
+      frame?.contentWidth ?? program.width,
+      frame?.contentHeight ?? program.height,
+    );
+    return;
+  }
+
   const handler = getNativePrimitiveHandler(op.entry);
   if (handler) {
     handler.paint(ctx, op, registry);

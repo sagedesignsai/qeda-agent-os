@@ -41,6 +41,7 @@ import {
   shortcutKeyCardHandler,
   targetSpotlightHandler,
 } from './showcase-overlays';
+import { traceProgramHandler } from './trace-program';
 
 const HANDLERS = new Map<string, NativePrimitiveHandler<any>>();
 
@@ -78,6 +79,7 @@ registerNativePrimitiveHandlers([
   shortcutKeyCardHandler,
   privacyRedactionHandler,
   comparisonWipeHandler,
+  traceProgramHandler,
 ]);
 
 export function getNativePrimitiveHandler(

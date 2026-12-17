@@ -53,6 +53,7 @@ import type { StudioComposeInput } from './compose';
 import { renderStudioFrame } from './frame-renderer';
 import { prepareCodePrimitiveFrames } from '../primitives/code/render';
 import { CODE_PRIMITIVE_FPS } from '../primitives/code/frames';
+import { prepareTraceProgramFrames } from '../primitives/trace/render';
 import { studioOverlayMediaUrl, type StudioOverlayAsset } from './overlays';
 import { drawStudioWindowChrome } from './frame';
 import {
@@ -793,6 +794,22 @@ export async function renderComposedStudioVideo(
         console.warn('[studio export] code primitive frame failed', error);
       }
 
+      let traceProgramFrames: Awaited<
+        ReturnType<typeof prepareTraceProgramFrames>
+      > | null = null;
+      try {
+        traceProgramFrames = await prepareTraceProgramFrames({
+          evaluatedTimeline,
+          programs: take.tracePrograms ?? [],
+          width: dims.width,
+          height: dims.height,
+          signal: options?.signal,
+        });
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        console.warn('[studio export] Trace program frame failed', error);
+      }
+
       const input: StudioComposeInput = {
         width: dims.width,
         height: dims.height,
@@ -815,6 +832,8 @@ export async function renderComposedStudioVideo(
         clipInstances: context.clipInstances,
         codePrimitiveFrames: codePrimitiveFrames?.frames,
         codePrimitiveInputFrameKeys: codePrimitiveFrames?.inputFrameKeys,
+        traceProgramFrames: traceProgramFrames?.frames,
+        tracePrograms: take.tracePrograms,
         compTimeMs: sceneTimeMs,
         drawWindowChrome,
       };
@@ -822,6 +841,7 @@ export async function renderComposedStudioVideo(
       const tDraw0 = profileTimings ? performance.now() : 0;
       renderStudioFrame(ctx, input);
       codePrimitiveFrames?.dispose();
+      traceProgramFrames?.dispose();
 
       // Legacy Motion Cards survive only for single-scene projects. New scenes
       // are the replacement and must not be covered by a global overlay.

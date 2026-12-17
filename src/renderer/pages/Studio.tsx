@@ -215,6 +215,7 @@ export default function Studio() {
     updateOverlays,
     updateTimelineData,
     updateTracks,
+    updateTracePrograms,
     updateMediaAssets,
     switchScene,
     addScene,
@@ -2026,6 +2027,7 @@ export default function Studio() {
                     activeTab={contentTab}
                     onActiveTabChange={setContentTab}
                     activeTake={activeTake}
+                    onUpdateTracePrograms={updateTracePrograms}
                   />
                 </ResizablePanel>
 
@@ -2067,6 +2069,7 @@ export default function Studio() {
                         onVideoElement={handlePreviewVideoElement}
                         tracks={timelineTracks}
                         mediaAssets={activeTake.mediaAssets ?? []}
+                        tracePrograms={activeTake.tracePrograms}
                         showMotionCards={!activeTake.scenes?.length}
                       />
                       {storyPlaying && activeScene && (
@@ -2128,6 +2131,8 @@ export default function Studio() {
                     onToggleCollapse={toggleRightPanel}
                     onAddZoomAtPlayhead={handleAddZoomAtPlayhead}
                     mediaAssets={activeTake.mediaAssets ?? []}
+                    tracePrograms={activeTake.tracePrograms ?? []}
+                    onUpdateTracePrograms={updateTracePrograms}
                   />
                 </ResizablePanel>
               </ResizablePanelGroup>

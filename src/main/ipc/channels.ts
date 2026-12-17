@@ -719,6 +719,15 @@ export interface IpcChannels {
     res: { projectId: string; path: string };
   };
   'trace:open-project': { req: { projectId: string }; res: TraceOpenResult };
+  'trace:package-for-showcase': {
+    req: { projectId: string };
+    res: {
+      project: TraceProject;
+      revision: number;
+      bundledMediaCount: number;
+      unresolvedMedia: string[];
+    };
+  };
   'trace:save-project': {
     req: { projectId: string; project: TraceProject; expectedRevision: number };
     res: { revision: number; savedAt: string };
@@ -2314,6 +2323,7 @@ export interface IpcChannels {
       scenes?: StudioScene[];
       activeSceneId?: string;
       sequence?: StudioSequence;
+      tracePrograms?: StudioTake['tracePrograms'];
     };
     res: StudioTake;
   };

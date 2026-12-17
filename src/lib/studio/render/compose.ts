@@ -29,6 +29,7 @@ import type {
   StudioEffectType,
   StudioOverlay,
   StudioStyling,
+  TraceProgramSnapshot,
   StudioVideoCrop,
   TextAnimatorMode,
   TimelineTrack,
@@ -130,6 +131,10 @@ export interface StudioComposeInput {
   primitiveAssets?: ReadonlyMap<string, StudioOverlayAsset>;
   /** Pre-rendered frames for sandboxed code primitives, keyed by frame hash. */
   codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Pre-rendered frames for embedded Trace program snapshots. */
+  traceProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Take-level immutable Trace program packages referenced by clips. */
+  tracePrograms?: readonly TraceProgramSnapshot[];
   /** Recording texture identity used to address each sandboxed primitive frame. */
   codePrimitiveInputFrameKeys?: ReadonlyMap<string, string>;
   /** Composition time in ms (for animation evaluation; differs from source time when cuts exist). */

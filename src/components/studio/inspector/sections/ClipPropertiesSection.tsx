@@ -20,7 +20,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { TimelineClip, TimelineTrack } from '@/lib/studio-types';
-import type { StudioMediaAsset } from '@/lib/studio/types';
+import type {
+  StudioMediaAsset,
+  TraceProgramSnapshot,
+} from '@/lib/studio/types';
 import {
   getBlendModeOption,
   isNonDefaultBlendMode,
@@ -44,6 +47,8 @@ interface ClipPropertiesSectionProps {
   onDeselectClip: () => void;
   maxDurationMs?: number;
   mediaAssets?: StudioMediaAsset[];
+  tracePrograms?: TraceProgramSnapshot[];
+  onUpdateTracePrograms?: (programs: TraceProgramSnapshot[]) => Promise<void>;
 }
 
 export function ClipPropertiesSection({
@@ -54,6 +59,8 @@ export function ClipPropertiesSection({
   onDeselectClip,
   maxDurationMs = 3600000,
   mediaAssets = [],
+  tracePrograms = [],
+  onUpdateTracePrograms,
 }: ClipPropertiesSectionProps) {
   const isPrimitiveClip =
     clip.itemType === 'primitive' || Boolean(clip.payload?.primitive);
@@ -179,6 +186,8 @@ export function ClipPropertiesSection({
           onUpdateClip={onUpdateClip}
           open={activeSection === 'Primitive'}
           onOpenChange={handleSectionToggle('Primitive')}
+          tracePrograms={tracePrograms}
+          onUpdateTracePrograms={onUpdateTracePrograms}
         />
       )}
 

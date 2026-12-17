@@ -18,7 +18,11 @@ import { SlidersIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import type { StudioStyling } from '@/lib/studio-types';
-import type { StudioEffectType, StudioMediaAsset } from '@/lib/studio/types';
+import type {
+  StudioEffectType,
+  StudioMediaAsset,
+  TraceProgramSnapshot,
+} from '@/lib/studio/types';
 import { useSelectedClip, timelineStore } from '@/hooks/use-timeline-store';
 import {
   GlobalFramingSection,
@@ -35,6 +39,8 @@ export interface StudioInspectorProps {
   onToggleCollapse?: () => void;
   onAddZoomAtPlayhead?: () => void;
   mediaAssets?: StudioMediaAsset[];
+  tracePrograms?: TraceProgramSnapshot[];
+  onUpdateTracePrograms?: (programs: TraceProgramSnapshot[]) => Promise<void>;
 }
 
 export function StudioInspector({
@@ -43,6 +49,8 @@ export function StudioInspector({
   onToggleCollapse,
   onAddZoomAtPlayhead,
   mediaAssets = [],
+  tracePrograms = [],
+  onUpdateTracePrograms,
 }: StudioInspectorProps) {
   const selectedClipData = useSelectedClip();
   // Agent actions (draft, social kit, export) are the primary commands, so they
@@ -132,6 +140,8 @@ export function StudioInspector({
           onDeleteClip={handleDeleteClip}
           onDeselectClip={handleDeselectClip}
           mediaAssets={mediaAssets}
+          tracePrograms={tracePrograms}
+          onUpdateTracePrograms={onUpdateTracePrograms}
         />
       )}
 

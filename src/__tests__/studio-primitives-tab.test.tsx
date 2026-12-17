@@ -23,15 +23,34 @@ import { StudioPrimitivesTab } from '../components/studio/content/tabs/StudioPri
 import { getPrimitiveRegistry } from '../lib/studio/primitives/registry';
 import { timelineStore } from '../hooks/use-timeline-store';
 import type { AddClipHandler } from '../components/studio/content/items/ContentCardItem';
+import { createBlankTraceProject } from '../lib/trace/defaults';
+import type { StudioTake } from '../lib/studio/types';
 
 jest.setTimeout(30000);
 
 const registry = getPrimitiveRegistry();
+const originalElectronDescriptor = Object.getOwnPropertyDescriptor(
+  window,
+  'electron',
+);
 
-function renderTab(onAddClip: AddClipHandler = jest.fn(async () => true)) {
+function renderTab(
+  onAddClip: AddClipHandler = jest.fn(async () => true),
+  options: {
+    activeTake?: StudioTake | null;
+    onUpdateTracePrograms?: jest.Mock;
+  } = {},
+) {
   render(
     <TooltipProvider>
-      <StudioPrimitivesTab onAddClip={onAddClip} registry={registry} />
+      <StudioPrimitivesTab
+        onAddClip={onAddClip}
+        registry={registry}
+        activeTake={options.activeTake}
+        onUpdateTracePrograms={
+          options.onUpdateTracePrograms ?? jest.fn(async () => undefined)
+        }
+      />
     </TooltipProvider>,
   );
   return onAddClip as jest.Mock;
@@ -46,15 +65,12 @@ function cardFor(title: string): HTMLElement {
   return card;
 }
 
-const openCard = (title: string) =>
-  fireEvent.click(
-    within(cardFor(title)).getByRole('button', {
-      name: /add to timeline at playhead/i,
-    }),
-  );
+const openCard = (title: string) => fireEvent.click(cardFor(title));
 
 const submitDialog = async () =>
-  fireEvent.click(await screen.findByRole('button', { name: /^Insert$/ }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: /^Add to timeline$/ }),
+  );
 
 beforeAll(() => {
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
@@ -82,6 +98,11 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  if (originalElectronDescriptor) {
+    Object.defineProperty(window, 'electron', originalElectronDescriptor);
+  } else {
+    Reflect.deleteProperty(window, 'electron');
+  }
 });
 
 describe('StudioPrimitivesTab', () => {
@@ -122,6 +143,77 @@ describe('StudioPrimitivesTab', () => {
 
     expect(screen.getByText('Lower Third')).toBeInTheDocument();
     expect(screen.queryByText('Step Counter')).not.toBeInTheDocument();
+  });
+
+  it('imports a Trace project as a pinned document snapshot at the playhead', async () => {
+    const invoke = jest.fn(async (channel: string) =>
+      channel === 'trace:list-projects'
+        ? {
+            projects: [
+              {
+                id: 'trace-project-1',
+                name: 'Market infographic',
+                durationMs: 4200,
+                missing: false,
+              },
+            ],
+          }
+        : {
+            project: createBlankTraceProject('Market infographic', {
+              id: 'trace-project-1',
+              durationMs: 4200,
+            }),
+            revision: 9,
+            bundledMediaCount: 0,
+            unresolvedMedia: [],
+          },
+    );
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { ipc: { invoke } },
+    });
+    timelineStore.seek(1500);
+    const onUpdateTracePrograms = jest.fn(async () => undefined);
+    const onAddClip = renderTab(
+      jest.fn(async () => true),
+      {
+        activeTake: {
+          id: 'showcase-take',
+          tracePrograms: [],
+        } as unknown as StudioTake,
+        onUpdateTracePrograms,
+      },
+    );
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith(
+      'trace:list-projects',
+      { includeMissing: false },
+    ));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Market infographic/ }),
+    );
+
+    await waitFor(() => expect(onAddClip).toHaveBeenCalledTimes(1));
+    const [clip, startMs] = onAddClip.mock.calls[0];
+    expect(startMs).toBe(1500);
+    expect(clip.trackType).toBe('overlays');
+    expect(clip.itemType).toBe('primitive');
+    expect(invoke).toHaveBeenCalledWith('trace:package-for-showcase', {
+      projectId: 'trace-project-1',
+    });
+    expect(onUpdateTracePrograms).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: 'trace:trace-project-1',
+        version: 'r9',
+        sourceProjectId: 'trace-project-1',
+        sourceRevision: 9,
+        project: expect.objectContaining({ name: 'Market infographic' }),
+      }),
+    ]);
+    expect(clip.payload?.primitive?.traceProgram).toEqual({
+      programId: 'trace:trace-project-1',
+      programVersion: 'r9',
+    });
   });
 
   it('inserts at the playhead and keeps the recipe stagger', async () => {
@@ -193,7 +285,7 @@ describe('StudioPrimitivesTab', () => {
     renderTab();
     const card = cardFor('Lower Third');
 
-    expect(card).toHaveAttribute('draggable', 'false');
+    expect(card).not.toHaveAttribute('draggable', 'true');
 
     const setData = jest.fn();
     fireEvent.dragStart(card, { dataTransfer: { setData, effectAllowed: '' } });

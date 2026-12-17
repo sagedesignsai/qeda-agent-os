@@ -67,6 +67,7 @@ function buildElementRegistry(input: StudioComposeInput): RasterAssetRegistry {
     overlays: elementMap(input.overlayAssets),
     primitiveAssets: elementMap(input.primitiveAssets),
     codePrimitiveFrames: input.codePrimitiveFrames,
+    traceProgramFrames: input.traceProgramFrames,
     recordedVideo: input.videoReady ? input.video : null,
   };
 }
@@ -166,6 +167,7 @@ function renderStudioFrameBody(
     overlayAssets: dimensionMap(input.overlayAssets),
     clipTransformPreview: input.clipTransformPreview,
     codePrimitiveInputFrameKeys: input.codePrimitiveInputFrameKeys,
+    tracePrograms: input.tracePrograms,
     // Cards are painted by the caller after the frame on both paths.
     includeMotionCards: false,
   });

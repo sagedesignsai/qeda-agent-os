@@ -21,6 +21,7 @@ import type {
   StudioCaption,
   StudioOverlay,
   StudioStyling,
+  TraceProgramSnapshot,
   StudioVideoCrop,
 } from '../types';
 import {
@@ -69,6 +70,11 @@ import {
   codePrimitiveFrameIndex,
   codePrimitiveFrameKey,
 } from '../primitives/code/frames';
+import {
+  TRACE_PROGRAM_MANIFEST,
+  traceProgramFrameKey,
+  resolveTraceProgramSnapshot,
+} from '../primitives/trace/render';
 import type {
   NativePrimitiveLayoutContext,
   NativeRect,
@@ -117,6 +123,7 @@ export interface BuildFrameProgramInput {
   clipTransformPreview?: { clipId: string; transform: ClipTransform } | null;
   /** Active recording frame identity for each sandboxed code clip. */
   codePrimitiveInputFrameKeys?: ReadonlyMap<string, string>;
+  tracePrograms?: readonly TraceProgramSnapshot[];
   /** Composition length; required for intro/outro cards. */
   totalDurationMs?: number;
   /** Set false when the caller paints motion cards itself. */
@@ -871,9 +878,18 @@ function buildPrimitiveOps(
     if (!payload) continue;
 
     // A missing pin hides the clip. A fallback renders the newest installed version.
-    const resolution = registry.resolvePinned(payload.primitiveId, payload.primitiveVersion);
+    const traceProgramRef = payload.traceProgram;
+    const traceProgram = traceProgramRef
+      ? resolveTraceProgramSnapshot(traceProgramRef, input.tracePrograms ?? [])
+      : undefined;
+    if (traceProgramRef && !traceProgram) continue;
+    const resolution = traceProgramRef
+      ? { status: 'exact' as const, manifest: TRACE_PROGRAM_MANIFEST }
+      : registry.resolvePinned(payload.primitiveId, payload.primitiveVersion);
     if (resolution.status === 'missing') continue;
-    const manifest = resolution.manifest;
+    const manifest = traceProgram
+      ? { ...TRACE_PROGRAM_MANIFEST, durationMs: traceProgram.project.durationMs }
+      : resolution.manifest;
     const entry = manifest.execution.entry;
     const handler = getNativePrimitiveHandler(entry);
     const isCode = manifest.kind === 'code';
@@ -991,6 +1007,15 @@ function buildPrimitiveOps(
             height: input.height,
             frameIndex: codePrimitiveFrameIndex(localTimeMs),
             inputFrameKey: input.codePrimitiveInputFrameKeys?.get(clip.id),
+          })
+        : undefined,
+      traceFrameKey: traceProgram
+        ? traceProgramFrameKey({
+            clipId: clip.id,
+            snapshot: traceProgram,
+            localTimeMs,
+            width: input.width,
+            height: input.height,
           })
         : undefined,
       transform: composeMatrices(baseMatrix, localMatrix),

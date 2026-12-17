@@ -17,7 +17,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   BlocksIcon,
@@ -32,6 +32,7 @@ import {
   SparklesIcon,
   TypeIcon,
   ZoomInIcon,
+  WorkflowIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
@@ -54,7 +55,19 @@ import type { PrimitiveClipSpec } from '@/lib/studio/primitives/materialize';
 import { planPrimitiveInsertion } from '@/lib/studio/editing/primitives';
 import type { PrimitiveRegistry } from '@/lib/studio/primitives/registry';
 import { timelineStore } from '@/hooks/use-timeline-store';
-import type { StudioTake } from '@/lib/studio/types';
+import type { StudioTake, TraceProgramSnapshot } from '@/lib/studio/types';
+import {
+  createTraceProgramClipPayload,
+  createTraceProgramSnapshot,
+  traceProgramExternalMediaReferences,
+} from '@/lib/studio/primitives/trace/render';
+
+interface TraceProjectListItem {
+  id: string;
+  name: string;
+  durationMs: number;
+  missing: boolean;
+}
 
 function toContentPayload(
   spec: PrimitiveClipSpec,
@@ -73,6 +86,9 @@ interface StudioPrimitivesTabProps {
   onAddClip: AddClipHandler;
   registry: PrimitiveRegistry;
   activeTake?: StudioTake | null;
+  onUpdateTracePrograms?: (
+    programs: NonNullable<StudioTake['tracePrograms']>,
+  ) => Promise<void>;
 }
 
 const CATEGORY_LABELS: Record<PrimitiveCategory, string> = {
@@ -126,12 +142,49 @@ export function StudioPrimitivesTab({
   onAddClip,
   registry,
   activeTake,
+  onUpdateTracePrograms,
 }: StudioPrimitivesTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<'all' | PrimitiveCategory>('all');
   const [kind, setKind] = useState<'all' | PrimitiveManifest['kind']>('all');
   const [pending, setPending] = useState<PrimitiveManifest | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [traceProjects, setTraceProjects] = useState<TraceProjectListItem[]>([]);
+  const [traceProjectsLoading, setTraceProjectsLoading] = useState(false);
+  const [importingTraceId, setImportingTraceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!window.electron?.ipc) {
+      setTraceProjectsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    setTraceProjectsLoading(true);
+    void window.electron.ipc
+      .invoke<{ projects: TraceProjectListItem[] }>('trace:list-projects', {
+        includeMissing: false,
+      })
+      .then(({ projects }) => {
+        if (active) setTraceProjects(projects.filter((project) => !project.missing));
+      })
+      .catch((error) => {
+        if (active) {
+          toast.error(
+            error instanceof Error
+              ? `Could not load Trace projects: ${error.message}`
+              : 'Could not load Trace projects.',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setTraceProjectsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const categories = useMemo(() => registry.categories(), [registry]);
   const manifests = useMemo(() => {
@@ -235,6 +288,75 @@ export function StudioPrimitivesTab({
     setDialogOpen(true);
   };
 
+  const importTraceProgram = async (projectId: string) => {
+    if (!activeTake || !onUpdateTracePrograms) {
+      toast.error('Open a Showcase project before adding a Trace program.');
+      return;
+    }
+    setImportingTraceId(projectId);
+    try {
+      const packaged = await window.electron.ipc.invoke<{
+        project: import('@/lib/trace/types').TraceProject;
+        revision: number;
+        bundledMediaCount: number;
+        unresolvedMedia: string[];
+      }>('trace:package-for-showcase', { projectId });
+      const snapshot = createTraceProgramSnapshot(
+        packaged.project,
+        packaged.revision,
+      );
+      const currentPrograms = activeTake?.tracePrograms ?? [];
+      const hasPinnedVersion = currentPrograms.some(
+        (program: TraceProgramSnapshot) =>
+          program.id === snapshot.id && program.version === snapshot.version,
+      );
+      if (!hasPinnedVersion) {
+        await onUpdateTracePrograms([...currentPrograms, snapshot]);
+      }
+      const inserted = await onAddClip(
+        {
+          trackType: 'overlays',
+          itemType: 'primitive',
+          name: `${packaged.project.name} · Trace`,
+          durationMs: Math.max(100, packaged.project.durationMs),
+          color: '#0ea5e9',
+          payload: {
+            primitive: createTraceProgramClipPayload(snapshot),
+          },
+        },
+        timelineStore.getState().currentTimeMs,
+      );
+      if (inserted === false) return;
+      const unresolvedMedia =
+        packaged.unresolvedMedia.length > 0
+          ? packaged.unresolvedMedia
+          : traceProgramExternalMediaReferences(snapshot.project);
+      if (unresolvedMedia.length > 0) {
+        toast.warning(
+          `Added ${packaged.project.name}; ${unresolvedMedia.length} image ${
+            unresolvedMedia.length === 1 ? 'link remains' : 'links remain'
+          } external.`,
+        );
+      } else if (packaged.bundledMediaCount > 0) {
+        toast.success(
+          `Added ${packaged.project.name} and bundled ${packaged.bundledMediaCount} image${
+            packaged.bundledMediaCount === 1 ? '' : 's'
+          }.`,
+        );
+      } else {
+        toast.success(`Added ${packaged.project.name} as a Trace program`);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? `Could not add Trace program: ${error.message}`
+          : 'Could not add Trace program.',
+      );
+    } finally {
+      setImportingTraceId(null);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col gap-2 overflow-y-auto overflow-x-hidden pr-1">
       <section className="shrink-0 border-b border-border/50 pb-2">
@@ -246,6 +368,49 @@ export function StudioPrimitivesTab({
             {registry.list().length} available
           </span>
         </div>
+      </section>
+
+      <section className="shrink-0 rounded-md border border-sky-500/20 bg-sky-500/[0.035] p-2">
+        <div className="mb-1.5 flex items-center gap-1.5">
+          <WorkflowIcon className="size-3.5 text-sky-300" />
+          <h3 className="text-[11px] font-semibold">Trace programs</h3>
+          <span className="ml-auto text-[9px] text-muted-foreground">
+            versioned program package
+          </span>
+        </div>
+        {traceProjectsLoading ? (
+          <p className="px-1 py-2 text-[10px] text-muted-foreground">
+            Loading Trace projects…
+          </p>
+        ) : traceProjects.length === 0 ? (
+          <p className="px-1 py-2 text-[10px] text-muted-foreground">
+            No saved Trace projects found.
+          </p>
+        ) : (
+          <div className="max-h-36 space-y-1 overflow-y-auto">
+            {traceProjects.map((project) => (
+              <Button
+                key={project.id}
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={importingTraceId !== null}
+                onClick={() => void importTraceProgram(project.id)}
+                className="h-7 w-full justify-start gap-2 px-2 text-left text-[10px]"
+              >
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                <span className="shrink-0 font-mono text-[9px] text-muted-foreground">
+                  {(project.durationMs / 1000).toFixed(1)}s
+                </span>
+                {importingTraceId === project.id && (
+                  <span className="shrink-0 text-[9px] text-sky-300">
+                    Importing…
+                  </span>
+                )}
+              </Button>
+            ))}
+          </div>
+        )}
       </section>
 
       <div className="relative flex h-8 shrink-0 items-center rounded-md border border-border/40 bg-secondary/30 focus-within:ring-1 focus-within:ring-ring/50">

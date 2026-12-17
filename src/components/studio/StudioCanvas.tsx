@@ -64,6 +64,10 @@ import {
 } from '@/lib/studio/primitives/code/render';
 import { CODE_PRIMITIVE_FPS } from '@/lib/studio/primitives/code/frames';
 import { disposeCodePrimitiveRuntime } from '@/lib/studio/primitives/code/runtime';
+import {
+  renderTraceProgramFrame,
+  resolveTraceProgramFrameRequest,
+} from '@/lib/studio/primitives/trace/render';
 import { computeCameraMotionBlur } from '@/lib/studio/render/gl-camera-fx';
 import { renderGpuEffectPass } from '@/lib/studio/render/gl-effect-pass';
 import { isGenerativeBackground } from '@/lib/studio/render/background-generator';
@@ -80,6 +84,7 @@ import {
   type StudioOverlayAsset,
 } from '@/lib/studio/render/overlays';
 import { studioMediaAssetUrl } from '@/lib/studio/media';
+import type { TraceProgramSnapshot } from '@/lib/studio/types';
 import {
   timelineStore,
   useSelectedClip,
@@ -96,6 +101,8 @@ import {
   resolveStudioTextStyle,
   usesStudioFreeTextClip,
 } from '@/lib/studio/render/text-style';
+
+const EMPTY_TRACE_PROGRAMS: TraceProgramSnapshot[] = [];
 
 interface StudioCanvasProps {
   videoUrl: string | null;
@@ -119,6 +126,7 @@ interface StudioCanvasProps {
   /** Timeline tracks for per-clip animation evaluation (multi-track model). */
   tracks?: TimelineTrack[];
   mediaAssets?: StudioMediaAsset[];
+  tracePrograms?: TraceProgramSnapshot[];
   /** Motion Cards are legacy single-scene overlays; scenes replace them. */
   showMotionCards?: boolean;
 }
@@ -310,6 +318,7 @@ export function StudioCanvas({
   onVideoElement,
   tracks,
   mediaAssets = [],
+  tracePrograms = EMPTY_TRACE_PROGRAMS,
   showMotionCards = true,
 }: StudioCanvasProps) {
   const {
@@ -359,6 +368,10 @@ export function StudioCanvas({
   const codePrimitiveFramesRef = useRef<Map<string, CanvasImageSource>>(new Map());
   const codePrimitiveInFlightRef = useRef<Set<string>>(new Set());
   const codePrimitiveOrderRef = useRef<string[]>([]);
+  const traceProgramFramesRef = useRef<Map<string, CanvasImageSource>>(new Map());
+  const traceProgramInFlightRef = useRef<Set<string>>(new Set());
+  const traceProgramOrderRef = useRef<string[]>([]);
+  const traceProgramGenerationRef = useRef(0);
   const scheduleRenderRef = useRef<() => void>(() => {});
   // ImageBitmaps are full-resolution; keep the preview cache small enough that
   // a long code-primitive clip cannot grow without bound.
@@ -417,6 +430,49 @@ export function StudioCanvas({
       ];
       for (const item of items) {
         if (item.itemType !== 'primitive') continue;
+        const traceRequest = resolveTraceProgramFrameRequest({
+          item,
+          programs: tracePrograms,
+          width,
+          height,
+        });
+        if (traceRequest) {
+          const cache = traceProgramFramesRef.current;
+          if (
+            !cache.has(traceRequest.key) &&
+            !traceProgramInFlightRef.current.has(traceRequest.key) &&
+            traceProgramInFlightRef.current.size < CODE_FRAME_INFLIGHT_LIMIT
+          ) {
+            traceProgramInFlightRef.current.add(traceRequest.key);
+            const generation = traceProgramGenerationRef.current;
+            void renderTraceProgramFrame(traceRequest)
+              .then((result) => {
+                if (generation !== traceProgramGenerationRef.current) {
+                  result.bitmap.close();
+                  return;
+                }
+                cache.set(result.key, result.bitmap);
+                traceProgramOrderRef.current.push(result.key);
+                while (traceProgramOrderRef.current.length > CODE_FRAME_CACHE_LIMIT) {
+                  const evicted = traceProgramOrderRef.current.shift();
+                  if (!evicted) break;
+                  const bitmap = cache.get(evicted);
+                  cache.delete(evicted);
+                  if (bitmap && 'close' in bitmap) {
+                    (bitmap as ImageBitmap).close();
+                  }
+                }
+                scheduleRenderRef.current();
+              })
+              .catch(() => {
+                // A broken Trace source stays blank in preview; export reports it.
+              })
+              .finally(() => {
+                traceProgramInFlightRef.current.delete(traceRequest.key);
+              });
+          }
+          continue;
+        }
         const request = resolveCodeFrameRequest({
           item,
           width,
@@ -465,17 +521,24 @@ export function StudioCanvas({
       }
       return inputFrameKeys;
     },
-    [],
+    [tracePrograms],
   );
 
   useEffect(() => {
     return () => {
+      traceProgramGenerationRef.current += 1;
       for (const bitmap of codePrimitiveFramesRef.current.values()) {
         if ('close' in bitmap) (bitmap as ImageBitmap).close();
       }
       codePrimitiveFramesRef.current.clear();
       codePrimitiveInFlightRef.current.clear();
       codePrimitiveOrderRef.current.length = 0;
+      for (const bitmap of traceProgramFramesRef.current.values()) {
+        if ('close' in bitmap) (bitmap as ImageBitmap).close();
+      }
+      traceProgramFramesRef.current.clear();
+      traceProgramInFlightRef.current.clear();
+      traceProgramOrderRef.current.length = 0;
       disposeCodePrimitiveRuntime();
     };
   }, []);
@@ -1282,6 +1345,8 @@ export function StudioCanvas({
         clipAssets: clipAssetsRef.current,
         clipInstances: clipInstanceAssetsRef.current,
         codePrimitiveFrames: codePrimitiveFramesRef.current,
+        traceProgramFrames: traceProgramFramesRef.current,
+        tracePrograms,
         codePrimitiveInputFrameKeys,
         compTimeMs:
           !isPlayingRef.current &&
@@ -1442,6 +1507,7 @@ export function StudioCanvas({
     playbackRate,
     styling,
     tracks,
+    tracePrograms,
     videoCrop,
     videoLoaded,
     videoUrl,
