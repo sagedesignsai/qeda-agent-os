@@ -41,7 +41,16 @@ import { filesystemTools } from './filesystem.js';
 import { createStudioProjectPreviewTools } from './studio-project-preview.js';
 import { createStudioEditingTools } from './studio-editing.js';
 import { createStudioPrimitiveTools } from './studio-primitives.js';
+import { createStudioOrchestrationTools } from './studio-orchestration.js';
+import {
+  getActiveStudioScene,
+  getStudioScenes,
+  projectStudioScene,
+  updateStudioScene,
+} from '../../lib/studio/scenes.js';
 import type { StudioSignInOutcome } from '../../lib/studio/types.js';
+import type { TraceProjectStore } from '../trace/trace-project-store.js';
+import type { MotionProjectStore } from '../motion/project-store.js';
 
 export function getStudioStorageDir(takeId?: string): string {
   const base = path.join(app.getPath('userData'), 'studio');
@@ -87,6 +96,22 @@ export interface CreateStudioToolsOptions {
   defaultToLatestTake?: boolean;
   /** Include git/grep/file context tools; the copilot wants them, chat has its own. */
   includeContextTools?: boolean;
+  /** Expose Showcase storyboard/program orchestration tools (Showcase mode only). */
+  includeShowcaseOrchestration?: boolean;
+  /** Isolated native project stores, injected by tests and orchestration surfaces. */
+  traceStore?: Pick<
+    TraceProjectStore,
+    'openProject' | 'saveProject' | 'createProject' | 'listProjects'
+  >;
+  motionStore?: Pick<
+    MotionProjectStore,
+    | 'motionDirectory'
+    | 'openProject'
+    | 'saveProject'
+    | 'createProject'
+    | 'getProjectDirectory'
+    | 'listProjects'
+  >;
   broadcastChanged?: () => void;
 }
 
@@ -98,6 +123,9 @@ export function createStudioTools({
   resolveActiveTakeId,
   defaultToLatestTake = false,
   includeContextTools = true,
+  includeShowcaseOrchestration = false,
+  traceStore,
+  motionStore,
   broadcastChanged,
 }: CreateStudioToolsOptions) {
   const resolveTake = (id?: string): StudioTake | null => {
@@ -134,8 +162,34 @@ export function createStudioTools({
 
   // Helper to cache-update when we save (so next tool sees fresh state)
   const saveAndCache = (take: StudioTake) => {
-    saveStudioTake(take);
-    takeCache.set(take.id, { ...take }); // Cache the saved version
+    const saved = saveStudioTake(take);
+    takeCache.set(saved.id, { ...saved }); // Cache the saved version
+    return saved;
+  };
+
+  /**
+   * Keep the active scene and the projected top-level fields coherent on every
+   * write. Program libraries and media stay take-level because projectStudioScene
+   * spreads the take and only swaps scene content.
+   */
+  const persistTake = (take: StudioTake): StudioTake => {
+    let next = take;
+    if (next.scenes && next.scenes.length > 0) {
+      const active = getActiveStudioScene(next);
+      const patched = updateStudioScene(next, active.id, {
+        tracks: next.tracks,
+        cuts: next.cuts,
+        zooms: next.zooms,
+        captions: next.captions,
+        effects: next.effects,
+        overlays: next.overlays,
+      });
+      const scene = getStudioScenes(patched).find(
+        (candidate) => candidate.id === active.id,
+      );
+      next = scene ? projectStudioScene(patched, scene) : patched;
+    }
+    return saveAndCache(next);
   };
 
   /**
@@ -163,20 +217,30 @@ export function createStudioTools({
       ? createStudioProjectPreviewTools(projectId, undefined, requestUserSignIn)
       : {}),
 
+    ...(includeShowcaseOrchestration
+      ? createStudioOrchestrationTools({
+          resolveTake: resolveTakeFresh,
+          persist: persistTake,
+          notify,
+          traceStore,
+          motionStore,
+        })
+      : {}),
+
     // ─── 0. Multi-Track Project Editing ───────────────────────────────────────
     // Track/clip/effect verbs for building a video from the media pool. These
     // are the preferred tools for new edits; the legacy take-array tools below
     // remain for existing recordings and are projected onto the timeline.
     ...createStudioEditingTools({
-      resolveTake,
-      persist: (take) => saveStudioTake(take),
+      resolveTake: resolveTakeFresh,
+      persist: persistTake,
       notify,
     }),
 
     // ─── 0b. Content Primitive Composer ──────────────────────────────────────
     ...createStudioProceduralAudioTools({
-      resolveTake,
-      persist: (take) => saveStudioTake(take),
+      resolveTake: resolveTakeFresh,
+      persist: persistTake,
       notify,
       audioOutputDir: path.join(
         app.getPath('userData'),
@@ -185,8 +249,8 @@ export function createStudioTools({
       ),
     }),
     ...createStudioPrimitiveTools({
-      resolveTake,
-      persist: (take) => saveStudioTake(take),
+      resolveTake: resolveTakeFresh,
+      persist: persistTake,
       notify,
       loadMouseEvents: async (take) => {
         const eventsPath =
@@ -209,7 +273,7 @@ export function createStudioTools({
           .describe('Take ID to inspect (defaults to active take)'),
       }),
       execute: async ({ takeId }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);
         if (!take) {
           return {
             success: false,
@@ -279,7 +343,7 @@ export function createStudioTools({
           .describe('Take ID (defaults to active take)'),
       }),
       execute: async ({ takeId }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);
         if (!take) {
           return { success: false, error: 'Take not found' };
         }
@@ -539,7 +603,7 @@ export function createStudioTools({
         takeId: z.string().optional(),
       }),
       execute: async ({ startMs, endMs, reason, takeId }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);
         if (!take) return { success: false, error: 'Take not found' };
 
         if (endMs <= startMs) {
@@ -559,7 +623,7 @@ export function createStudioTools({
         const updatedCuts = [...take.cuts, newCut].sort(
           (a, b) => a.startMs - b.startMs,
         );
-        saveStudioTake({
+        persistTake({
           ...take,
           cuts: updatedCuts,
         });
@@ -608,7 +672,7 @@ export function createStudioTools({
         takeId: z.string().optional(),
       }),
       execute: async ({ captions, takeId }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);
         if (!take) return { success: false, error: 'Take not found' };
 
         const formattedCaptions: StudioCaption[] = captions.map((c) => ({
@@ -621,7 +685,7 @@ export function createStudioTools({
 
         formattedCaptions.sort((a, b) => a.startMs - b.startMs);
 
-        saveStudioTake({
+        persistTake({
           ...take,
           captions: formattedCaptions,
           styling: {
@@ -704,7 +768,7 @@ export function createStudioTools({
         shadow,
         takeId,
       }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);
         if (!take) return { success: false, error: 'Take not found' };
 
         const updatedStyling = {
@@ -720,7 +784,7 @@ export function createStudioTools({
           ...(shadow !== undefined && { shadow }),
         };
 
-        saveStudioTake({
+        persistTake({
           ...take,
           styling: updatedStyling,
         });
@@ -766,7 +830,7 @@ export function createStudioTools({
         linkedIn,
         takeId,
       }) => {
-        const take = resolveTake(takeId);
+        const take = resolveTakeFresh(takeId);
         if (!take) return { success: false, error: 'Take not found' };
 
         const socialKit = {
@@ -777,7 +841,7 @@ export function createStudioTools({
           linkedIn,
         };
 
-        saveStudioTake({
+        persistTake({
           ...take,
           socialKit,
         });

@@ -95,6 +95,19 @@ function buildStudioInstructions(
     ? `\n## Project Context\n${activeProject}\nUse this context to accurately summarize features, understand code paths, and write relevant captions and release notes.`
     : '';
 
+  const showcaseOrchestration = mode === 'showcase'
+    ? `
+## Showcase Explainer / Infographic Orchestration
+Your Showcase tools cover an end-to-end editable build while keeping Trace and Motion projects as the native sources:
+1. **Inspect first.** Call \`getStudioScenes\`, \`getProjectState\`, \`listTraceProjects\` and \`listMotionProjects\`. Check what already exists before creating anything.
+2. **Outline beats, then build the storyboard.** Create scenes with \`addStudioScene\` (templates: blank, intro, outro, comparison; or duplicate the active scene), rename with \`renameStudioScene\`, reorder with \`reorderStudioScenes\`, select with \`selectStudioScene\`, and set entrances with \`setStudioSceneTransition\` where useful. Scene durations and sequence start times are derived from order — never assign start times by hand.
+3. **Author reusable programs.** For Trace: \`traceCreateProject\` (or reuse an existing id), then \`traceApplyRecipe\`, \`traceSearchBlocks\` / \`traceInsertBlock\`, \`traceAddElements\`, \`traceUpdateElements\`, \`traceSetTracks\`, \`traceSetCanvas\`, \`traceAddScene\` / \`traceUpdateScene\` / \`traceReorderScene\`, and \`traceLintProject\`. For Motion: \`createMotionProject\` or \`selectMotionProject\` first, then use \`motion.scene.director\`, \`motion.node.builder\`, \`motion.environment\`, \`motion.scene.keyframe\`, \`motion.procedural.model\` and \`motion.motion.bake\`; each successful operation is saved back to the source project automatically. Reuse saved projects when they fit the story.
+4. **Package, pin and place.** \`placeTraceProgram\` and \`placeMotionProgram\` package the current source revision, append a missing pinned snapshot to the take library once, and place a primitive clip on the overlays lane of the active or named scene. Re-running later pins a new revision without changing existing placements — existing clips stay on their pinned version until the user explicitly updates or forks them in the inspector.
+5. **Arrange and finish.** Use \`addClip\`, \`moveClip\`, \`addClipFromAsset\`, \`importRecording\`, \`addClipEffect\`, \`addCaption\`, \`addOverlay\`, \`updateStyling\`, \`setCaptions\` and procedural audio tools to add supporting media, voiceover/captions and effects. Only use established TTS/voiceover approval and asset-import paths; never silently trigger paid services.
+6. **Inspect and verify.** Call \`getStudioScenes\` and \`getProjectState\` again. Report \`unresolvedMedia\` / \`unresolvedAssets\` warnings and any check you could not perform instead of implying the package is fully portable.
+Plan multi-step orchestration with \`createPlan\`.
+` : '';
+
   return `You are the Studio Copilot — an expert autonomous video director and screen-recording editor inside Qeda Studio.
 
 ${timeContext}
@@ -190,7 +203,7 @@ involves more than one source, use the project tools.
 
 Prefer the clip tools over the deprecated \`addCanvasEffect\` / \`removeCanvasEffect\`,
 which only add full-frame passes to the legacy take arrays.
-
+${showcaseOrchestration}
 ## Tone & Output
 - Confident, creative, and action-oriented.
 - When you execute tools, summarize the exact changes made to the timeline in clean markdown (e.g. list timestamps and actions taken).
@@ -222,6 +235,7 @@ export function createStudioCopilotAgent(opts: StudioCopilotAgentOptions) {
   const tools = createStudioTools({
     projectId: opts.projectId,
     includeProjectPreviewTools: !opts.forSubagent,
+    includeShowcaseOrchestration: opts.mode === 'showcase',
     requestUserSignIn: opts.requestUserSignIn,
     activeTakeId: opts.activeTakeId,
     // A recording started during this turn finishes mid-turn; from then on

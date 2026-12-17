@@ -94,6 +94,44 @@ export const studioToolPolicies: ToolPolicyMap = {
   autoComposeTake: t('write-local'),
   addProceduralScore: t('write-local'),
 
+  // ── Showcase orchestration (tools/studio-orchestration.ts) ─────────────────
+  // Scene/storyboard edits, native project authoring, packaging and placement
+  // all write local project/take data and are visible + undoable in Studio.
+  // Discovery and inspection stay read-only. Project deletion is not exposed;
+  // if added it must be destructive.
+  getStudioScenes: t('read'),
+  addStudioScene: t('write-local'),
+  renameStudioScene: t('write-local'),
+  reorderStudioScenes: t('write-local'),
+  selectStudioScene: t('write-local'),
+  setStudioSceneTransition: t('write-local'),
+  listTraceProjects: t('read'),
+  listMotionProjects: t('read'),
+  traceCreateProject: t('write-local'),
+  traceGetProject: t('read'),
+  traceApplyRecipe: t('write-local'),
+  traceAddElements: t('write-local'),
+  traceUpdateElements: t('write-local'),
+  traceSetTracks: t('write-local'),
+  traceSetCanvas: t('write-local'),
+  traceAddScene: t('write-local'),
+  traceUpdateScene: t('write-local'),
+  traceReorderScene: t('write-local'),
+  traceSearchBlocks: t('read'),
+  traceInsertBlock: t('write-local'),
+  traceLintProject: t('read'),
+  createMotionProject: t('write-local'),
+  selectMotionProject: t('read'),
+  getMotionProject: t('read'),
+  'motion.scene.director': t('write-local'),
+  'motion.environment': t('write-local'),
+  'motion.scene.keyframe': t('write-local'),
+  'motion.node.builder': t('write-local'),
+  'motion.procedural.model': t('write-local'),
+  'motion.motion.bake': t('write-local'),
+  placeTraceProgram: t('write-local'),
+  placeMotionProgram: t('write-local'),
+
   // ── Capability discovery ───────────────────────────────────────────────────
   getStudioCapability: t('read'),
   getProjectRunOptions: t('read'),

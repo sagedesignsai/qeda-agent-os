@@ -59,7 +59,10 @@ import {
 import { createTraceQaTool } from './trace-qa-tool';
 import { staticSvgMarkup } from '../../lib/trace/serialize/svg-markup';
 import { getTraceProjectStore } from '../trace/service';
-import { TraceProjectError } from '../trace/trace-project-store';
+import {
+  TraceProjectError,
+  type TraceProjectStore,
+} from '../trace/trace-project-store';
 import {
   expandRecipe,
   type RecipeId,
@@ -76,8 +79,10 @@ function nextId(prefix: string): string {
 }
 
 /** Resolve the active project from the store, or null. */
-async function resolveProject(projectId?: string): Promise<TraceProject | null> {
-  const store = getTraceProjectStore();
+async function resolveProjectFromStore(
+  store: Pick<TraceProjectStore, 'openProject'>,
+  projectId?: string,
+): Promise<TraceProject | null> {
   if (projectId) {
     const result = await store.openProject(projectId);
     projectRevisions.set(result.project, result.revision)
@@ -87,12 +92,12 @@ async function resolveProject(projectId?: string): Promise<TraceProject | null> 
 }
 
 /** Persist a project to the store. */
-async function persistProject(
+async function persistProjectToStore(
+  store: Pick<TraceProjectStore, 'saveProject'>,
   projectId: string,
   project: TraceProject,
   basedOn: TraceProject,
 ): Promise<{ projectId: string; revision: number; saved: boolean }> {
-  const store = getTraceProjectStore();
   const expectedRevision = projectRevisions.get(basedOn);
   try {
     const result = await store.saveProject(projectId, project, {
@@ -241,9 +246,25 @@ function summarizeLint(project: TraceProject): Record<string, any> {
 export interface CreateTraceToolsOptions {
   /** Broadcast trace:changed to renderer windows after mutations. */
   broadcastChanged?: () => void;
+  /**
+   * Storage backing the tools. Defaults to the app's Trace store; injected by
+   * orchestration tools and tests so authoring can operate on an isolated store.
+   */
+  store?: Pick<
+    TraceProjectStore,
+    'openProject' | 'saveProject' | 'createProject'
+  >;
 }
 
 export function createTraceTools(opts: CreateTraceToolsOptions = {}) {
+  const traceStore = () => opts.store ?? getTraceProjectStore();
+  const resolveProject = (projectId?: string) =>
+    resolveProjectFromStore(traceStore(), projectId);
+  const persistProject = (
+    projectId: string,
+    project: TraceProject,
+    basedOn: TraceProject,
+  ) => persistProjectToStore(traceStore(), projectId, project, basedOn);
   const broadcast = () => {
     opts.broadcastChanged?.();
     try {
@@ -298,7 +319,7 @@ export function createTraceTools(opts: CreateTraceToolsOptions = {}) {
       fps: z.number().optional().describe('Frame rate (default 60)'),
     }),
     execute: async ({ name, templateId, width, height, durationMs, fps }) => {
-      const store = getTraceProjectStore();
+      const store = traceStore();
 
       // Use the template system if specified
       const { instantiateCompositionTemplate } = await import(

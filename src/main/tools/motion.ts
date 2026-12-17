@@ -68,6 +68,11 @@ const motionToolContextSchema = z.object({
 export interface MotionToolContext {
   getDocument(): MotionDocument;
   apply(plan: ReturnType<typeof planMotionCommand>): MotionApplyResult;
+  /**
+   * Optional async apply path for orchestration callers that persist each
+   * successful plan before the next tool runs.
+   */
+  applyAsync?(plan: ReturnType<typeof planMotionCommand>): Promise<MotionApplyResult>;
   now?: () => string;
   /**
    * Real project id when the document belongs to a saved project. Tools
@@ -90,7 +95,7 @@ export interface MotionToolContext {
   builderReferences?: import('../../lib/builder/references').BuilderReference[];
 }
 
-function resultEnvelope(
+async function resultEnvelope(
   context: MotionToolContext,
   namespace: string,
   summary: string,
@@ -100,7 +105,9 @@ function resultEnvelope(
   const plan = planMotionCommand(document, operations, {
     now: context.now?.() ?? new Date().toISOString(),
   });
-  const applied = context.apply(plan);
+  const applied = context.applyAsync
+    ? await context.applyAsync(plan)
+    : context.apply(plan);
   const failure = applied.warnings.find((warning) => warning.code === 'APPLY_ERROR');
 
   return {
