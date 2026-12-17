@@ -39,6 +39,14 @@ import { useDefaultLayout } from 'react-resizable-panels';
 import { OverflowMenu } from '@/components/OverflowMenu';
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -74,9 +82,11 @@ import { StudioCopilotPanel } from '@/components/studio/copilot/StudioCopilotPan
 import { StudioCommandBar } from '@/components/studio/StudioCommandBar';
 import { StudioSceneSelector } from '@/components/studio/scenes/StudioSceneSelector';
 import { StudioSceneStrip } from '@/components/studio/scenes/StudioSceneStrip';
+import { StudioStoryboardDialog } from '@/components/studio/scenes/StudioStoryboardDialog';
 import {
   StudioSceneDialog,
   type StudioSceneDialogMode,
+  type StudioSceneDialogSettings,
 } from '@/components/studio/scenes/StudioSceneDialog';
 import { BlendModeDialog } from '@/components/studio/features/BlendModeDialog';
 import { TextAnimatorDialog } from '@/components/studio/features/TextAnimatorDialog';
@@ -92,6 +102,7 @@ import { isStudioZoomClip, STUDIO_ZOOM_PRESETS } from '@/lib/studio/effects/zoom
 import {
   getActiveStudioScene,
   getStudioSceneIndex,
+  getStudioSceneTransition,
   getStudioScenes,
   resolveStudioSequence,
   sceneIsEmpty,
@@ -100,6 +111,7 @@ import type {
   StudioSceneContentPatch,
   StudioSceneTemplateId,
 } from '@/lib/studio/scenes';
+import type { StudioSequenceTransition } from '@/lib/studio/types';
 import { inferTimelineItemType } from '@/lib/studio/timeline/item-type';
 import { StudioCompositionCreateDialog } from '@/components/studio/StudioCompositionCreateDialog';
 import { ShowcaseProjectDialog, type ShowcaseProjectSourceType } from '@/components/studio/ShowcaseProjectDialog';
@@ -217,6 +229,7 @@ export default function Studio() {
     updateTracks,
     updateTracePrograms,
     updateMotionPrograms,
+    replaceProgramPin,
     updateMediaAssets,
     switchScene,
     addScene,
@@ -224,6 +237,7 @@ export default function Studio() {
     deleteScene,
     restoreScene,
     reorderScenes,
+    updateSceneSettings,
     generateSocialKit,
     exportVideo,
     deleteTake,
@@ -325,6 +339,16 @@ export default function Studio() {
         : { items: [], durationMs: 0 },
     [activeTake],
   );
+  const sceneTransitions = useMemo(() => {
+    const transitions: Record<string, StudioSequenceTransition> = {};
+    for (const item of sequence.items) {
+      transitions[item.sceneId] = item.transitionIn ?? {
+        type: 'cut',
+        durationMs: 0,
+      };
+    }
+    return transitions;
+  }, [sequence]);
   const sceneTracksDurationMs = useMemo(
     () =>
       Math.max(
@@ -377,10 +401,25 @@ export default function Studio() {
   const [sceneDialogMode, setSceneDialogMode] =
     useState<StudioSceneDialogMode>('add');
   const [sceneDialogName, setSceneDialogName] = useState('');
+  const [sceneDialogTargetId, setSceneDialogTargetId] = useState<string | null>(
+    null,
+  );
+  const [deleteSceneDialogOpen, setDeleteSceneDialogOpen] = useState(false);
+  const [storyboardOpen, setStoryboardOpen] = useState(false);
   const [storyPlaying, setStoryPlaying] = useState(false);
   const storyPlayingRef = useRef(false);
   const storyPlayPendingRef = useRef(false);
   const latestScenePatchRef = useRef<StudioSceneContentPatch | null>(null);
+  const canvasFrameCaptureRef = useRef<(() => string | null) | null>(null);
+  const storyTransitionTimerRef = useRef<number | null>(null);
+  const [storyTransition, setStoryTransition] = useState<{
+    id: number;
+    type: 'crossfade' | 'dip';
+    color?: string;
+    image: string | null;
+    durationMs: number;
+    fading: boolean;
+  } | null>(null);
 
   const openStudioAddon = useCallback(
     (addonId: StudioAddonId, clipId?: string) => {
@@ -810,6 +849,11 @@ export default function Studio() {
 
   const stopPlayback = useCallback(() => {
     storyPlayPendingRef.current = false;
+    if (storyTransitionTimerRef.current !== null) {
+      window.clearTimeout(storyTransitionTimerRef.current);
+      storyTransitionTimerRef.current = null;
+    }
+    setStoryTransition(null);
     previewVideoRef.current?.pause();
     setIsPlaying(false);
     timelineStore.setPlaying(false);
@@ -873,17 +917,78 @@ export default function Studio() {
   const handleOpenAddScene = useCallback(() => {
     setSceneDialogMode('add');
     setSceneDialogName(`Scene ${scenes.length + 1}`);
+    setSceneDialogTargetId(null);
     setSceneDialogOpen(true);
   }, [scenes.length]);
 
   const handleOpenRenameScene = useCallback(() => {
     setSceneDialogMode('rename');
     setSceneDialogName(activeScene?.name ?? '');
+    setSceneDialogTargetId(activeScene?.id ?? null);
     setSceneDialogOpen(true);
-  }, [activeScene?.name]);
+  }, [activeScene?.id, activeScene?.name]);
+
+  const handleOpenSourceProject = useCallback(
+    (kind: 'trace' | 'motion', projectId?: string) => {
+      navigate(
+        withScope(
+          projectId
+            ? `/${kind}/${encodeURIComponent(projectId)}`
+            : `/${kind}`,
+        ),
+      );
+    },
+    [navigate, withScope],
+  );
+
+  const handleReplaceProgramPin = useCallback(
+    async (
+      kind: 'trace' | 'motion',
+      previous: { programId: string; programVersion: string },
+      next: import('@/lib/studio/programs').StudioProgramSnapshot,
+    ) => {
+      const nextTake = await replaceProgramPin(kind, previous, next);
+      if (nextTake) {
+        const tracks = convertTakeToTimeline(nextTake);
+        const active = getActiveStudioScene(nextTake);
+        const duration = Math.max(
+          1000,
+          active.durationMs,
+          ...tracks.flatMap((track) =>
+            track.clips.map((clip) => clip.startMs + clip.durationMs),
+          ),
+        );
+        timelineStore.setTracksAndDuration(
+          tracks,
+          duration,
+          false,
+          nextTake.tracks !== undefined,
+        );
+      }
+      return nextTake;
+    },
+    [replaceProgramPin],
+  );
+
+  const handleOpenSceneSettings = useCallback(
+    (sceneId?: string) => {
+      const targetId = sceneId ?? activeScene?.id ?? scenes[0]?.id;
+      const target = scenes.find((scene) => scene.id === targetId);
+      if (!target) return;
+      setSceneDialogMode('settings');
+      setSceneDialogName(target.name);
+      setSceneDialogTargetId(target.id);
+      setSceneDialogOpen(true);
+    },
+    [activeScene?.id, scenes],
+  );
 
   const handleSceneDialogSubmit = useCallback(
-    (name: string, templateId?: StudioSceneTemplateId) => {
+    (
+      name: string,
+      templateId?: StudioSceneTemplateId,
+      settings?: StudioSceneDialogSettings,
+    ) => {
       if (sceneDialogMode === 'rename') {
         if (!activeScene) return;
         void renameScene(activeScene.id, name).then((ok) => {
@@ -891,6 +996,21 @@ export default function Studio() {
         }).catch((error) => {
           console.error('[Studio] Failed to rename scene.', error);
           toast.error('Could not rename the scene.');
+        });
+        return;
+      }
+      if (sceneDialogMode === 'settings') {
+        const targetId = sceneDialogTargetId ?? activeScene?.id;
+        if (!targetId || !settings) return;
+        void updateSceneSettings(targetId, {
+          name,
+          durationMs: settings.durationMs,
+          transition: settings.transition,
+        }).then((ok) => {
+          if (ok) toast.success('Scene settings saved.');
+        }).catch((error) => {
+          console.error('[Studio] Failed to update scene settings.', error);
+          toast.error('Could not update the scene settings.');
         });
         return;
       }
@@ -913,7 +1033,15 @@ export default function Studio() {
         toast.error('Could not add the scene.');
       });
     },
-    [activeScene, addScene, renameScene, sceneDialogMode, stopPlayback],
+    [
+      activeScene,
+      addScene,
+      renameScene,
+      sceneDialogMode,
+      sceneDialogTargetId,
+      stopPlayback,
+      updateSceneSettings,
+    ],
   );
 
   const handleDuplicateScene = useCallback(() => {
@@ -941,10 +1069,12 @@ export default function Studio() {
 
   const handleDeleteScene = useCallback(() => {
     if (!activeScene || scenes.length <= 1) return;
-    const confirmed = window.confirm(
-      `Delete “${activeScene.name}”? Its timeline content will be removed from the project.`,
-    );
-    if (!confirmed) return;
+    setDeleteSceneDialogOpen(true);
+  }, [activeScene, scenes.length]);
+
+  const confirmDeleteScene = useCallback(() => {
+    if (!activeScene || scenes.length <= 1) return;
+    setDeleteSceneDialogOpen(false);
     storyPlayingRef.current = false;
     storyPlayPendingRef.current = false;
     setStoryPlaying(false);
@@ -986,6 +1116,24 @@ export default function Studio() {
       });
     },
     [reorderScenes, stopPlayback],
+  );
+
+  const handleMoveSceneById = useCallback(
+    (sceneId: string, direction: 'up' | 'down') => {
+      const index = scenes.findIndex((scene) => scene.id === sceneId);
+      const target = direction === 'up' ? index - 1 : index + 1;
+      if (index < 0 || target < 0 || target >= scenes.length) return;
+      handleReorderScene(index, target);
+    },
+    [handleReorderScene, scenes],
+  );
+
+  const handleMoveScene = useCallback(
+    (direction: 'up' | 'down') => {
+      if (!activeScene) return;
+      handleMoveSceneById(activeScene.id, direction);
+    },
+    [activeScene, handleMoveSceneById],
   );
 
   const handleExportScene = useCallback(() => {
@@ -1059,6 +1207,31 @@ export default function Studio() {
     const index = getStudioSceneIndex(activeTake);
     const next = currentScenes[index + 1];
     if (next) {
+      const transition = getStudioSceneTransition(activeTake, next.id);
+      if (transition.type !== 'cut' && transition.durationMs > 0) {
+        const image = canvasFrameCaptureRef.current?.() ?? null;
+        if (storyTransitionTimerRef.current !== null) {
+          window.clearTimeout(storyTransitionTimerRef.current);
+        }
+        const overlayId = Date.now();
+        setStoryTransition({
+          id: overlayId,
+          type: transition.type,
+          color: transition.color,
+          image,
+          durationMs: Math.min(5000, Math.max(50, transition.durationMs)),
+          fading: false,
+        });
+        window.setTimeout(() => {
+          setStoryTransition((current) =>
+            current?.id === overlayId ? { ...current, fading: true } : current,
+          );
+        });
+        storyTransitionTimerRef.current = window.setTimeout(() => {
+          setStoryTransition(null);
+          storyTransitionTimerRef.current = null;
+        }, Math.min(5000, Math.max(50, transition.durationMs)) + 80);
+      }
       storyPlayPendingRef.current = true;
       void handleSwitchScene(next.id, { keepStory: true });
       return;
@@ -1066,6 +1239,14 @@ export default function Studio() {
     storyPlayingRef.current = false;
     setStoryPlaying(false);
   }, [activeTake, handleSwitchScene]);
+
+  useEffect(() => {
+    return () => {
+      if (storyTransitionTimerRef.current !== null) {
+        window.clearTimeout(storyTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleRunMagicDraftViaCopilot = () => {
     setCopilotInitialPrompt(
@@ -1620,6 +1801,12 @@ export default function Studio() {
     return true;
   };
 
+  const sceneDialogScene =
+    scenes.find((scene) => scene.id === sceneDialogTargetId) ?? activeScene;
+  const sceneDialogSceneIndex = sceneDialogScene
+    ? scenes.findIndex((scene) => scene.id === sceneDialogScene.id)
+    : -1;
+
   const timelineSceneSelector = activeTake ? (
     <StudioSceneSelector
       scenes={scenes}
@@ -1632,6 +1819,9 @@ export default function Studio() {
       onRenameScene={handleOpenRenameScene}
       onDeleteScene={handleDeleteScene}
       onExportScene={handleExportScene}
+      onOpenSceneSettings={() => handleOpenSceneSettings()}
+      onOpenStoryboard={() => setStoryboardOpen(true)}
+      onMoveScene={handleMoveScene}
     />
   ) : null;
 
@@ -2030,6 +2220,8 @@ export default function Studio() {
                     activeTake={activeTake}
                     onUpdateTracePrograms={updateTracePrograms}
                     onUpdateMotionPrograms={updateMotionPrograms}
+                    onOpenSourceProject={handleOpenSourceProject}
+                    onReplaceProgramPin={handleReplaceProgramPin}
                   />
                 </ResizablePanel>
 
@@ -2074,7 +2266,47 @@ export default function Studio() {
                         tracePrograms={activeTake.tracePrograms}
                         motionPrograms={activeTake.motionPrograms}
                         showMotionCards={!activeTake.scenes?.length}
+                        frameCaptureRef={canvasFrameCaptureRef}
                       />
+                      {storyTransition && (
+                        <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+                          {storyTransition.type === 'crossfade' ? (
+                            storyTransition.image ? (
+                              <img
+                                src={storyTransition.image}
+                                alt=""
+                                aria-hidden="true"
+                                className="absolute inset-0 h-full w-full object-contain"
+                                style={{
+                                  opacity: storyTransition.fading ? 0 : 1,
+                                  transition: `opacity ${storyTransition.durationMs}ms ease-out`,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="absolute inset-0 bg-black"
+                                style={{
+                                  opacity: storyTransition.fading ? 0 : 1,
+                                  transition: `opacity ${storyTransition.durationMs}ms ease-out`,
+                                }}
+                              />
+                            )
+                          ) : (
+                            <div
+                              className="absolute inset-0"
+                              style={{
+                                backgroundColor: storyTransition.color ?? '#000000',
+                                opacity: storyTransition.fading ? 0 : 1,
+                                transition: `opacity ${storyTransition.durationMs}ms ease-in-out`,
+                              }}
+                            />
+                          )}
+                          <span className="absolute right-3 top-3 rounded-md border border-white/10 bg-black/65 px-2 py-1 text-[10px] font-medium text-white shadow-sm backdrop-blur-sm">
+                            {storyTransition.type === 'crossfade' ? 'Crossfade' : 'Dip'} ·{' '}
+                            {(storyTransition.durationMs / 1000).toFixed(1)}s
+                          </span>
+                        </div>
+                      )}
                       {storyPlaying && activeScene && (
                         <div className="pointer-events-none absolute left-3 top-3 rounded-md border border-white/10 bg-black/65 px-2 py-1 text-[10px] font-medium text-white shadow-sm backdrop-blur-sm">
                           Scene {getStudioSceneIndex(activeTake, activeScene.id) + 1} of {scenes.length}
@@ -2188,11 +2420,13 @@ export default function Studio() {
                       activeSceneId={activeTake?.activeSceneId ?? activeScene?.id}
                       totalDurationMs={sequence.durationMs}
                       isStoryPlaying={storyPlaying}
+                      transitions={sceneTransitions}
                       onSelectScene={(sceneId) => {
                         void handleSwitchScene(sceneId);
                       }}
                       onReorderScene={handleReorderScene}
                       onAddScene={handleOpenAddScene}
+                      onOpenSceneSettings={handleOpenSceneSettings}
                       onToggleStoryPlayback={handleToggleStoryPlayback}
                     />
                   ) : null
@@ -2209,6 +2443,13 @@ export default function Studio() {
             currentTimeMs={timelineStore.getState().currentTimeMs}
             initialPrompt={copilotInitialPrompt}
             onInitialPromptHandled={() => setCopilotInitialPrompt(null)}
+            activeSceneName={activeScene?.name}
+            activeSceneIndex={
+              activeTake && activeScene
+                ? getStudioSceneIndex(activeTake, activeScene.id)
+                : undefined
+            }
+            sceneCount={scenes.length}
           />
         </div>
       ) : (
@@ -2445,10 +2686,62 @@ export default function Studio() {
         open={sceneDialogOpen}
         mode={sceneDialogMode}
         initialName={sceneDialogName}
+        initialDurationMs={sceneDialogScene?.durationMs ?? 5000}
+        initialTransition={
+          sceneDialogScene
+            ? sceneTransitions[sceneDialogScene.id] ?? {
+                type: 'cut',
+                durationMs: 0,
+              }
+            : { type: 'cut', durationMs: 0 }
+        }
+        canEditTransition={sceneDialogSceneIndex > 0}
         sceneCount={scenes.length}
         onOpenChange={setSceneDialogOpen}
         onSubmit={handleSceneDialogSubmit}
       />
+
+      <StudioStoryboardDialog
+        open={storyboardOpen}
+        onOpenChange={setStoryboardOpen}
+        scenes={scenes}
+        activeSceneId={activeTake?.activeSceneId ?? activeScene?.id}
+        transitions={sceneTransitions}
+        activeTake={activeTake}
+        onSelectScene={(sceneId) => {
+          void handleSwitchScene(sceneId);
+        }}
+        onOpenSceneSettings={handleOpenSceneSettings}
+        onMoveScene={handleMoveSceneById}
+        onAddScene={handleOpenAddScene}
+      />
+
+      <Dialog
+        open={deleteSceneDialogOpen}
+        onOpenChange={setDeleteSceneDialogOpen}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete scene?</DialogTitle>
+            <DialogDescription>
+              Delete “{activeScene?.name ?? 'this scene'}”? Its timeline content
+              will be removed from the project. You can undo from the toast
+              afterwards.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setDeleteSceneDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={confirmDeleteScene}>
+              Delete scene
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ── Studio Command Bar ─────────────────────────────────────────────── */}
       {activeTake && (
@@ -2472,6 +2765,16 @@ export default function Studio() {
           onExportScene={handleExportScene}
           onAddScene={handleOpenAddScene}
           onDuplicateScene={handleDuplicateScene}
+          onRenameScene={handleOpenRenameScene}
+          onSceneSettings={() => handleOpenSceneSettings()}
+          onOpenStoryboard={() => setStoryboardOpen(true)}
+          onDeleteScene={handleDeleteScene}
+          onMoveSceneUp={() => handleMoveScene('up')}
+          onMoveSceneDown={() => handleMoveScene('down')}
+          onShowProgramsTab={() => {
+            setContentTab('programs');
+            if (contentPanelCollapsed) toggleLeftPanel();
+          }}
           onPlayStory={handleToggleStoryPlayback}
           sceneCount={scenes.length}
           isStoryPlaying={storyPlaying}

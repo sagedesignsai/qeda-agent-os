@@ -11,10 +11,14 @@ import {
   getActiveStudioScene,
   getStudioScenes,
   projectStudioScene,
+  reconcileStudioSequence,
   resolveStudioSequence,
   reorderStudioScenes,
   sampleStudioSequence,
+  setStudioSceneDuration,
+  setStudioSceneTransition,
   studioSceneFromTake,
+  updateStudioScene,
 } from '../lib/studio/scenes';
 import { DEFAULT_STUDIO_STYLING } from '../lib/studio/styling';
 import type { StudioTake, StudioTrack } from '../lib/studio/types';
@@ -168,6 +172,77 @@ describe('studio scenes', () => {
       'c',
       'a',
     ]);
+  });
+
+  it('reconciles transitions across reorder and content duration changes', () => {
+    const base = makeTake({
+      scenes: [
+        { id: 'a', name: 'A', durationMs: 3000, tracks: [] },
+        { id: 'b', name: 'B', durationMs: 7000, tracks: [] },
+        { id: 'c', name: 'C', durationMs: 2500, tracks: [] },
+      ],
+    });
+    const withTransition = setStudioSceneTransition(base, 'b', {
+      type: 'crossfade',
+      durationMs: 500,
+    });
+    let sequence = resolveStudioSequence(withTransition);
+    expect(sequence.items.map((item) => item.startMs)).toEqual([0, 2500, 9500]);
+    expect(sequence.durationMs).toBe(12000);
+    expect(sampleStudioSequence(withTransition, 2600).layers).toHaveLength(2);
+
+    // Reordering preserves the transition by scene id and rebuilds timing.
+    const reordered = reorderStudioScenes(withTransition, 1, 2);
+    expect(reordered.scenes?.map((scene) => scene.id)).toEqual(['a', 'c', 'b']);
+    sequence = resolveStudioSequence(reordered);
+    expect(sequence.items.map((item) => item.sceneId)).toEqual(['a', 'c', 'b']);
+    expect(sequence.items[2].transitionIn).toEqual({
+      type: 'crossfade',
+      durationMs: 500,
+    });
+    expect(sequence.items[2].startMs).toBe(3000 + 2500 - 500);
+
+    // Extending scene content updates the explicit sequence item duration.
+    const longerTracks: StudioTrack[] = [
+      {
+        id: 'layer-video',
+        name: 'Video',
+        type: 'video',
+        locked: false,
+        visible: true,
+        clips: [
+          {
+            id: 'clip-long',
+            trackId: 'layer-video',
+            itemType: 'video',
+            name: 'Long',
+            startMs: 0,
+            durationMs: 9000,
+            sourceInMs: 0,
+            sourceDurationMs: 9000,
+            payload: {},
+          },
+        ],
+      },
+    ];
+    const extended = updateStudioScene(withTransition, 'b', {
+      tracks: longerTracks,
+    });
+    sequence = resolveStudioSequence(extended);
+    expect(sequence.items[1].durationMs).toBe(9000);
+    expect(sequence.items[2].startMs).toBe(3000 + 9000 - 500);
+
+    const held = setStudioSceneDuration(withTransition, 'a', 4000);
+    sequence = resolveStudioSequence(held);
+    expect(sequence.items[0].durationMs).toBe(4000);
+    expect(sequence.items[1].startMs).toBe(3500);
+
+    const cut = setStudioSceneTransition(withTransition, 'b', {
+      type: 'cut',
+      durationMs: 0,
+    });
+    expect(cut.sequence).toBeUndefined();
+    expect(reconcileStudioSequence(cut).sequence).toBeUndefined();
   });
 
   it('creates intro and outro template scenes with real text clips', () => {

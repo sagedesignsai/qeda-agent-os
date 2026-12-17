@@ -23,6 +23,8 @@ import {
   TypeIcon,
   VideoIcon,
   ShieldCheckIcon,
+  ClapperboardIcon,
+  WorkflowIcon,
 } from 'lucide-react';
 
 import {
@@ -69,16 +71,22 @@ const SHOWCASE_SUGGESTIONS = [
       'Build a polished multi-track showcase from this recording: inspect the project, import the source, create video and audio lanes, place clips, and add captions.',
   },
   {
-    icon: <Wand2Icon className="w-3.5 h-3.5 text-purple-400 shrink-0" />,
-    label: 'Add Captions & Effects',
+    icon: <ClapperboardIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+    label: 'Build Storyboard',
     prompt:
-      'Add timed captions and a clip-attached spotlight effect with an animated intensity keyframe to the main video clip.',
+      'Turn this project into a multi-scene storyboard: add an intro, demo and outro scene, move clips into the right scenes, and set crossfade transitions between scenes.',
   },
   {
-    icon: <FilmIcon className="w-3.5 h-3.5 text-teal-400 shrink-0" />,
-    label: 'Cut Vertical Teaser',
+    icon: <WorkflowIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+    label: 'Author & Place Trace Program',
     prompt:
-      'Create a 9:16 vertical teaser from this recording with the key moment in the middle, bold captions, and a vignette.',
+      'Author a Trace title program, package the latest revision, and pin it into the current scene as a reusable Trace program clip.',
+  },
+  {
+    icon: <WorkflowIcon className="w-3.5 h-3.5 text-violet-400 shrink-0" />,
+    label: 'Author & Place Motion Program',
+    prompt:
+      'Create a Motion program, save its source project, then package and pin the latest revision into the current scene.',
   },
 ];
 
@@ -117,6 +125,9 @@ export interface StudioCopilotPanelProps {
   currentTimeMs?: number;
   initialPrompt?: string | null;
   onInitialPromptHandled?: () => void;
+  activeSceneName?: string;
+  activeSceneIndex?: number;
+  sceneCount?: number;
 }
 
 export function StudioCopilotPanel({
@@ -127,8 +138,11 @@ export function StudioCopilotPanel({
   currentTimeMs = 0,
   initialPrompt,
   onInitialPromptHandled,
+  activeSceneName,
+  activeSceneIndex,
+  sceneCount,
 }: StudioCopilotPanelProps) {
-  const [mode, setMode] = useState<StudioCopilotMode>('edit');
+  const [mode, setMode] = useState<StudioCopilotMode>('showcase');
   const {
     messages,
     status,
@@ -264,7 +278,7 @@ export function StudioCopilotPanel({
         </h3>
         <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
           {mode === 'showcase'
-            ? 'Build a multi-track showcase from your media pool: arrange clips, attach effects, and time captions on their own lanes.'
+            ? 'Orchestrate scenes, storyboards, native Trace/Motion programs and pinned placements in the current Showcase project.'
             : 'Autonomous video editing partner: synthesize kinetic zooms, prune silence, generate subtitles, and style canvas framing.'}
         </p>
       </div>
@@ -363,6 +377,18 @@ export function StudioCopilotPanel({
             className="rounded-none border-0 bg-transparent px-0 py-0 text-[10px]"
             compact
           />
+          {activeSceneName && (
+            <div className="flex items-center gap-1.5 pb-1 text-[10px] text-muted-foreground">
+              <ClapperboardIcon className="size-3 shrink-0 text-primary" />
+              <span className="truncate">
+                Editing {activeSceneIndex !== undefined ? `scene ${activeSceneIndex + 1}${sceneCount ? ` of ${sceneCount}` : ''}: ` : ''}
+                {activeSceneName}
+              </span>
+              <span className="ml-auto shrink-0 rounded bg-muted/40 px-1 py-0.5 text-[8px] text-muted-foreground">
+                {mode === 'showcase' ? 'Showcase tools' : 'Edit tools'}
+              </span>
+            </div>
+          )}
         </div>
 
         {signInRequest && (
@@ -467,7 +493,7 @@ export function StudioCopilotPanel({
               <PromptInputTextarea
                 placeholder={
                   mode === 'showcase'
-                    ? 'Ask Copilot to build tracks, arrange clips, or add effects...'
+                    ? 'Build scenes, author Trace/Motion programs, or place pinned clips...'
                     : 'Ask Copilot to zoom, cut silence, subtitle, or style...'
                 }
                 className="text-xs min-h-12"

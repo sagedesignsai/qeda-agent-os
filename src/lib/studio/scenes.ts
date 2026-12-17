@@ -22,6 +22,7 @@ import type {
   StudioScene,
   StudioSequence,
   StudioSequenceItem,
+  StudioSequenceTransition,
   StudioTake,
   StudioTrack,
   StudioZoom,
@@ -188,7 +189,7 @@ export function updateStudioScene(
           : scene.durationMs),
     };
   });
-  return changed ? { ...take, scenes } : take;
+  return changed ? reconcileStudioSequence({ ...take, scenes }) : take;
 }
 
 /** Create a scene with sensible defaults for the multi-track editor. */
@@ -448,14 +449,161 @@ export function createStudioSceneFromTemplate(
 
 // ── Story sequence ───────────────────────────────────────────────────────────
 
-const CUT: { type: 'cut'; durationMs: number } = { type: 'cut', durationMs: 0 };
+const CUT: StudioSequenceTransition = { type: 'cut', durationMs: 0 };
+const DEFAULT_TRANSITION_MS = 400;
 
-function sceneDuration(scene: StudioScene): number {
+export function studioSceneDurationMs(scene: StudioScene): number {
   return Math.max(
     1000,
     Math.round(scene.durationMs) || 1000,
     maxClipEndMs(scene.tracks),
   );
+}
+
+/** Normalize a transition and clamp it to the adjacent scene durations. */
+export function normalizeStudioSceneTransition(
+  transition: StudioSequenceTransition | undefined,
+  previousDurationMs = Number.POSITIVE_INFINITY,
+  currentDurationMs = Number.POSITIVE_INFINITY,
+): StudioSequenceTransition {
+  if (!transition || transition.type === 'cut') {
+    return { ...CUT };
+  }
+  const durationMs = Math.min(
+    Math.max(0, Math.round(transition.durationMs || DEFAULT_TRANSITION_MS)),
+    Math.max(0, Math.round(previousDurationMs)),
+    Math.max(0, Math.round(currentDurationMs)),
+    5000,
+  );
+  return {
+    type: transition.type,
+    durationMs,
+    ...(transition.type === 'dip' && transition.color
+      ? { color: transition.color }
+      : {}),
+  };
+}
+
+/** Read the authored incoming transition for a scene. */
+export function getStudioSceneTransition(
+  take: StudioTake,
+  sceneId: string,
+): StudioSequenceTransition {
+  const item = resolveStudioSequence(take).items.find(
+    (candidate) => candidate.sceneId === sceneId,
+  );
+  return item?.transitionIn ? { ...item.transitionIn } : { ...CUT };
+}
+
+/**
+ * Rebuild the master sequence from scene order and authored transitions.
+ * This is the single reconciliation point for scene add/delete/reorder/content
+ * edits so preview, editing and export agree. Explicit sequence items remain
+ * optional; a story with only cuts keeps the derived-sequence shape.
+ */
+export function reconcileStudioSequence(take: StudioTake): StudioTake {
+  const scenes = getStudioScenes(take);
+  const { sequence: existingSequence, ...rest } = take;
+  const transitionsByScene = new Map<string, StudioSequenceItem>();
+  for (const item of existingSequence?.items ?? []) {
+    if (!transitionsByScene.has(item.sceneId)) {
+      transitionsByScene.set(item.sceneId, item);
+    }
+  }
+
+  let cursor = 0;
+  const items: StudioSequenceItem[] = [];
+  let hasTransition = false;
+  for (let index = 0; index < scenes.length; index += 1) {
+    const scene = scenes[index];
+    const durationMs = studioSceneDurationMs(scene);
+    const previous = items[index - 1];
+    let transitionIn: StudioSequenceTransition | undefined;
+    if (index > 0 && previous) {
+      const authored = transitionsByScene.get(scene.id);
+      const previousItem = transitionsByScene.get(previous.sceneId);
+      const transition = normalizeStudioSceneTransition(
+        authored?.transitionIn ?? previousItem?.transitionOut,
+        previous.durationMs,
+        durationMs,
+      );
+      if (transition.type !== 'cut' && transition.durationMs > 0) {
+        transitionIn = transition;
+        hasTransition = true;
+      }
+    }
+    const overlap = transitionIn?.durationMs ?? 0;
+    const startMs = previous
+      ? Math.max(0, previous.startMs + previous.durationMs - overlap)
+      : 0;
+    items.push({
+      id: `item-${index + 1}-${scene.id}`,
+      sceneId: scene.id,
+      startMs,
+      durationMs,
+      ...(transitionIn ? { transitionIn } : {}),
+    });
+    cursor = startMs + durationMs;
+  }
+
+  return hasTransition
+    ? { ...rest, scenes, sequence: { items } }
+    : { ...rest, scenes };
+}
+
+/** Update one scene's hold duration and keep the master sequence coherent. */
+export function setStudioSceneDuration(
+  take: StudioTake,
+  sceneId: string,
+  durationMs: number,
+): StudioTake {
+  const scenes = getStudioScenes(take);
+  if (!scenes.some((scene) => scene.id === sceneId)) return take;
+  const rounded = Math.max(1000, Math.round(durationMs));
+  const nextScenes = scenes.map((scene) => {
+    if (scene.id !== sceneId) return scene;
+    const contentDuration = maxClipEndMs(scene.tracks);
+    return {
+      ...scene,
+      durationMs: Math.max(rounded, contentDuration > 0 ? contentDuration : 1000),
+    };
+  });
+  return reconcileStudioSequence({ ...take, scenes: nextScenes });
+}
+
+/** Set a scene's incoming transition and rebuild sequence timing. */
+export function setStudioSceneTransition(
+  take: StudioTake,
+  sceneId: string,
+  transition: StudioSequenceTransition,
+): StudioTake {
+  const base = reconcileStudioSequence(take);
+  const scenes = getStudioScenes(base);
+  const index = scenes.findIndex((scene) => scene.id === sceneId);
+  if (index <= 0) return base;
+  const resolved = resolveStudioSequence(base);
+  const items = resolved.items.map((item) => ({ ...item }));
+  const previous = items[index - 1];
+  const target = items[index];
+  const normalized = normalizeStudioSceneTransition(
+    transition,
+    previous.durationMs,
+    target.durationMs,
+  );
+  if (normalized.type === 'cut' || normalized.durationMs <= 0) {
+    delete target.transitionIn;
+  } else {
+    target.transitionIn = normalized;
+  }
+  items[index] = target;
+  const hasTransition = items.some(
+    (item) => item.transitionIn && item.transitionIn.type !== 'cut',
+  );
+  return reconcileStudioSequence({
+    ...base,
+    scenes,
+    sequence: hasTransition ? { items } : { items: [] },
+  });
 }
 
 /**
@@ -475,7 +623,7 @@ export function resolveStudioSequence(take: StudioTake): StudioResolvedSequence 
         ...item,
         durationMs: Math.max(
           1,
-          Math.round(item.durationMs || sceneDuration(byId.get(item.sceneId)!)),
+          Math.round(item.durationMs || studioSceneDurationMs(byId.get(item.sceneId)!)),
         ),
       }));
     const durationMs = Math.max(
@@ -491,7 +639,7 @@ export function resolveStudioSequence(take: StudioTake): StudioResolvedSequence 
       id: `item-${index + 1}-${scene.id}`,
       sceneId: scene.id,
       startMs: cursor,
-      durationMs: sceneDuration(scene),
+      durationMs: studioSceneDurationMs(scene),
       transitionIn: index > 0 ? { ...CUT } : undefined,
     };
     cursor += item.durationMs;
@@ -593,5 +741,5 @@ export function reorderStudioScenes(
   }
   const [moved] = scenes.splice(fromIndex, 1);
   scenes.splice(toIndex, 0, moved);
-  return { ...take, scenes };
+  return reconcileStudioSequence({ ...take, scenes });
 }

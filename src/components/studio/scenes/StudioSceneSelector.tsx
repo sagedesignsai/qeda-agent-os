@@ -13,10 +13,13 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ClapperboardIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   CopyIcon,
   DownloadIcon,
   PencilIcon,
   PlusIcon,
+  Settings2Icon,
   Trash2Icon,
 } from 'lucide-react';
 
@@ -50,6 +53,9 @@ export interface StudioSceneSelectorProps {
   onRenameScene: () => void;
   onDeleteScene: () => void;
   onExportScene: () => void;
+  onOpenSceneSettings?: () => void;
+  onOpenStoryboard?: () => void;
+  onMoveScene?: (direction: 'up' | 'down') => void;
   className?: string;
 }
 
@@ -66,6 +72,9 @@ export function StudioSceneSelector({
   onRenameScene,
   onDeleteScene,
   onExportScene,
+  onOpenSceneSettings,
+  onOpenStoryboard,
+  onMoveScene,
   className,
 }: StudioSceneSelectorProps) {
   const [open, setOpen] = useState(false);
@@ -201,6 +210,58 @@ export function StudioSceneSelector({
                 <PencilIcon className="size-3.5" />
                 <span>Rename scene…</span>
               </CommandItem>
+              {onOpenSceneSettings && (
+                <CommandItem
+                  onSelect={() => {
+                    setOpen(false);
+                    onOpenSceneSettings();
+                  }}
+                  className="cursor-pointer gap-2"
+                >
+                  <Settings2Icon className="size-3.5" />
+                  <span>Scene settings…</span>
+                </CommandItem>
+              )}
+              {onOpenStoryboard && (
+                <CommandItem
+                  onSelect={() => {
+                    setOpen(false);
+                    onOpenStoryboard();
+                  }}
+                  className="cursor-pointer gap-2"
+                >
+                  <ClapperboardIcon className="size-3.5" />
+                  <span>Storyboard overview…</span>
+                </CommandItem>
+              )}
+              {onMoveScene && (
+                <>
+                  <CommandItem
+                    disabled={activeIndex <= 0}
+                    onSelect={() => {
+                      if (activeIndex <= 0) return;
+                      setOpen(false);
+                      onMoveScene('up');
+                    }}
+                    className="cursor-pointer gap-2 data-[disabled=true]:opacity-40"
+                  >
+                    <ArrowUpIcon className="size-3.5" />
+                    <span>Move scene earlier</span>
+                  </CommandItem>
+                  <CommandItem
+                    disabled={activeIndex >= scenes.length - 1}
+                    onSelect={() => {
+                      if (activeIndex >= scenes.length - 1) return;
+                      setOpen(false);
+                      onMoveScene('down');
+                    }}
+                    className="cursor-pointer gap-2 data-[disabled=true]:opacity-40"
+                  >
+                    <ArrowDownIcon className="size-3.5" />
+                    <span>Move scene later</span>
+                  </CommandItem>
+                </>
+              )}
               <CommandItem
                 onSelect={() => {
                   setOpen(false);

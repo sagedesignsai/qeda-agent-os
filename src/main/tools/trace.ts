@@ -29,6 +29,7 @@ import {
 } from '../../lib/trace/narration-timing';
 import { synthesizeNarrationLines } from '../trace/narration-service';
 import { createBlankTraceProject } from '../../lib/trace/defaults';
+import { instantiateCompositionTemplate } from '../../lib/trace/templates';
 import { lintTraceProject } from '../../lib/trace/lint';
 import {
   CAMERA_LABELS,
@@ -322,9 +323,6 @@ export function createTraceTools(opts: CreateTraceToolsOptions = {}) {
       const store = traceStore();
 
       // Use the template system if specified
-      const { instantiateCompositionTemplate } = await import(
-        '../../lib/trace/templates/index.js'
-      );
       const project = instantiateCompositionTemplate(templateId, {
         name,
         width,

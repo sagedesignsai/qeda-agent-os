@@ -179,7 +179,8 @@ export function PrimitiveInspectorSection({
       }
     };
     const legacySnapshot = 'document' in program ? program : null;
-    const unresolvedAssetCount = snapshot?.unresolvedAssets?.length ?? 0;
+    const unresolvedAssets = snapshot?.unresolvedAssets ?? [];
+    const unresolvedAssetCount = unresolvedAssets.length;
     return (
       <StudioPanelSection
         title="Motion program"
@@ -202,14 +203,26 @@ export function PrimitiveInspectorSection({
             source project do not silently update it.
           </p>
           {unresolvedAssetCount > 0 && (
-            <p
+            <div
               role="note"
-              className="text-[10px] leading-snug text-amber-300"
+              className="rounded border border-amber-500/25 bg-amber-500/[0.06] px-1.5 py-1 text-[10px] leading-snug text-amber-300"
             >
               {unresolvedAssetCount} asset{' '}
               {unresolvedAssetCount === 1 ? 'is' : 's are'} not bundled;
               playback may omit {unresolvedAssetCount === 1 ? 'it' : 'them'}.
-            </p>
+              <details className="mt-1">
+                <summary className="cursor-pointer text-[9px] text-amber-200/90">
+                  Show unresolved assets
+                </summary>
+                <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto font-mono text-[8px] text-amber-200/90">
+                  {unresolvedAssets.map((asset) => (
+                    <li key={asset} className="break-all">
+                      {asset}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
           )}
           {onUpdateMotionPrograms && (
             <div className="flex gap-1 pt-1">
@@ -366,9 +379,10 @@ export function PrimitiveInspectorSection({
       }
     };
     const legacySnapshot = 'project' in program ? program : null;
-    const externalMediaCount = snapshot
-      ? traceProgramExternalMediaReferences(snapshot.project).length
-      : 0;
+    const externalMediaReferences = snapshot
+      ? traceProgramExternalMediaReferences(snapshot.project)
+      : [];
+    const externalMediaCount = externalMediaReferences.length;
     return (
       <StudioPanelSection
         title="Trace program"
@@ -391,14 +405,26 @@ export function PrimitiveInspectorSection({
             source project do not silently update it.
           </p>
           {externalMediaCount > 0 && (
-            <p
+            <div
               role="note"
-              className="text-[10px] leading-snug text-amber-300"
+              className="rounded border border-amber-500/25 bg-amber-500/[0.06] px-1.5 py-1 text-[10px] leading-snug text-amber-300"
             >
               {externalMediaCount} linked image{' '}
               {externalMediaCount === 1 ? 'is' : 'sources are'} not bundled;
               access to those files or URLs is still required.
-            </p>
+              <details className="mt-1">
+                <summary className="cursor-pointer text-[9px] text-amber-200/90">
+                  Show external image sources
+                </summary>
+                <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto font-mono text-[8px] text-amber-200/90">
+                  {externalMediaReferences.map((reference) => (
+                    <li key={reference} className="break-all">
+                      {reference}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
           )}
           {onUpdateTracePrograms && (
             <div className="flex gap-1 pt-1">

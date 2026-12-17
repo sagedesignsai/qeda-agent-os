@@ -100,6 +100,66 @@ describe('Studio scene controls', () => {
     expect(onSelectScene).toHaveBeenCalledWith('scene-b');
   });
 
+  it('shows transition controls and opens scene settings from the strip', () => {
+    const onOpenSceneSettings = jest.fn();
+    render(
+      <TooltipProvider>
+        <StudioSceneStrip
+          scenes={scenes}
+          activeSceneId="scene-a"
+          totalDurationMs={12000}
+          transitions={{
+            'scene-b': { type: 'crossfade', durationMs: 500 },
+          }}
+          onSelectScene={jest.fn()}
+          onReorderScene={jest.fn()}
+          onAddScene={jest.fn()}
+          onOpenSceneSettings={onOpenSceneSettings}
+          onToggleStoryPlayback={jest.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    const transition = screen.getByLabelText(/scene 2 transition: crossfade/i);
+    fireEvent.click(transition);
+    expect(onOpenSceneSettings).toHaveBeenCalledWith('scene-b');
+  });
+
+  it('submits scene duration and transition from settings mode', () => {
+    const onSubmit = jest.fn();
+    render(
+      <StudioSceneDialog
+        open
+        mode="settings"
+        initialName="Demo"
+        initialDurationMs={7000}
+        initialTransition={{ type: 'crossfade', durationMs: 400 }}
+        canEditTransition
+        sceneCount={3}
+        onOpenChange={jest.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Hold duration (seconds)'), {
+      target: { value: '8.5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /dip/i }));
+    fireEvent.change(screen.getByLabelText('Duration (ms)'), {
+      target: { value: '600' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith('Demo', undefined, {
+      durationMs: 8500,
+      transition: {
+        type: 'dip',
+        durationMs: 600,
+        color: '#000000',
+      },
+    });
+  });
+
   it('creates a scene from the intro template', () => {
     const onSubmit = jest.fn();
     render(

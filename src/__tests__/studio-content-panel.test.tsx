@@ -112,7 +112,7 @@ describe('Studio Content Panel & Blank Project Flow', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: label }));
   }
 
-  it('renders StudioContentPanel with 6 tabs and defaults to Media tab', () => {
+  it('renders StudioContentPanel with 7 tabs and defaults to Media tab', () => {
     render(
       <TooltipProvider>
         <StudioContentPanel takes={mockTakes} onAddClip={jest.fn()} />
@@ -124,7 +124,7 @@ describe('Studio Content Panel & Blank Project Flow', () => {
     ).toBeInTheDocument();
 
     openTabMenu();
-    for (const label of ['Media', 'Primitives', 'Text', 'Effects', 'Shapes', 'Audio']) {
+    for (const label of ['Media', 'Primitives', 'Programs', 'Text', 'Effects', 'Shapes', 'Audio']) {
       expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
     }
     fireEvent.keyDown(document, { key: 'Escape' });

@@ -20,10 +20,12 @@ import {
 } from '@testing-library/react';
 import { TooltipProvider } from '../components/ui/tooltip';
 import { StudioPrimitivesTab } from '../components/studio/content/tabs/StudioPrimitivesTab';
+import { StudioProgramsTab } from '../components/studio/content/tabs/StudioProgramsTab';
 import { getPrimitiveRegistry } from '../lib/studio/primitives/registry';
 import { timelineStore } from '../hooks/use-timeline-store';
 import type { AddClipHandler } from '../components/studio/content/items/ContentCardItem';
 import { createBlankTraceProject } from '../lib/trace/defaults';
+import { createTraceProgramSnapshot } from '../lib/studio/primitives/trace/render';
 import { createBlankMotionDocument } from '../lib/motion/defaults';
 import { motionProgramStorageId } from '../lib/motion/showcase-program';
 import type { StudioTake } from '../lib/studio/types';
@@ -56,6 +58,33 @@ function renderTab(
         onUpdateMotionPrograms={
           options.onUpdateMotionPrograms ?? jest.fn(async () => undefined)
         }
+      />
+    </TooltipProvider>,
+  );
+  return onAddClip as jest.Mock;
+}
+
+function renderProgramsTab(
+  onAddClip: AddClipHandler = jest.fn(async () => true),
+  options: {
+    activeTake?: StudioTake | null;
+    onUpdateTracePrograms?: jest.Mock;
+    onUpdateMotionPrograms?: jest.Mock;
+    onReplaceProgramPin?: jest.Mock;
+  } = {},
+) {
+  render(
+    <TooltipProvider>
+      <StudioProgramsTab
+        onAddClip={onAddClip}
+        activeTake={options.activeTake}
+        onUpdateTracePrograms={
+          options.onUpdateTracePrograms ?? jest.fn(async () => undefined)
+        }
+        onUpdateMotionPrograms={
+          options.onUpdateMotionPrograms ?? jest.fn(async () => undefined)
+        }
+        onReplaceProgramPin={options.onReplaceProgramPin}
       />
     </TooltipProvider>,
   );
@@ -160,19 +189,22 @@ describe('StudioPrimitivesTab', () => {
                 id: 'trace-project-1',
                 name: 'Market infographic',
                 durationMs: 4200,
+                revision: 9,
                 missing: false,
               },
             ],
           }
-        : {
-            project: createBlankTraceProject('Market infographic', {
-              id: 'trace-project-1',
-              durationMs: 4200,
-            }),
-            revision: 9,
-            bundledMediaCount: 0,
-            unresolvedMedia: [],
-          },
+        : channel === 'motion:list-projects'
+          ? { projects: [] }
+          : {
+              project: createBlankTraceProject('Market infographic', {
+                id: 'trace-project-1',
+                durationMs: 4200,
+              }),
+              revision: 9,
+              bundledMediaCount: 0,
+              unresolvedMedia: [],
+            },
     );
     Object.defineProperty(window, 'electron', {
       configurable: true,
@@ -180,7 +212,7 @@ describe('StudioPrimitivesTab', () => {
     });
     timelineStore.seek(1500);
     const onUpdateTracePrograms = jest.fn(async () => undefined);
-    const onAddClip = renderTab(
+    const onAddClip = renderProgramsTab(
       jest.fn(async () => true),
       {
         activeTake: {
@@ -192,11 +224,14 @@ describe('StudioPrimitivesTab', () => {
     );
     await waitFor(() => expect(invoke).toHaveBeenCalledWith(
       'trace:list-projects',
-      { includeMissing: false },
+      { includeMissing: true },
     ));
 
     fireEvent.click(
-      await screen.findByRole('button', { name: /Market infographic/ }),
+      await screen.findByRole('button', { name: /Place in scene/i }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Pin & place/i }),
     );
 
     await waitFor(() => expect(onAddClip).toHaveBeenCalledTimes(1));
@@ -222,6 +257,140 @@ describe('StudioPrimitivesTab', () => {
     });
   });
 
+  it('shows source drift and retargets all placements through the library', async () => {
+    const project = createBlankTraceProject('Market infographic', {
+      id: 'trace-project-1',
+      durationMs: 4200,
+    });
+    const pinned = createTraceProgramSnapshot(project, 1);
+    const invoke = jest.fn(async (channel: string) =>
+      channel === 'trace:list-projects'
+        ? {
+            projects: [
+              {
+                id: 'trace-project-1',
+                name: 'Market infographic',
+                durationMs: 4200,
+                revision: 2,
+                missing: false,
+              },
+            ],
+          }
+        : channel === 'motion:list-projects'
+          ? { projects: [] }
+          : {
+              project,
+              revision: 2,
+              bundledMediaCount: 0,
+              unresolvedMedia: [],
+            },
+    );
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { ipc: { invoke } },
+    });
+    const onReplaceProgramPin = jest.fn(async () => null);
+    renderProgramsTab(jest.fn(async () => true), {
+      activeTake: {
+        id: 'showcase-take',
+        tracePrograms: [pinned],
+        scenes: [
+          {
+            id: 'scene-a',
+            name: 'Scene 1',
+            durationMs: 4200,
+            tracks: [
+              {
+                id: 'layer-overlays',
+                name: 'Overlays',
+                type: 'overlays',
+                locked: false,
+                visible: true,
+                clips: [
+                  {
+                    id: 'clip-a',
+                    trackId: 'layer-overlays',
+                    itemType: 'primitive',
+                    name: 'Pinned',
+                    startMs: 0,
+                    durationMs: 4200,
+                    sourceInMs: 0,
+                    payload: {
+                      primitive: {
+                        primitiveId: 'qeda.trace/project',
+                        primitiveVersion: '1.0.0',
+                        vars: {},
+                        traceProgram: {
+                          programId: pinned.id,
+                          programVersion: pinned.version,
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      } as unknown as StudioTake,
+      onReplaceProgramPin,
+    });
+
+    expect(await screen.findByText('Update available')).toBeInTheDocument();
+    expect(screen.getByText(/latest rev 2/i)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Update all placements/i }),
+    );
+
+    await waitFor(() =>
+      expect(onReplaceProgramPin).toHaveBeenCalledWith(
+        'trace',
+        { programId: pinned.id, programVersion: pinned.version },
+        expect.objectContaining({
+          id: pinned.id,
+          version: 'r2',
+          sourceRevision: 2,
+        }),
+      ),
+    );
+  });
+
+  it('removes an unused pinned snapshot from the library', async () => {
+    const project = createBlankTraceProject('Unused program', {
+      id: 'trace-project-unused',
+      durationMs: 3000,
+    });
+    const pinned = createTraceProgramSnapshot(project, 1);
+    const invoke = jest.fn(async (channel: string) =>
+      channel === 'trace:list-projects'
+        ? { projects: [] }
+        : channel === 'motion:list-projects'
+          ? { projects: [] }
+          : {},
+    );
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { ipc: { invoke } },
+    });
+    const onUpdateTracePrograms = jest.fn(async () => undefined);
+    renderProgramsTab(jest.fn(async () => true), {
+      activeTake: {
+        id: 'showcase-take',
+        tracePrograms: [pinned],
+        scenes: [{ id: 'scene-a', name: 'Scene 1', durationMs: 3000, tracks: [] }],
+      } as unknown as StudioTake,
+      onUpdateTracePrograms,
+    });
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Remove unused/i }),
+    );
+
+    await waitFor(() =>
+      expect(onUpdateTracePrograms).toHaveBeenCalledWith([]),
+    );
+  });
+
   it('imports a Motion project as a pinned document snapshot at the playhead', async () => {
     const invoke = jest.fn(async (channel: string) => {
       if (channel === 'motion:list-projects') {
@@ -234,6 +403,7 @@ describe('StudioPrimitivesTab', () => {
               width: 1280,
               height: 720,
               fps: 30,
+              revision: 5,
               missing: false,
             },
           ],
@@ -259,7 +429,7 @@ describe('StudioPrimitivesTab', () => {
     });
     timelineStore.seek(1500);
     const onUpdateMotionPrograms = jest.fn(async () => undefined);
-    const onAddClip = renderTab(jest.fn(async () => true), {
+    const onAddClip = renderProgramsTab(jest.fn(async () => true), {
       activeTake: {
         id: 'showcase-take',
         motionPrograms: [],
@@ -268,12 +438,15 @@ describe('StudioPrimitivesTab', () => {
     });
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('motion:list-projects', {
-        includeMissing: false,
+        includeMissing: true,
       }),
     );
 
     fireEvent.click(
-      await screen.findByRole('button', { name: /Animated infographic/ }),
+      await screen.findByRole('button', { name: /Place in scene/i }),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Pin & place/i }),
     );
 
     await waitFor(() => expect(onAddClip).toHaveBeenCalledTimes(1));

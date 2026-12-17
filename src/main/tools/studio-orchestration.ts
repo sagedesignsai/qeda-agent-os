@@ -23,8 +23,10 @@ import {
   getActiveStudioScene,
   getStudioScenes as readStudioScenes,
   projectStudioScene,
+  reconcileStudioSequence,
   reorderStudioScenes as reorderStudioScenesPure,
   resolveStudioSequence,
+  setStudioSceneTransition as applyStudioSceneTransition,
   updateStudioScene,
 } from '../../lib/studio/scenes.js';
 import type {
@@ -263,9 +265,11 @@ export function createStudioOrchestrationTools(
         ? cloneStudioScene(current, name)
         : createStudioSceneFromTemplate(templateId ?? 'blank', name);
       const nextScenes = [...scenes, scene];
-      const next = activate
-        ? projectActiveScene({ ...base, scenes: nextScenes }, scene.id, scene)
-        : { ...base, scenes: nextScenes };
+      const next = reconcileStudioSequence(
+        activate
+          ? projectActiveScene({ ...base, scenes: nextScenes }, scene.id, scene)
+          : { ...base, scenes: nextScenes },
+      );
       const saved = ctx.persist(next);
       ctx.notify();
       return {
@@ -298,7 +302,7 @@ export function createStudioOrchestrationTools(
       const nextScenes = scenes.map((scene) =>
         scene.id === sceneId ? { ...scene, name: trimmed } : scene,
       );
-      const saved = ctx.persist({ ...base, scenes: nextScenes });
+      const saved = ctx.persist(reconcileStudioSequence({ ...base, scenes: nextScenes }));
       ctx.notify();
       return {
         success: true,
@@ -396,9 +400,8 @@ export function createStudioOrchestrationTools(
       const { take, error } = resolveTake(takeId);
       if (!take) return { success: false, error };
       const base = scenesWithCurrentContent(take);
-      const resolved = resolveStudioSequence(base);
-      const items = resolved.items.map((item) => ({ ...item }));
-      const index = items.findIndex((item) => item.sceneId === sceneId);
+      const scenes = base.scenes ?? [];
+      const index = scenes.findIndex((scene) => scene.id === sceneId);
       if (index < 0) {
         return { success: false, error: `Scene ${sceneId} is not on the sequence.` };
       }
@@ -408,59 +411,23 @@ export function createStudioOrchestrationTools(
           error: 'The first scene has no incoming transition.',
         };
       }
-      const previous = items[index - 1];
-      const target = items[index];
-      const oldTransition = target.transitionIn;
-      const oldOverlap =
-        oldTransition && oldTransition.type !== 'cut'
-          ? Math.max(0, oldTransition.durationMs)
-          : 0;
-      const requested =
-        type === 'cut' ? 0 : Math.max(0, Math.round(durationMs ?? 400));
-      const oldEffective = Math.min(
-        oldOverlap,
-        previous.durationMs,
-        target.durationMs,
-      );
-      const newEffective = Math.min(
-        requested,
-        previous.durationMs,
-        target.durationMs,
-      );
-      const nextStart =
-        index === 0
-          ? 0
-          : Math.max(0, previous.startMs + previous.durationMs - newEffective);
-      const delta = nextStart - target.startMs;
-      const { transitionIn: _old, ...rest } = target;
-      const updatedTarget = {
-        ...rest,
-        startMs: nextStart,
-        ...(type === 'cut'
-          ? {}
-          : {
-              transitionIn: {
-                type,
-                durationMs: newEffective,
-                ...(type === 'dip' && color ? { color } : {}),
-              },
-            }),
-      };
-      items[index] = updatedTarget;
-      for (let cursor = index + 1; cursor < items.length; cursor += 1) {
-        items[cursor] = {
-          ...items[cursor],
-          startMs: Math.max(0, items[cursor].startMs + delta),
-        };
-      }
-      const saved = ctx.persist({ ...base, sequence: { items } });
+      const next = applyStudioSceneTransition(base, sceneId, {
+        type,
+        durationMs:
+          type === 'cut' ? 0 : Math.max(0, Math.round(durationMs ?? 400)),
+        ...(type === 'dip' && color ? { color } : {}),
+      });
+      const saved = ctx.persist(next);
       ctx.notify();
+      const updatedItem = resolveStudioSequence(saved).items.find(
+        (item) => item.sceneId === sceneId,
+      );
       return {
         success: true,
         takeId: saved.id,
         sceneId,
-        transition: updatedTarget.transitionIn ?? { type: 'cut', durationMs: 0 },
-        startMs: updatedTarget.startMs,
+        transition: updatedItem?.transitionIn ?? { type: 'cut', durationMs: 0 },
+        startMs: updatedItem?.startMs ?? 0,
         ...sequenceSummary(saved),
       };
     },
@@ -516,6 +483,7 @@ export function createStudioOrchestrationTools(
             width: project.width,
             height: project.height,
             fps: project.fps,
+            revision: project.revision,
             updatedAt: project.updatedAt,
             missing: project.missing,
           }));
@@ -812,7 +780,7 @@ export function createStudioOrchestrationTools(
           error: placed.error ?? 'Could not place the Trace program clip.',
         };
       }
-      const saved = ctx.persist(placed.take);
+      const saved = ctx.persist(reconcileStudioSequence(placed.take));
       ctx.notify();
       const warnings = unresolvedMedia.map(
         (source) => `Unresolved Trace image media: ${source}`,
@@ -912,7 +880,7 @@ export function createStudioOrchestrationTools(
           error: placed.error ?? 'Could not place the Motion program clip.',
         };
       }
-      const saved = ctx.persist(placed.take);
+      const saved = ctx.persist(reconcileStudioSequence(placed.take));
       ctx.notify();
       const unresolvedAssets = packaged.unresolvedAssets;
       const warnings = unresolvedAssets.map(

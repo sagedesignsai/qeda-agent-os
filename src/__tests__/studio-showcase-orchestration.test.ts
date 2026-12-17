@@ -221,8 +221,11 @@ describe('Showcase Copilot orchestration', () => {
     expect(clip.success).toBe(true);
 
     const saved = getStudioTake(TAKE_ID)!;
-    expect(saved.zooms).toHaveLength(1);
-    expect(saved.captions).toHaveLength(1);
+    const mainScene = saved.scenes?.find((scene) => scene.id === 'scene-main');
+    expect(mainScene?.zooms).toHaveLength(1);
+    expect(mainScene?.captions).toHaveLength(1);
+    expect(saved.zooms ?? []).toHaveLength(0);
+    expect(saved.captions ?? []).toHaveLength(0);
     expect(saved.activeSceneId).toBe(beatId);
     const beat = saved.scenes?.find((scene) => scene.id === beatId);
     expect(beat?.tracks?.[0].clips.map((entry) => entry.id)).toEqual([
@@ -424,7 +427,7 @@ describe('Showcase Copilot orchestration', () => {
     expect(
       saved.scenes
         ?.find((entry) => entry.id === sceneId)
-        ?.tracks.flatMap((track) => track.clips)
+        ?.tracks?.flatMap((track) => track.clips)
         .find((clip) => clip.id === placed.clipId)?.payload?.primitive
         ?.traceProgram,
     ).toEqual({ programId: placed.programId, programVersion: 'r1' });
@@ -446,7 +449,7 @@ describe('Showcase Copilot orchestration', () => {
     ]);
     const clips = saved.scenes
       ?.find((entry) => entry.id === sceneId)
-      ?.tracks.flatMap((track) => track.clips);
+      ?.tracks?.flatMap((track) => track.clips);
     expect(
       clips?.find((clip) => clip.id === placed.clipId)?.payload?.primitive
         ?.traceProgram,
@@ -564,7 +567,7 @@ describe('Showcase Copilot orchestration', () => {
     ]);
     const firstClip = saved.scenes
       ?.find((entry) => entry.id === sceneId)
-      ?.tracks.flatMap((track) => track.clips)
+      ?.tracks?.flatMap((track) => track.clips)
       .find((clip) => clip.id === placed.clipId);
     expect(firstClip?.payload?.primitive?.motionProgram).toEqual({
       programId: placed.programId,
@@ -591,7 +594,7 @@ describe('Showcase Copilot orchestration', () => {
     expect(
       saved.scenes
         ?.find((entry) => entry.id === sceneId)
-        ?.tracks.flatMap((track) => track.clips)
+        ?.tracks?.flatMap((track) => track.clips)
         .find((clip) => clip.id === placed.clipId)?.payload?.primitive
         ?.motionProgram,
     ).toEqual({ programId: placed.programId, programVersion: 'r3' });
@@ -612,7 +615,7 @@ describe('Showcase Copilot orchestration', () => {
     ]);
     const clips = saved.scenes
       ?.find((entry) => entry.id === sceneId)
-      ?.tracks.flatMap((track) => track.clips);
+      ?.tracks?.flatMap((track) => track.clips);
     expect(
       clips?.find((clip) => clip.id === placed.clipId)?.payload?.primitive
         ?.motionProgram,
@@ -631,8 +634,11 @@ describe('Showcase Copilot orchestration', () => {
     expect(repeat.success).toBe(true);
     expect(repeat.pinnedNewSnapshot).toBe(false);
     expect(getStudioTake(TAKE_ID)?.motionPrograms).toHaveLength(2);
-    const activeScene = getStudioScenes(getStudioTake(TAKE_ID)!)[0];
-    expect(activeScene.id).toBe(sceneId);
+    const finalTake = getStudioTake(TAKE_ID)!;
+    const activeScene = getStudioScenes(finalTake).find(
+      (scene) => scene.id === finalTake.activeSceneId,
+    );
+    expect(activeScene?.id).toBe(sceneId);
   });
 
   it('classifies every Showcase orchestration tool and keeps them out of edit mode', async () => {

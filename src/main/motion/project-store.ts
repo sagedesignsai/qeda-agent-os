@@ -34,6 +34,8 @@ export type MotionProjectSummary = {
   width: number;
   height: number;
   fps: number;
+  /** Canonical document revision when the list handler enriched the summary. */
+  revision?: number;
   thumbnailUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -100,6 +102,11 @@ export class MotionProjectStore {
 
   listProjects(): MotionProjectSummary[] {
     return this.index.list().map(toSummary);
+  }
+
+  /** Read the authoritative document revision without opening/locking the project. */
+  async getProjectRevision(id: string): Promise<number> {
+    return this.readCanonicalRevision(this.projectPath(id));
   }
 
   async createProject(options: { name?: string; document?: MotionDocument } = {}): Promise<MotionProjectSummary> {

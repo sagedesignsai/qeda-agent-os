@@ -60,6 +60,11 @@ import {
   Wand2Icon,
   ZoomInIcon,
   ClapperboardIcon,
+  PencilIcon,
+  Settings2Icon,
+  ArrowUpIcon,
+  ArrowDownIcon,
+  WorkflowIcon,
 } from 'lucide-react';
 import type { TimelineClip, TimelineTrack, StudioEffectType } from '@/lib/studio/types';
 import { STUDIO_EFFECTS } from '@/lib/studio/effects/catalog';
@@ -105,6 +110,13 @@ interface StudioCommandBarProps {
   onAddZoomAtPlayhead?: () => void;
   onAddScene?: () => void;
   onDuplicateScene?: () => void;
+  onRenameScene?: () => void;
+  onSceneSettings?: () => void;
+  onOpenStoryboard?: () => void;
+  onDeleteScene?: () => void;
+  onMoveSceneUp?: () => void;
+  onMoveSceneDown?: () => void;
+  onShowProgramsTab?: () => void;
   onPlayStory?: () => void;
   onExportScene?: () => void;
   sceneCount?: number;
@@ -154,6 +166,13 @@ export function StudioCommandBar({
   onAddZoomAtPlayhead,
   onAddScene,
   onDuplicateScene,
+  onRenameScene,
+  onSceneSettings,
+  onOpenStoryboard,
+  onDeleteScene,
+  onMoveSceneUp,
+  onMoveSceneDown,
+  onShowProgramsTab,
   onPlayStory,
   onExportScene,
   sceneCount = 1,
@@ -253,6 +272,16 @@ export function StudioCommandBar({
                   <ChevronUpIcon className="size-4" />
                 )}
                 <span>{timelineOpen ? 'Collapse' : 'Expand'} Timeline</span>
+              </CommandItem>
+            )}
+            {onShowProgramsTab && (
+              <CommandItem
+                onSelect={() => run(onShowProgramsTab)}
+                className="cursor-pointer"
+                keywords={['programs', 'trace', 'motion', 'library', 'packages']}
+              >
+                <WorkflowIcon className="size-4 text-sky-400" />
+                <span>Open Programs Library</span>
               </CommandItem>
             )}
           </CommandGroup>
@@ -623,6 +652,66 @@ export function StudioCommandBar({
               >
                 <CopyIcon className="size-4" />
                 <span>Duplicate Current Scene</span>
+              </CommandItem>
+            )}
+            {onRenameScene && (
+              <CommandItem
+                onSelect={() => run(onRenameScene)}
+                className="cursor-pointer"
+                keywords={['scene', 'rename', 'name', 'title']}
+              >
+                <PencilIcon className="size-4" />
+                <span>Rename Current Scene</span>
+              </CommandItem>
+            )}
+            {onSceneSettings && (
+              <CommandItem
+                onSelect={() => run(onSceneSettings)}
+                className="cursor-pointer"
+                keywords={['scene', 'settings', 'duration', 'transition', 'fade']}
+              >
+                <Settings2Icon className="size-4" />
+                <span>Scene Settings…</span>
+              </CommandItem>
+            )}
+            {onOpenStoryboard && (
+              <CommandItem
+                onSelect={() => run(onOpenStoryboard)}
+                className="cursor-pointer"
+                keywords={['storyboard', 'scenes', 'overview', 'story', 'warnings']}
+              >
+                <ClapperboardIcon className="size-4" />
+                <span>Storyboard Overview…</span>
+              </CommandItem>
+            )}
+            {onMoveSceneUp && sceneCount > 1 && (
+              <CommandItem
+                onSelect={() => run(onMoveSceneUp)}
+                className="cursor-pointer"
+                keywords={['scene', 'move', 'earlier', 'up', 'reorder']}
+              >
+                <ArrowUpIcon className="size-4" />
+                <span>Move Current Scene Earlier</span>
+              </CommandItem>
+            )}
+            {onMoveSceneDown && sceneCount > 1 && (
+              <CommandItem
+                onSelect={() => run(onMoveSceneDown)}
+                className="cursor-pointer"
+                keywords={['scene', 'move', 'later', 'down', 'reorder']}
+              >
+                <ArrowDownIcon className="size-4" />
+                <span>Move Current Scene Later</span>
+              </CommandItem>
+            )}
+            {onDeleteScene && sceneCount > 1 && (
+              <CommandItem
+                onSelect={() => run(onDeleteScene)}
+                className="cursor-pointer"
+                keywords={['scene', 'delete', 'remove', 'trash']}
+              >
+                <Trash2Icon className="size-4 text-destructive" />
+                <span>Delete Current Scene…</span>
               </CommandItem>
             )}
             {onPlayStory && sceneCount > 1 && (

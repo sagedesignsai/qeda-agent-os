@@ -33,7 +33,19 @@ export function registerMotionProjectsHandlers({ mainWindow }: { mainWindow: Bro
   ipcMain.handle('motion:list-projects', async (_event, req?: { includeMissing?: boolean }) => {
     await store.rescan();
     const projects = store.listProjects();
-    return { projects: req?.includeMissing === false ? projects.filter((item) => !item.missing) : projects };
+    const filtered = req?.includeMissing === false ? projects.filter((item) => !item.missing) : projects;
+    const enriched = await Promise.all(
+      filtered.map(async (item) => {
+        if (item.missing) return item;
+        try {
+          const revision = await store.getProjectRevision(item.id);
+          return { ...item, revision };
+        } catch {
+          return item;
+        }
+      }),
+    );
+    return { projects: enriched };
   });
 
   ipcMain.handle('motion:create-project', async (_event, req: { name: string; templateId?: string; blank?: boolean; output?: { width: number; height: number; fps: number }; duration?: number }) => {

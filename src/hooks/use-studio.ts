@@ -38,12 +38,21 @@ import {
   getActiveStudioScene,
   getStudioScenes,
   projectStudioScene,
+  reconcileStudioSequence,
   reorderStudioScenes,
+  setStudioSceneDuration,
+  setStudioSceneTransition,
   updateStudioScene,
   type StudioSceneContentPatch,
   type StudioSceneTemplateId,
 } from '@/lib/studio/scenes';
 import { DEFAULT_STUDIO_STYLING } from '@/main/ipc/channels';
+import {
+  replaceProgramPinInTake,
+  type StudioProgramKind,
+  type StudioProgramPinRef,
+  type StudioProgramSnapshot,
+} from '@/lib/studio/programs';
 
 const STUDIO_TAKE_PAGE_SIZE = 50;
 
@@ -1105,7 +1114,8 @@ export function useStudio(
       // Read the current activeTake from state via useCallback ref to ensure latest
       let currentTake = activeTake;
       let scenesToSave: typeof activeTake.scenes | undefined;
-      
+      let sequenceToSave: typeof activeTake.sequence | undefined;
+
       setActiveTake((prev) => {
         if (!prev) return null;
         currentTake = prev;  // Capture the current state
@@ -1116,15 +1126,25 @@ export function useStudio(
           prev.activeSceneId ?? prev.scenes[0].id,
           patch,
         );
-        scenesToSave = updated.scenes;
-        return { ...next, scenes: updated.scenes };
+        const reconciled = reconcileStudioSequence({
+          ...next,
+          scenes: updated.scenes,
+        });
+        scenesToSave = reconciled.scenes;
+        sequenceToSave = reconciled.sequence;
+        return reconciled;
       });
-      
+
       // Use the captured current state, not closure-captured activeTake
       await window.electron.ipc.invoke('studio:save-take', {
         id: currentTake.id,
         ...patch,
-        ...(scenesToSave ? { scenes: scenesToSave } : {}),
+        ...(scenesToSave
+          ? {
+              scenes: scenesToSave,
+              sequence: sequenceToSave ?? { items: [] },
+            }
+          : {}),
       });
     },
     [activeTake],
@@ -1210,6 +1230,46 @@ export function useStudio(
     [activeTake],
   );
 
+  /**
+   * Explicitly retarget every clip pinned to one program version. This is the
+   * batch-update path; normal source edits never call it implicitly.
+   */
+  const replaceProgramPin = useCallback(
+    async (
+      kind: StudioProgramKind,
+      previous: StudioProgramPinRef,
+      next: StudioProgramSnapshot,
+    ): Promise<StudioTake | null> => {
+      if (!activeTake) return null;
+      const replaced = replaceProgramPinInTake(
+        activeTake,
+        kind,
+        previous,
+        next,
+      );
+      const reconciled = reconcileStudioSequence(replaced);
+      const scenes = reconciled.scenes;
+      const activeId = reconciled.activeSceneId ?? scenes?.[0]?.id;
+      await window.electron.ipc.invoke('studio:save-take', {
+        id: activeTake.id,
+        ...(scenes
+          ? {
+              scenes,
+              activeSceneId: activeId,
+              sequence: reconciled.sequence ?? { items: [] },
+              tracks: reconciled.tracks,
+            }
+          : { tracks: reconciled.tracks }),
+        ...(kind === 'trace'
+          ? { tracePrograms: reconciled.tracePrograms }
+          : { motionPrograms: reconciled.motionPrograms }),
+      });
+      setActiveTake(reconciled);
+      return reconciled;
+    },
+    [activeTake],
+  );
+
   // ── Scenes ────────────────────────────────────────────────────────────────
 
   const saveScenes = useCallback(
@@ -1217,21 +1277,32 @@ export function useStudio(
       scenes: StudioScene[],
       activeSceneId: string,
       projected: StudioTake,
-    ) => {
-      if (!activeTake) return;
-      await window.electron.ipc.invoke('studio:save-take', {
-        id: activeTake.id,
+    ): Promise<StudioTake | null> => {
+      if (!activeTake) return null;
+      const reconciled = reconcileStudioSequence({
+        ...projected,
         scenes,
         activeSceneId,
-        cuts: projected.cuts ?? [],
-        zooms: projected.zooms ?? [],
-        captions: projected.captions ?? [],
-        effects: projected.effects ?? [],
-        overlays: projected.overlays ?? [],
-        videoCrop: projected.videoCrop,
-        tracks: projected.tracks,
       });
-      setActiveTake(projected);
+      const active =
+        reconciled.scenes?.find((scene) => scene.id === activeSceneId) ??
+        getActiveStudioScene(reconciled);
+      const finalProjected = projectStudioScene(reconciled, active);
+      await window.electron.ipc.invoke('studio:save-take', {
+        id: activeTake.id,
+        scenes: reconciled.scenes,
+        activeSceneId,
+        sequence: reconciled.sequence ?? { items: [] },
+        cuts: finalProjected.cuts ?? [],
+        zooms: finalProjected.zooms ?? [],
+        captions: finalProjected.captions ?? [],
+        effects: finalProjected.effects ?? [],
+        overlays: finalProjected.overlays ?? [],
+        videoCrop: finalProjected.videoCrop,
+        tracks: finalProjected.tracks,
+      });
+      setActiveTake(finalProjected);
+      return finalProjected;
     },
     [activeTake],
   );
@@ -1259,8 +1330,7 @@ export function useStudio(
         { ...patched, activeSceneId: sceneId },
         target,
       );
-      await saveScenes(nextScenes, sceneId, projected);
-      return projected;
+      return await saveScenes(nextScenes, sceneId, projected);
     },
     [activeTake, saveScenes],
   );
@@ -1296,8 +1366,7 @@ export function useStudio(
         { ...base, scenes: nextScenes, activeSceneId: scene.id },
         scene,
       );
-      await saveScenes(nextScenes, scene.id, projected);
-      return projected;
+      return await saveScenes(nextScenes, scene.id, projected);
     },
     [activeTake, saveScenes],
   );
@@ -1348,8 +1417,8 @@ export function useStudio(
         { ...activeTake, scenes: nextScenes, activeSceneId: nextActiveId },
         target,
       );
-      await saveScenes(nextScenes, nextActiveId, projected);
-      return { take: projected, deletedScene, index };
+      const saved = await saveScenes(nextScenes, nextActiveId, projected);
+      return saved ? { take: saved, deletedScene, index } : null;
     },
     [activeTake, saveScenes],
   );
@@ -1365,8 +1434,7 @@ export function useStudio(
         { ...activeTake, scenes, activeSceneId: scene.id },
         scene,
       );
-      await saveScenes(scenes, scene.id, projected);
-      return projected;
+      return await saveScenes(scenes, scene.id, projected);
     },
     [activeTake, saveScenes],
   );
@@ -1380,10 +1448,59 @@ export function useStudio(
       await window.electron.ipc.invoke('studio:save-take', {
         id: activeTake.id,
         scenes: next.scenes,
+        sequence: next.sequence ?? { items: [] },
       });
       return true;
     },
     [activeTake],
+  );
+
+  /** Update scene name, hold duration and incoming transition in one save. */
+  const updateSceneSettings = useCallback(
+    async (
+      sceneId: string,
+      settings: {
+        name?: string;
+        durationMs?: number;
+        transition?: import('@/lib/studio/types').StudioSequenceTransition;
+      },
+    ): Promise<boolean> => {
+      if (!activeTake) return false;
+      let next: StudioTake = {
+        ...activeTake,
+        scenes: getStudioScenes(activeTake),
+      };
+      const name = settings.name?.trim();
+      if (name) {
+        next = {
+          ...next,
+          scenes: (next.scenes ?? []).map((scene) =>
+            scene.id === sceneId ? { ...scene, name } : scene,
+          ),
+        };
+      }
+      if (settings.durationMs !== undefined) {
+        next = setStudioSceneDuration(next, sceneId, settings.durationMs);
+      }
+      if (settings.transition) {
+        next = setStudioSceneTransition(next, sceneId, settings.transition);
+      }
+      const reconciled = reconcileStudioSequence(next);
+      const scenes = reconciled.scenes ?? getStudioScenes(reconciled);
+      const target = scenes.find((scene) => scene.id === sceneId);
+      if (!target) return false;
+      const projected = projectStudioScene(
+        { ...reconciled, activeSceneId: reconciled.activeSceneId ?? target.id },
+        getActiveStudioScene(reconciled),
+      );
+      const saved = await saveScenes(
+        scenes,
+        projected.activeSceneId ?? target.id,
+        projected,
+      );
+      return Boolean(saved);
+    },
+    [activeTake, saveScenes],
   );
 
   const updateMediaAssets = useCallback(
@@ -1591,6 +1708,7 @@ export function useStudio(
     updateTracks,
     updateTracePrograms,
     updateMotionPrograms,
+    replaceProgramPin,
     updateMediaAssets,
     switchScene,
     addScene,
@@ -1598,6 +1716,7 @@ export function useStudio(
     deleteScene,
     restoreScene,
     reorderScenes,
+    updateSceneSettings,
     runMagicDraft,
     generateSocialKit,
     exportVideo,

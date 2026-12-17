@@ -2,7 +2,7 @@
  * components/studio/content/StudioContentPanel.tsx
  * ─────────────────────────────────────────────────────────────────────────────
  * CapCut-inspired left library dock for Studio Editor:
- *   - Tab switcher: Media, Text, Effects, Shapes, Audio
+ *   - Tab switcher: Media, Primitives, Programs, Text, Effects, Shapes, Audio
  *   - Direct 1-click "+" and drag-and-drop ingestion into Timeline tracks
  *   - Collapsible panel with smooth transition
  * ─────────────────────────────────────────────────────────────────────────────
@@ -19,6 +19,7 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   ChevronDownIcon,
+  WorkflowIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,7 +34,13 @@ import { StudioEffectsTab } from './tabs/StudioEffectsTab';
 import { StudioAudioTab } from './tabs/StudioAudioTab';
 import { StudioShapesTab } from './tabs/StudioShapesTab';
 import { StudioPrimitivesTab } from './tabs/StudioPrimitivesTab';
+import { StudioProgramsTab } from './tabs/StudioProgramsTab';
 import type { AddClipHandler } from './items/ContentCardItem';
+import type {
+  StudioProgramKind,
+  StudioProgramPinRef,
+  StudioProgramSnapshot,
+} from '@/lib/studio/programs';
 import { usePrimitiveRegistry } from '@/hooks/use-primitive-registry';
 import type { StudioTakeSummary } from '@/lib/studio-types';
 import type { StudioMediaAsset, StudioTake } from '@/lib/studio/types';
@@ -41,6 +48,7 @@ import type { StudioMediaAsset, StudioTake } from '@/lib/studio/types';
 export type ContentTab =
   | 'media'
   | 'primitives'
+  | 'programs'
   | 'text'
   | 'effects'
   | 'shapes'
@@ -63,6 +71,15 @@ interface StudioContentPanelProps {
   onUpdateMotionPrograms?: (
     programs: NonNullable<StudioTake['motionPrograms']>,
   ) => Promise<void>;
+  onOpenSourceProject?: (
+    kind: StudioProgramKind,
+    projectId?: string,
+  ) => void;
+  onReplaceProgramPin?: (
+    kind: StudioProgramKind,
+    previous: StudioProgramPinRef,
+    next: StudioProgramSnapshot,
+  ) => Promise<StudioTake | null>;
   onImportMediaAssets?: (assets: StudioMediaAsset[]) => Promise<void>;
 }
 
@@ -78,6 +95,8 @@ export function StudioContentPanel({
   activeTake,
   onUpdateTracePrograms,
   onUpdateMotionPrograms,
+  onOpenSourceProject,
+  onReplaceProgramPin,
   onImportMediaAssets,
 }: StudioContentPanelProps) {
   const [internalTab, setInternalTab] = useState<ContentTab>('media');
@@ -94,6 +113,8 @@ export function StudioContentPanel({
         return { icon: FilmIcon, label: 'Media' };
       case 'primitives':
         return { icon: BlocksIcon, label: 'Primitives' };
+      case 'programs':
+        return { icon: WorkflowIcon, label: 'Programs' };
       case 'text':
         return { icon: TypeIcon, label: 'Text' };
       case 'effects':
@@ -146,6 +167,18 @@ export function StudioContentPanel({
           title="Primitives"
         >
           <BlocksIcon className="w-4 h-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => {
+            setActiveTab('programs');
+            onToggleCollapse?.();
+          }}
+          className={`h-8 w-8 ${activeTab === 'programs' ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`}
+          title="Programs"
+        >
+          <WorkflowIcon className="w-4 h-4" />
         </Button>
         <Button
           variant="ghost"
@@ -224,6 +257,10 @@ export function StudioContentPanel({
               <BlocksIcon className="mr-2 h-4 w-4" />
               <span>Primitives</span>
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setActiveTab('programs')}>
+              <WorkflowIcon className="mr-2 h-4 w-4" />
+              <span>Programs</span>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setActiveTab('text')}>
               <TypeIcon className="mr-2 h-4 w-4" />
               <span>Text</span>
@@ -274,8 +311,16 @@ export function StudioContentPanel({
             onAddClip={onAddClip}
             registry={registry}
             activeTake={activeTake}
+          />
+        )}
+        {activeTab === 'programs' && (
+          <StudioProgramsTab
+            onAddClip={onAddClip}
+            activeTake={activeTake}
             onUpdateTracePrograms={onUpdateTracePrograms}
             onUpdateMotionPrograms={onUpdateMotionPrograms}
+            onOpenSourceProject={onOpenSourceProject}
+            onReplaceProgramPin={onReplaceProgramPin}
           />
         )}
         {activeTab === 'text' && <StudioTextTab onAddClip={onAddClip} />}

@@ -138,6 +138,8 @@ interface StudioCanvasProps {
   motionPrograms?: MotionProgramSnapshot[];
   /** Motion Cards are legacy single-scene overlays; scenes replace them. */
   showMotionCards?: boolean;
+  /** Parent-owned slot for capturing a still for story transition previews. */
+  frameCaptureRef?: { current: (() => string | null) | null };
 }
 
 interface StudioClipCanvasGeometry {
@@ -330,6 +332,7 @@ export function StudioCanvas({
   tracePrograms = EMPTY_TRACE_PROGRAMS,
   motionPrograms = EMPTY_MOTION_PROGRAMS,
   showMotionCards = true,
+  frameCaptureRef,
 }: StudioCanvasProps) {
   const {
     durationMs: editorDurationMs,
@@ -345,6 +348,22 @@ export function StudioCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!frameCaptureRef) return;
+    frameCaptureRef.current = () => {
+      const canvas = canvasRef.current;
+      if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
+      try {
+        return canvas.toDataURL('image/jpeg', 0.72);
+      } catch {
+        return null;
+      }
+    };
+    return () => {
+      frameCaptureRef.current = null;
+    };
+  }, [frameCaptureRef]);
 
   const cameraRef = useRef<StudioCameraState>({ ...IDLE_CAMERA });
   const canvasCameraRef = useRef<StudioCameraState>({ ...IDLE_CAMERA });
