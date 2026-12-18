@@ -61,6 +61,7 @@ function emptyTotals(): Record<ProjectFileSource, number> {
     repo: 0,
     'code-project': 0,
     assets: 0,
+    graphics: 0,
     'studio-take': 0,
     attachment: 0,
     'research-file': 0,

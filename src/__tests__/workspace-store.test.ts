@@ -44,6 +44,7 @@ import {
   getResearchTrace,
   getRunCitations,
 } from '../main/db/research';
+import { completeResearchRunTool } from '../main/tools/workspace';
 import { parseMarkdownToBlocks } from '../lib/markdown-blocks';
 
 let db: Database.Database;
@@ -267,6 +268,78 @@ describe('versions', () => {
 });
 
 describe('research store', () => {
+  it('files a completed report as a new child instead of overwriting its linked page', async () => {
+    const notebook = createNotebook('Research');
+    const sourcePage = createPageWithBlocks(
+      notebook.id,
+      'Starting notes',
+      parseMarkdownToBlocks('Keep this content.'),
+    );
+    const run = createResearchRun({
+      question: 'A report question',
+      pageId: sourcePage.id,
+      notebookId: notebook.id,
+    });
+
+    const result = (await completeResearchRunTool.execute!(
+      {
+        runId: run.id,
+        report: '# Findings\n\nNew report content.',
+        status: 'completed',
+        saveReport: true,
+      },
+      { toolCallId: 'research-child-page', messages: [], context: undefined as never },
+    )) as { success: boolean; pageId: string | null };
+
+    expect(result.success).toBe(true);
+    expect(result.pageId).not.toBe(sourcePage.id);
+    expect(loadPageMarkdown(sourcePage.id)).toContain('Keep this content.');
+    const savedReport = getPage(result.pageId!);
+    expect(savedReport?.parent_page).toBe(sourcePage.id);
+    expect(loadPageMarkdown(result.pageId!)).toContain('New report content.');
+  });
+
+  it('saves a normal report once, while notebook close-out can skip a duplicate page', async () => {
+    const notebook = createNotebook('Research');
+    const run = createResearchRun({
+      question: 'How does the protocol work?',
+      notebookId: notebook.id,
+    });
+
+    const execute = completeResearchRunTool.execute!;
+    const result = (await execute(
+      {
+        runId: run.id,
+        report: '# Findings\n\nA concise report.',
+        status: 'completed',
+        saveReport: true,
+      },
+      { toolCallId: 'research-save', messages: [], context: undefined as never },
+    )) as { success: boolean; pageId: string | null };
+
+    expect(result.success).toBe(true);
+    expect(result.pageId).toBeTruthy();
+    expect(listPages(notebook.id)).toHaveLength(1);
+
+    const notebookRun = createResearchRun({
+      question: 'Build a multi-page guide',
+      notebookId: notebook.id,
+    });
+    const closeOut = (await execute(
+      {
+        runId: notebookRun.id,
+        report: 'Notebook created with three full pages.',
+        status: 'completed',
+        saveReport: false,
+      },
+      { toolCallId: 'research-close', messages: [], context: undefined as never },
+    )) as { success: boolean; pageId: string | null };
+
+    expect(closeOut.success).toBe(true);
+    expect(closeOut.pageId).toBeNull();
+    expect(listPages(notebook.id)).toHaveLength(1);
+  });
+
   it('records a full auditable run', () => {
     const notebook = createNotebook('N');
     const page = createPage(notebook.id, 'P');

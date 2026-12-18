@@ -191,7 +191,7 @@ describe('Showcase Trace program frames', () => {
       expect(createBitmap).not.toHaveBeenCalled();
       expect(OffscreenCanvasMock).not.toHaveBeenCalled();
       expect(createObjectURL).toHaveBeenCalledTimes(1);
-      expect((createObjectURL.mock.calls[0][0] as Blob).type).toContain(
+      expect(((createObjectURL.mock.calls[0] as unknown[])?.[0] as Blob).type).toContain(
         'image/svg+xml',
       );
       expect(image.src).toBe('blob:trace-frame');

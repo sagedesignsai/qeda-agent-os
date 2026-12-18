@@ -101,6 +101,7 @@ import {
   getStudioCapability,
 } from './capability-simple-tools.js';
 import { createMotionCapabilityTool } from './motion-capability-tool.js';
+import { createLoadSkillTool } from '../ai/skills.js';
 
 /**
  * Showcase Studio's editing verbs, as the union exposes them.
@@ -153,6 +154,7 @@ export const allTools = {
   getMusicCapability,
   getCorrespondenceCapability,
   getMotionCapability: createMotionCapabilityTool(),
+  loadSkill: createLoadSkillTool('chat-research'),
   // Registry-driven routing out of a surface whose job is planning, not making.
   // The Focus Copilot holds this; chat keeps its named handoffs below.
   openWorkspace: createOpenWorkspaceTool(),
@@ -187,23 +189,11 @@ export const allTools = {
 // `CHAT_TOOL_NAMES` is the contract. The test suite fails if a name is missing
 // from `allTools` or unclassified in `desktopToolPolicies`.
 
-/** Ring 1 — application knowledge + navigation. */
+/** Ring 1 — application knowledge. */
 const CHAT_RING_APP_KNOWLEDGE = [
   'queryAppKnowledge',
   'getModuleDetails',
-  'navigatePage',
-  'getActiveRoute',
-  // Read-only domain knowledge: the detail behind the app index.
-  //
-  // getMotionCapability is deliberately absent. It returns the full engine
-  // manifest plus the binding contract (~200 KB); the Motion Copilot calls it
-  // once in its own context. In chat that payload would consume the window
-  // before any work began, so chat answers Motion questions from
-  // getModuleDetails('motion') and routes the deep work to /motion.
-  'getStudioCapability',
-  'getDocumentCapability',
-  'getMusicCapability',
-  'getCorrespondenceCapability',
+  'loadSkill',
 ] as const;
 
 /** Ring 2 — the user's context: projects, tasks, reads, and cross-surface discovery. */
@@ -214,10 +204,10 @@ const CHAT_RING_CONTEXT = [
   'getTask',
   'getFocusStats',
   'listBlocks',
-  'createProject',
   'createTask',
   'createTasks',
   'addSteps',
+  'completeStep',
   'updateTask',
   'completeTask',
   'deleteTask',
@@ -237,27 +227,27 @@ const CHAT_RING_CONTEXT = [
   'findPages',
   'relatedPages',
   'searchDocs',
-  'listIndexed',
   'storeProjectMemory',
   'searchProjectMemory',
   'listProjectMemories',
+  'forgetProjectMemory',
   // Cross-surface discovery: what already exists on this project.
   'listStudioTakes',
+  'getTakeDetails',
   'listDocuments',
   'listResearchRuns',
+  'getResearchTrace',
   'listTerminalSessions',
+  'readTerminalTranscript',
   'listSoundLabSessions',
   'listKnowledgePages',
   'listCodeProjects',
   'listChatSessions',
   'listMotionProjects',
+  'getMotionProject',
   'listTraceProjects',
+  'getTraceProject',
   'listPresenceBatches',
-  // Visual review of a render the user points at (read-only).
-  'analyzeViewport',
-  'scorePreview',
-  'validateComposition',
-  'checkConsistency',
   // Planning surface for long turns.
   'createPlan',
   'updatePlanItem',
@@ -271,41 +261,29 @@ const CHAT_RING_RESEARCH = [
   'scrapePage',
   'libraryDocs',
   'findImages',
-  // Shared specialist: logos, icons, illustrations, diagrams, charts, patterns,
-  // and decorations as validated SVG with editable Trace layers and asset URLs.
-  'generateVectorGraphic',
-  'textToSpeech',
-  'transcribeAudio',
   'searchImages',
   'searchScholar',
   'searchPatents',
   'downloadResource',
+  'generateGraphic',
   // Notebooks, pages, and the deep-research chain.
   'createNotebook',
+  'updateNotebook',
+  'deleteNotebook',
   'writeNotebook',
   'writePage',
+  'updatePage',
+  'deletePage',
   'appendToPage',
+  'listPageVersions',
+  'restorePageVersion',
   'startResearchRun',
   'recordSource',
   'recordEvidence',
   'completeResearchRun',
-  // Document Studio blocks.
-  'createDocument',
+  // Read-only document inspectors.
   'readDocument',
   'getDocumentOutline',
-  'appendBlocks',
-  'insertBlocksAt',
-  'replaceBlock',
-] as const;
-
-/** Ring 4 — delegation to the surface that owns the deep work. */
-const CHAT_RING_DELEGATION = [
-  'focusPlan',
-  'studioEdit',
-  'correspondenceDraft',
-  'motionEdit',
-  'traceEdit',
-  'presenceCoach',
 ] as const;
 
 /** The chat agent's tool set, by name. The single readable contract. */
@@ -313,7 +291,6 @@ export const CHAT_TOOL_NAMES: readonly string[] = [
   ...CHAT_RING_APP_KNOWLEDGE,
   ...CHAT_RING_CONTEXT,
   ...CHAT_RING_RESEARCH,
-  ...CHAT_RING_DELEGATION,
 ];
 
 /** Names in `CHAT_TOOL_NAMES` that no registered group provides. */

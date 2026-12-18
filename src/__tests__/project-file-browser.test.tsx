@@ -99,6 +99,7 @@ const rootsInfo: ProjectFileRootsInfo = {
     repo: 1,
     'code-project': 0,
     assets: 0,
+    graphics: 0,
     'studio-take': 1,
     attachment: 0,
     'research-file': 0,

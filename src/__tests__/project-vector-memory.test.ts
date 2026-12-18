@@ -73,4 +73,23 @@ describe('Project Vector Memory and Scoped RAG', () => {
     expect(memoriesB).toHaveLength(1);
     expect(memoriesB[0].content).toBe('Memory B');
   });
+
+  it('redacts credentials from legacy memory before prompt context can surface it', () => {
+    const project = createProject({ name: 'Legacy Secret Project' });
+    const secret = 'sk-1234567890abcdefghijklmnop';
+    db.prepare(
+      'INSERT INTO chunks (id, file_path, chunk_index, content, project_id) VALUES (?, ?, ?, ?, ?)',
+    ).run(
+      'legacy-secret',
+      `project-memory://${project.id}/legacy`,
+      0,
+      `Use provider key ${secret} for deployment`,
+      project.id,
+    );
+
+    const memories = getRecentProjectMemories(project.id);
+    expect(memories[0].content).not.toContain(secret);
+    expect(memories[0].content).toContain('[REDACTED]');
+    expect(renderProjectContext({ projectId: project.id })).not.toContain(secret);
+  });
 });

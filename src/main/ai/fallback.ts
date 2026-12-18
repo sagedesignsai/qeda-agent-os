@@ -95,7 +95,14 @@ export async function buildModelChain({
     used.add(activeProvider);
   }
 
-  for (const provider of PROVIDERS) {
+  // NVIDIA Kimi is the preferred first fallback. Keep this preference local to
+  // failover so registry order still controls the app's normal default choice.
+  const fallbackProviders = [
+    ...PROVIDERS.filter((provider) => provider.id === 'nvidia'),
+    ...PROVIDERS.filter((provider) => provider.id !== 'nvidia'),
+  ];
+
+  for (const provider of fallbackProviders) {
     if (chain.length >= maxAttempts) break;
     if (used.has(provider.id)) continue;
     if (!isConfigured(provider.id)) continue;

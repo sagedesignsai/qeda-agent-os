@@ -48,11 +48,11 @@ describe('user-managed skills', () => {
       }),
     ]);
     expect(getSkill('trace-direction').skillMarkdown).toContain('Plan the movement');
-    const definition = createLoadSkillTool('trace') as { execute: (input: { id: string }) => Promise<unknown> };
+    const definition = createLoadSkillTool('trace') as unknown as { execute: (input: { id: string }) => Promise<unknown> };
     await expect(definition.execute({ id: 'trace-direction' })).resolves.toEqual(
       expect.objectContaining({ id: 'trace-direction' }),
     );
-    const denied = createLoadSkillTool('motion') as { execute: (input: { id: string }) => Promise<unknown> };
+    const denied = createLoadSkillTool('motion') as unknown as { execute: (input: { id: string }) => Promise<unknown> };
     await expect(denied.execute({ id: 'trace-direction' })).resolves.toEqual(
       { error: 'Skill is not enabled for this copilot.' },
     );
@@ -92,7 +92,7 @@ describe('user-managed skills', () => {
     ]);
     expect(getSkillResource('qeda-starter', 'references/guide.md')).toBe('guide text');
     expect(() => saveSkill({ id: 'qeda-starter', markdown })).toThrow(/read-only/);
-    const definition = createLoadSkillTool('trace') as { execute: (input: { id: string; resource?: string }) => Promise<unknown> };
+    const definition = createLoadSkillTool('trace') as unknown as { execute: (input: { id: string; resource?: string }) => Promise<unknown> };
     await expect(definition.execute({ id: 'qeda-starter', resource: 'references/guide.md' })).resolves.toEqual(
       expect.objectContaining({ content: 'guide text' }),
     );

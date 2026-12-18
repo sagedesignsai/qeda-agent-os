@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ChatContext, Notebook, Page, Task } from '@/main/ipc/channels';
+import type { ProjectFileEntry, ProjectFileListResult } from '@/lib/project-files';
 import {
   Popover,
   PopoverContent,
@@ -24,6 +25,9 @@ import {
   CheckSquareIcon,
   ListTodoIcon,
   CheckIcon,
+  ImageIcon,
+  GlobeIcon,
+  FolderIcon,
 } from 'lucide-react';
 
 interface ChatContextPickerProps {
@@ -37,6 +41,7 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
   const [pages, setPages] = useState<Page[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [projectFiles, setProjectFiles] = useState<ProjectFileEntry[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -49,7 +54,19 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
       .invoke<Task[]>('tasks:list')
       .then((data) => setTasks((data ?? []).filter((t) => t.status !== 'done')))
       .catch(() => setTasks([]));
-  }, [open]);
+
+    if (value?.projectId) {
+      void window.electron.ipc
+        .invoke<ProjectFileListResult>('project-files:list', {
+          projectId: value.projectId,
+          limit: 60,
+        })
+        .then((res) => setProjectFiles(res?.files ?? []))
+        .catch(() => setProjectFiles([]));
+    } else {
+      setProjectFiles([]);
+    }
+  }, [open, value?.projectId]);
 
   // Load pages for the selected notebook (or the notebook of a bound page).
   useEffect(() => {
@@ -72,6 +89,7 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
       .catch(() => setActiveTask(null));
   }, [value?.taskId]);
 
+  const attachmentCount = value?.attachments?.length ?? 0;
   const label = value
     ? value.taskId
       ? activeTask
@@ -81,8 +99,39 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
         ? 'Page context'
         : value.notebookId
           ? 'Notebook context'
-          : 'Context'
+          : attachmentCount > 0
+            ? `${attachmentCount} attached`
+            : 'Context'
     : 'No context';
+
+  const toggleAttachment = (
+    file: ProjectFileEntry,
+    kind: 'file' | 'web-asset' | 'graphic',
+  ) => {
+    const current = value?.attachments ?? [];
+    const exists = current.some((a) => a.id === file.id);
+    const next = exists
+      ? current.filter((a) => a.id !== file.id)
+      : [
+          ...current,
+          {
+            id: file.id,
+            kind,
+            label: file.name,
+            path: file.path,
+          },
+        ];
+    onChange({
+      ...(value ?? {}),
+      attachments: next.length > 0 ? next : undefined,
+    });
+  };
+
+  const webAssets = projectFiles.filter((f) => f.primarySource === 'assets').slice(0, 8);
+  const graphics = projectFiles.filter((f) => f.primarySource === 'graphics').slice(0, 8);
+  const repoFiles = projectFiles
+    .filter((f) => f.primarySource === 'repo' || f.primarySource === 'code-project')
+    .slice(0, 10);
 
   return (
     <div className="ml-1 flex items-center gap-0.5">
@@ -172,7 +221,13 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
                     <button
                       type="button"
                       className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-accent"
-                      onClick={() => onChange({ notebookId: notebook.id })}
+                      onClick={() =>
+                        onChange({
+                          ...(value ?? {}),
+                          notebookId: notebook.id,
+                          pageId: undefined,
+                        })
+                      }
                     >
                       <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="flex-1 truncate">{notebook.title}</span>
@@ -187,7 +242,12 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
                             key={page.id}
                             type="button"
                             className="flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-[11px] hover:bg-accent"
-                            onClick={() => onChange({ pageId: page.id })}
+                            onClick={() =>
+                              onChange({
+                                ...(value ?? {}),
+                                pageId: page.id,
+                              })
+                            }
                           >
                             <FileTextIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
                             <span className="flex-1 truncate">
@@ -205,6 +265,85 @@ export function ChatContextPicker({ value, onChange }: ChatContextPickerProps) {
               </div>
             )}
           </div>
+
+          {value?.projectId && (
+            <>
+              {graphics.length > 0 && (
+                <div className="mt-2 border-t pt-1.5">
+                  <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <ImageIcon className="h-3 w-3 text-violet-400" /> Graphics & Illustrations
+                  </div>
+                  <div className="max-h-28 space-y-0.5 overflow-y-auto">
+                    {graphics.map((f) => {
+                      const attached = value.attachments?.some((a) => a.id === f.id);
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] hover:bg-accent"
+                          onClick={() => toggleAttachment(f, 'graphic')}
+                        >
+                          <ImageIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          <span className="flex-1 truncate">{f.name}</span>
+                          {attached && <CheckIcon className="h-3 w-3 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {webAssets.length > 0 && (
+                <div className="mt-2 border-t pt-1.5">
+                  <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <GlobeIcon className="h-3 w-3 text-sky-400" /> Web Assets / Downloads
+                  </div>
+                  <div className="max-h-28 space-y-0.5 overflow-y-auto">
+                    {webAssets.map((f) => {
+                      const attached = value.attachments?.some((a) => a.id === f.id);
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] hover:bg-accent"
+                          onClick={() => toggleAttachment(f, 'web-asset')}
+                        >
+                          <GlobeIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          <span className="flex-1 truncate">{f.name}</span>
+                          {attached && <CheckIcon className="h-3 w-3 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {repoFiles.length > 0 && (
+                <div className="mt-2 border-t pt-1.5">
+                  <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <FolderIcon className="h-3 w-3 text-emerald-400" /> Project Files
+                  </div>
+                  <div className="max-h-28 space-y-0.5 overflow-y-auto">
+                    {repoFiles.map((f) => {
+                      const attached = value.attachments?.some((a) => a.id === f.id);
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] hover:bg-accent"
+                          onClick={() => toggleAttachment(f, 'file')}
+                        >
+                          <FileTextIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          <span className="flex-1 truncate">{f.name}</span>
+                          {attached && <CheckIcon className="h-3 w-3 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
 
           {value && (
             <Button

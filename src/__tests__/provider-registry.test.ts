@@ -55,6 +55,17 @@ describe('provider registry', () => {
     expect(getProvider('nope')).toBeUndefined();
   });
 
+  it('configures NVIDIA NIM with Kimi K3.1 Pro as its suggested model', () => {
+    expect(getProvider('nvidia')).toMatchObject({
+      baseURL: 'https://integrate.api.nvidia.com/v1',
+      apiKeyEnvs: expect.arrayContaining(['NVIDIA_API_KEY']),
+      freeModels: expect.arrayContaining(['moonshotai/kimi-k3.1-pro']),
+    });
+    expect(getProvider('nvidia')?.freeModels?.[0]).toBe(
+      'moonshotai/kimi-k3.1-pro',
+    );
+  });
+
   it('registers OpenCode Zen with no curated free models', () => {
     const zen = getProvider('opencode');
     expect(zen?.baseURL).toBe('https://opencode.ai/zen/v1');

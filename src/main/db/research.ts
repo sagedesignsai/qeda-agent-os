@@ -77,18 +77,19 @@ export interface CreateResearchRunInput {
   sessionId?: string | null;
   pageId?: string | null;
   notebookId?: string | null;
+  projectId?: string | null;
 }
 
 export function createResearchRun(input: CreateResearchRunInput): ResearchRun {
   const db = getDb();
   const id = randomUUID();
-  // Resolved, not accepted as an argument: the run belongs to whichever project
-  // owns the notebook or page it investigates, so it can never be filed
-  // somewhere its own subject does not live.
-  const projectId = resolveKnowledgeProjectId({
-    notebookId: input.notebookId,
-    pageId: input.pageId,
-  });
+  const projectId =
+    resolveKnowledgeProjectId({
+      notebookId: input.notebookId,
+      pageId: input.pageId,
+    }) ??
+    input.projectId ??
+    null;
   db.prepare(
     `INSERT INTO research_runs (id, session_id, page_id, notebook_id, project_id, question)
      VALUES (?, ?, ?, ?, ?, ?)`,
@@ -113,7 +114,7 @@ export function getResearchRun(id: string): ResearchRun | undefined {
 
 export function updateResearchRun(
   id: string,
-  patch: { status?: ResearchRunStatus; report?: string },
+  patch: { status?: ResearchRunStatus; report?: string; pageId?: string | null },
 ): void {
   const fields: string[] = [];
   const values: unknown[] = [];
@@ -121,6 +122,8 @@ export function updateResearchRun(
     (fields.push('status = ?'), values.push(patch.status));
   if (patch.report !== undefined)
     (fields.push('report = ?'), values.push(patch.report));
+  if (patch.pageId !== undefined)
+    (fields.push('page_id = ?'), values.push(patch.pageId));
   if (fields.length === 0) return;
   values.push(id);
   getDb()

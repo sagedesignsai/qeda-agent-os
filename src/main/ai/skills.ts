@@ -16,6 +16,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 
 export const SKILL_COPILOTS = [
+  'chat-research',
   'trace',
   'motion',
   'studio-edit',

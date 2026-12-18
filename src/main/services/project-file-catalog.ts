@@ -142,9 +142,16 @@ export function resolveProjectFileRoots(
 
   push({
     key: 'assets',
-    label: 'Project assets',
+    label: 'Web Assets & Downloads',
     type: 'assets',
     path: assetsRoot,
+  });
+
+  push({
+    key: 'graphics',
+    label: 'Graphics & Illustrations',
+    type: 'graphics',
+    path: path.join(path.dirname(assetsRoot), 'graphics'),
   });
 
   // Studio keeps its own media beside the assets folder; exposing it here lets
@@ -391,7 +398,9 @@ async function statFiles(
       ? 'repo'
       : root.type === 'code-project'
         ? 'code-project'
-        : 'assets';
+        : root.type === 'graphics'
+          ? 'graphics'
+          : 'assets';
 
   const files: ScannedProjectFile[] = [];
   let next = 0;

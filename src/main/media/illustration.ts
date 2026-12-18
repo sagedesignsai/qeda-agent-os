@@ -13,6 +13,7 @@ import { app } from 'electron';
 import { serveFileRequest } from './http.js';
 
 const FILE_NAME_PATTERN = /^[A-Za-z0-9_-]+\.(png|svg)$/;
+const PROJECT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 export async function serveIllustration(request: Request): Promise<Response> {
   let segments: string[];
@@ -23,6 +24,20 @@ export async function serveIllustration(request: Request): Promise<Response> {
       .map((part) => decodeURIComponent(part));
   } catch {
     return new Response(null, { status: 400 });
+  }
+
+  if (
+    segments.length === 3 &&
+    segments[0] === 'project' &&
+    PROJECT_ID_PATTERN.test(segments[1] ?? '') &&
+    FILE_NAME_PATTERN.test(segments[2] ?? '')
+  ) {
+    const root = path.join(app.getPath('userData'), 'projects', segments[1], 'graphics');
+    const filePath = path.join(root, segments[2]);
+    if (!filePath.startsWith(root + path.sep)) {
+      return new Response(null, { status: 404 });
+    }
+    return serveFileRequest(request, filePath);
   }
 
   const [filename] = segments;

@@ -38,7 +38,6 @@ import {
   desktopToolPolicies,
   missingChatTools,
 } from '../main/tools/index';
-import { documentDrafterToolPolicies } from '../main/tools/policies/drafter';
 import { studioToolPolicies } from '../main/tools/policies/studio';
 import { copilotTools } from '../main/ai/task-copilot-agent';
 
@@ -57,7 +56,9 @@ import { copilotTools } from '../main/ai/task-copilot-agent';
 // Chat and Focus share the `getProjectBrief` subagent, which replaces the
 // separate project-context, git and grep tools. The desktop union drops those
 // old entries too.
-const CEILING = { chat: 90, all: 174, copilot: 52 } as const;
+// The union now includes Chat's scoped skill loader, project graphics, and the
+// read-only artifact inspectors introduced by the surface charter.
+const CEILING = { chat: 90, all: 190, copilot: 52 } as const;
 
 // The policy reads the process-wide mode lazily. These tests pin it to the
 // default so a mode test can never leak into the classification assertions.
@@ -253,13 +254,12 @@ describe('§5.2 exhaustiveness — every exposed tool is classified', () => {
     expect(drift.stale).toEqual([]);
   });
 
-  it('classifies the shared document tools the same way for chat and the drafter', () => {
-    // The chat agent and the standalone Document Drafter call the SAME six
-    // tools. If they disagreed, the same edit would gate in one surface and not
-    // the other, which is exactly the drift this module exists to prevent.
-    for (const [name, policy] of Object.entries(documentDrafterToolPolicies)) {
-      expect(chatToolPolicies[name]?.capability).toBe(policy.capability);
+  it('keeps Chat/Research out of document drafting tools', () => {
+    for (const name of ['createDocument', 'appendBlocks', 'insertBlocksAt', 'replaceBlock']) {
+      expect(chatTools).not.toHaveProperty(name);
     }
+    expect(chatTools).toHaveProperty('readDocument');
+    expect(chatTools).toHaveProperty('getDocumentOutline');
   });
 });
 
@@ -302,13 +302,10 @@ describe('behaviour preserved from the previous hand-maintained policies', () =>
 
   it('still lets the chat agent run its metered tools without prompting', () => {
     // The `cost` override: a user in a direct chat is present for the call, and
-    // gating every image/speech call would be noise rather than safety.
+    // gating metered research/asset calls would be noise rather than safety.
     const chatGate = createApprovalPolicy(chatToolPolicies);
     for (const name of [
       'findImages',
-      'textToSpeech',
-      'transcribeAudio',
-      'searchImages',
       'downloadResource',
     ]) {
       expect(chatGate({ toolCall: { toolName: name } })).toBe('not-applicable');
@@ -424,15 +421,21 @@ describe('chat tool scope — the four-ring contract', () => {
     }
   });
 
-  it('still answers product questions from the knowledgebase', () => {
+  it('answers product questions and can load its scoped skills', () => {
     expect(chatTools).toHaveProperty('queryAppKnowledge');
     expect(chatTools).toHaveProperty('getModuleDetails');
-    expect(chatTools).toHaveProperty('getStudioCapability');
-    expect(chatTools).toHaveProperty('getDocumentCapability');
-    expect(chatTools).toHaveProperty('navigatePage');
+    expect(chatTools).toHaveProperty('loadSkill');
+    expect(chatToolPolicies.loadSkill?.capability).toBe('read');
+    expect(
+      createApprovalPolicy(chatToolPolicies)({
+        toolCall: { toolName: 'loadSkill' },
+      }),
+    ).toBe('not-applicable');
+    expect(chatTools).not.toHaveProperty('navigatePage');
+    expect(chatTools).not.toHaveProperty('getStudioCapability');
   });
 
-  it('still owns research, notebooks, documents and delegation', () => {
+  it('owns research and notebooks without document drafting or delegation', () => {
     for (const name of [
       'startResearchRun',
       'recordSource',
@@ -440,13 +443,21 @@ describe('chat tool scope — the four-ring contract', () => {
       'completeResearchRun',
       'createNotebook',
       'writeNotebook',
+    ]) {
+      expect(chatTools).toHaveProperty(name);
+    }
+    for (const name of [
       'createDocument',
       'appendBlocks',
       'focusPlan',
       'studioEdit',
       'correspondenceDraft',
+      'motionEdit',
+      'traceEdit',
+      'presenceCoach',
+      'openWorkspace',
     ]) {
-      expect(chatTools).toHaveProperty(name);
+      expect(chatTools).not.toHaveProperty(name);
     }
   });
 

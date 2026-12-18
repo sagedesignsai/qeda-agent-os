@@ -542,7 +542,6 @@ export function restoreVersion(versionId: string): Page | undefined {
   savePageBlocks(version.page_id, blocks, {
     title: version.title,
     versionOrigin: 'restore',
-    skipVersion: true, // the snapshot itself is the record of this change
   });
   return page;
 }

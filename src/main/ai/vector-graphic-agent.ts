@@ -722,7 +722,7 @@ export function createVectorGraphicSubagentTool(
         await store.saveProject(
           targetId,
           result.project,
-          ...(revision !== undefined ? { expectedRevision: revision } : {}),
+          revision !== undefined ? { expectedRevision: revision } : undefined,
         );
         (opts.broadcastChanged ?? broadcastTraceChangedDefault)();
 

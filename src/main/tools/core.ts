@@ -229,8 +229,76 @@ export const coreVisionTools = {
   ...visionTools,
 };
 
+export const generateGraphicTool = tool({
+  description:
+    'Save a validated, code-generated SVG graphic and rendered PNG raster illustration directly into the project directory (userData/projects/<projectId>/graphics) without creating a Trace project.',
+  inputSchema: z.object({
+    projectId: z.string().optional().describe('Target project ID (defaults to inbox).'),
+    title: z.string().describe('Short title for the graphic.'),
+    kind: z
+      .enum(['illustration', 'diagram', 'chart', 'icon', 'pattern'])
+      .optional()
+      .default('illustration')
+      .describe('Type of graphic.'),
+    svg: z.string().describe('Valid, self-contained SVG markup (<svg ...>...</svg>).'),
+    filename: z.string().optional().describe('Optional base filename (without extension).'),
+    width: z.number().int().min(64).max(4096).optional().default(1200).describe('Raster PNG width in pixels.'),
+  }),
+  execute: async ({ projectId, title, kind, svg, filename, width }) => {
+    try {
+      const fs = require('node:fs') as typeof import('node:fs');
+      const path = require('node:path') as typeof import('node:path');
+      const { app } = require('electron') as typeof import('electron');
+
+      const cleanSvg = sanitizeSvg(svg);
+      const rawPid = (projectId || 'inbox').trim();
+      if (!/^[a-zA-Z0-9_-]+$/.test(rawPid)) {
+        return { success: false, error: 'Invalid projectId.' };
+      }
+      const safePid = rawPid;
+
+      const projectsRoot = path.resolve(app.getPath('userData'), 'projects');
+      const dir = path.resolve(projectsRoot, safePid, 'graphics');
+      if (!dir.startsWith(projectsRoot + path.sep)) {
+        return { success: false, error: 'Path traversal rejected.' };
+      }
+      fs.mkdirSync(dir, { recursive: true });
+
+      const base =
+        (filename || title)
+          .toLowerCase()
+          .replace(/[^a-z0-9-_]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 60) || 'graphic';
+      const stamp = Date.now();
+      const svgPath = path.join(dir, `${base}-${stamp}.svg`);
+      const pngPath = path.join(dir, `${base}-${stamp}.png`);
+
+      fs.writeFileSync(svgPath, cleanSvg, 'utf8');
+      await sharp(Buffer.from(cleanSvg, 'utf8'))
+        .resize({ width, withoutEnlargement: false })
+        .png()
+        .toFile(pngPath);
+
+      return {
+        success: true,
+        projectId: safePid,
+        title,
+        kind,
+        svgPath,
+        pngPath,
+        assetUrl: `qeda-media://illustration/project/${safePid}/${path.basename(svgPath)}`,
+        pngUrl: `qeda-media://illustration/project/${safePid}/${path.basename(pngPath)}`,
+      };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
 export const coreVectorGraphicTools = {
   generateVectorGraphic: createVectorGraphicSubagentTool(),
+  generateGraphic: generateGraphicTool,
 };
 
 export const coreAgentTools = {

@@ -1615,6 +1615,8 @@ export const SPECIALIZED_TOOLS = new Set([
   'recordSource',
   'recordEvidence',
   'completeResearchRun',
+  'generateGraphic',
+  'readTerminalTranscript',
 ]);
 
 /**
@@ -1682,6 +1684,48 @@ export function renderSpecializedTool(
       // Nothing to draw without a citation list; fall back to the raw card.
       return asArray(data.citations).length > 0 ? (
         <ResearchCitationsCard output={data} />
+      ) : null;
+    case 'generateGraphic':
+      return data.success ? (
+        <div className="space-y-2 rounded-lg border bg-card/50 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium">{String(data.title ?? 'Generated graphic')}</span>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+              {String(data.kind ?? 'illustration')}
+            </span>
+          </div>
+          {typeof data.pngUrl === 'string' ? (
+            <img
+              src={data.pngUrl}
+              alt={String(data.title ?? 'Generated graphic')}
+              className="max-h-64 w-full rounded border bg-background object-contain"
+            />
+          ) : typeof data.assetUrl === 'string' ? (
+            <img
+              src={data.assetUrl}
+              alt={String(data.title ?? 'Generated graphic')}
+              className="max-h-64 w-full rounded border bg-background object-contain"
+            />
+          ) : null}
+          {typeof data.svgPath === 'string' && (
+            <p className="truncate text-[10px] text-muted-foreground">{data.svgPath}</p>
+          )}
+        </div>
+      ) : null;
+    case 'readTerminalTranscript':
+      return Array.isArray(data.blocks) ? (
+        <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-lg border bg-muted/30 p-2.5 font-mono text-[11px]">
+          {(data.blocks as Array<Record<string, unknown>>).map((b, i) => (
+            <div key={String(b.id ?? i)} className="border-b border-border/40 pb-1 last:border-0">
+              <div className="font-semibold text-foreground">$ {String(b.command ?? '')}</div>
+              {typeof b.output === 'string' && b.output.trim() && (
+                <pre className="mt-0.5 whitespace-pre-wrap text-[10px] text-muted-foreground">
+                  {b.output.slice(0, 600)}
+                </pre>
+              )}
+            </div>
+          ))}
+        </div>
       ) : null;
     case 'advancedSearch':
       return <SearchResultsCard output={data} />;

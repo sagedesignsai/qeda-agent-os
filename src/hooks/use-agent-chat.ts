@@ -462,28 +462,35 @@ export function useAgentChat({
 
   // ── Turn runner ───────────────────────────────────────────────────────────
 
-  const runTurn = useCallback(() => {
-    setError(undefined);
-    setFallbackNotice(undefined);
-    setStatus('streaming');
-    streamingRef.current = true;
-    window.electron.ipc
-      .invoke(transport.invokeChannel, {
-        sessionId: sessionIdRef.current,
-        messages: messagesRef.current,
-        context: resolveContextRef.current
-          ? { ...contextRef.current, ...resolveContextRef.current() }
-          : contextRef.current,
-        // Omitted entirely when unset, so main's heuristic stays the fallback.
-        ...(intentRef.current ? { intent: intentRef.current } : {}),
-      })
-      .catch(failTurn);
-  }, [failTurn, transport.invokeChannel]);
+  const runTurn = useCallback(
+    (contextOverride?: Partial<NonNullable<UseAgentChatOptions['context']>>) => {
+      setError(undefined);
+      setFallbackNotice(undefined);
+      setStatus('streaming');
+      streamingRef.current = true;
+      const context = resolveContextRef.current
+        ? { ...contextRef.current, ...resolveContextRef.current() }
+        : contextRef.current;
+      window.electron.ipc
+        .invoke(transport.invokeChannel, {
+          sessionId: sessionIdRef.current,
+          messages: messagesRef.current,
+          context: contextOverride ? { ...context, ...contextOverride } : context,
+          // Omitted entirely when unset, so main's heuristic stays the fallback.
+          ...(intentRef.current ? { intent: intentRef.current } : {}),
+        })
+        .catch(failTurn);
+    },
+    [failTurn, transport.invokeChannel],
+  );
 
   // ── Send a new user message ───────────────────────────────────────────────
 
   const sendMessage = useCallback(
-    (text: string) => {
+    (
+      text: string,
+      contextOverride?: Partial<NonNullable<UseAgentChatOptions['context']>>,
+    ) => {
       if (streamingRef.current || !text.trim()) return;
 
       const userMessage = {
@@ -493,7 +500,7 @@ export function useAgentChat({
       } as UIMessage;
 
       commitMessages((prev) => [...prev, userMessage]);
-      runTurn();
+      runTurn(contextOverride);
     },
     [commitMessages, runTurn],
   );

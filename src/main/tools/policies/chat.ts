@@ -88,6 +88,7 @@ export const desktopToolPolicies: ToolPolicyMap = {
   storeProjectMemory: t('write-local'),
   searchProjectMemory: t('read'),
   listProjectMemories: t('read'),
+  forgetProjectMemory: t('destructive'),
 
   // ── Web / services ─────────────────────────────────────────────────────────
   webSearch: t('network'),
@@ -112,6 +113,7 @@ export const desktopToolPolicies: ToolPolicyMap = {
     'not-applicable',
     'Auto-approved when downloading non-executable media/assets into the project directory.',
   ),
+  generateGraphic: t('write-local'),
 
   // ── Workspace ──────────────────────────────────────────────────────────────
   listPages: t('read'),
@@ -119,13 +121,23 @@ export const desktopToolPolicies: ToolPolicyMap = {
   findPages: t('read'),
   relatedPages: t('read'),
   createNotebook: t('write-local'),
+  updateNotebook: t('write-local'),
+  deleteNotebook: t('destructive'),
   writeNotebook: t('write-local'),
   writePage: t('write-local'),
+  updatePage: t('write-local'),
+  deletePage: t('destructive'),
   appendToPage: t('write-local'),
+  listPageVersions: t('read'),
+  restorePageVersion: t('destructive'),
   startResearchRun: t('write-local'),
   recordSource: t('write-local'),
   recordEvidence: t('write-local'),
   completeResearchRun: t('write-local'),
+  getResearchTrace: t('read'),
+  readTerminalTranscript: t('read'),
+  getMotionProject: t('read'),
+  getTraceProject: t('read'),
 
   // ── Task management (tools/tasks.ts) ───────────────────────────────────────
   // The chat agent can now read tasks and create / complete them so it can
@@ -177,6 +189,7 @@ export const desktopToolPolicies: ToolPolicyMap = {
   // network, no cost — the index chat is built around.
   queryAppKnowledge: t('read'),
   getModuleDetails: t('read'),
+  loadSkill: t('read'),
   // Registry-driven routing held by the Focus Copilot, not chat. It is in the
   // union so the Tools page can execute it; it performs no edit, so it is read.
   openWorkspace: t('read'),

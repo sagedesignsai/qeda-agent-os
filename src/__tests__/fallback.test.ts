@@ -70,6 +70,21 @@ describe('buildModelChain', () => {
     });
   });
 
+  it('tries NVIDIA Kimi K3.1 Pro before Groq as the first fallback', async () => {
+    const chain = await buildModelChain({
+      activeProvider: 'cohere',
+      activeModel: 'command-a',
+      isConfigured: (id) => id === 'nvidia' || id === 'groq',
+      maxAttempts: 3,
+    });
+
+    expect(chain).toEqual([
+      { providerId: 'cohere', modelId: 'command-a' },
+      { providerId: 'nvidia', modelId: 'moonshotai/kimi-k3.1-pro' },
+      { providerId: 'groq', modelId: 'openai/gpt-oss-120b' },
+    ]);
+  });
+
   it('caps the number of attempts', async () => {
     const chain = await buildModelChain({
       activeProvider: 'openrouter',

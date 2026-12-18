@@ -110,7 +110,12 @@ export const PROVIDERS: ProviderConfig[] = [
     baseURL: 'https://integrate.api.nvidia.com/v1',
     apiKeyEnvs: ['NVIDIA_API_KEY', 'NVIDIA_NIM_API_KEY'],
     supportsEmbeddings: true,
-    freeModels: ['moonshotai/kimi-k2.6', 'z-ai/glm-5.2', 'openai/gpt-oss-120b'],
+    freeModels: [
+      'moonshotai/kimi-k3.1-pro',
+      'moonshotai/kimi-k2.6',
+      'z-ai/glm-5.2',
+      'openai/gpt-oss-120b',
+    ],
     note: 'Hosted open-weight models with free credits and a low default rate limit.',
     modelContextWindows: {
       'moonshotai/kimi-k2.6': 128000,

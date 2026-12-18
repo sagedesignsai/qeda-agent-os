@@ -16,6 +16,7 @@ import {
   isRetryableProviderError,
 } from '../../ai/fallback';
 import { prepareModelMessages } from '../../ai/messages';
+import { appendAttachmentsToLastUserMessage } from '../../ai/chat-attachments';
 import { resolveModelChain } from '../../ai/provider';
 import { getChatGPTErrorAction } from '../../ai/chatgpt-errors';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../channels';
 import { getAgent, detectMode } from '../agent-runtime';
 import { captureUsage } from '../../ai/usage-capture';
+import { upsertConversationSummaryMemory } from '../../tools/rag';
 import { checkContextWindow, estimateContextTokens } from '../../ai/context-checker';
 import { getDb } from '../../db/client';
 
@@ -88,7 +90,11 @@ export function registerAgentChatHandlers({
       try {
         // Convert UIMessages to model messages once and reuse them for every
         // attempt – sanitizing reasoning parts so providers like Groq do not reject them.
-        const modelMessages = await prepareModelMessages(messages);
+        const baseModelMessages = await prepareModelMessages(messages);
+        const modelMessages = appendAttachmentsToLastUserMessage(
+          baseModelMessages,
+          context?.attachments,
+        );
 
         // A declared intent always wins. The heuristic stays as the fallback
         // for free-form chat, where nothing knows the mode but the wording.
@@ -176,6 +182,7 @@ export function registerAgentChatHandlers({
             // `fullStream` reports provider failures as an `error` part rather
             // than throwing, so capture it and let the catch block decide.
             let streamError: unknown;
+            let assistantText = '';
             for await (const chunk of result.fullStream) {
               if (mainWindow.isDestroyed()) return;
               if (abortController.signal.aborted) {
@@ -186,6 +193,9 @@ export function registerAgentChatHandlers({
                 streamError = chunk.error;
                 break;
               }
+              if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
+                assistantText += chunk.text;
+              }
               if (isOutputChunk(chunk?.type)) emitted = true;
               mainWindow.webContents.send(
                 'agent:stream-chunk',
@@ -194,6 +204,23 @@ export function registerAgentChatHandlers({
             }
 
             if (streamError) throw streamError;
+
+            if (context?.projectId && emitted && assistantText.trim()) {
+              const lastUser = [...messages]
+                .reverse()
+                .find((m) => m.role === 'user');
+              const userText =
+                lastUser?.parts
+                  ?.filter((p: any) => p?.type === 'text' && typeof p.text === 'string')
+                  .map((p: any) => p.text)
+                  .join(' ') ?? '';
+              const summary = `User: ${userText.slice(0, 300)} | Assistant: ${assistantText.slice(0, 600)}`;
+              void upsertConversationSummaryMemory({
+                projectId: context.projectId,
+                sessionId,
+                summary,
+              }).catch(() => {});
+            }
 
             // Capture usage data from the stream result
             const turnNumber = messages.length;

@@ -218,6 +218,35 @@ function getFriendlyToolSummary(
     case 'completeResearchRun':
       title = 'Finalizing research run';
       break;
+    case 'getResearchTrace':
+      title = 'Reading research audit trail';
+      break;
+    case 'generateGraphic': {
+      const t = typeof input.title === 'string' ? input.title : '';
+      title = t ? `Generated graphic: ${t}` : 'Generated graphic';
+      break;
+    }
+    case 'updatePage':
+      title = 'Updated notebook page';
+      break;
+    case 'restorePageVersion':
+      title = 'Restored page version';
+      break;
+    case 'forgetProjectMemory':
+      title = 'Forgot project memory';
+      break;
+    case 'readTerminalTranscript':
+      title = 'Read terminal transcript';
+      break;
+    case 'getMotionProject':
+      title = 'Inspected Motion project';
+      break;
+    case 'getTraceProject':
+      title = 'Inspected Trace project';
+      break;
+    case 'getTakeDetails':
+      title = 'Inspected Studio take';
+      break;
     case 'advancedSearch': {
       const q = typeof input.query === 'string' ? input.query : '';
       title = q

@@ -24,6 +24,7 @@ import { app } from 'electron';
 import {
   buildChartSvg,
   coreAgentTools,
+  generateGraphicTool,
   illustrateTool,
   sanitizeSvg,
 } from '../main/tools/core';
@@ -124,6 +125,35 @@ describe('illustrateTool', () => {
     );
     expect(svg).toContain('<polyline');
     expect(svg).toContain('Growth');
+  });
+});
+
+describe('generateGraphic project scope', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'core-graphic-scope-test-'));
+    (app as unknown as { __setUserData: (d: string) => void }).__setUserData(tmpDir);
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('rejects malformed project ids instead of writing to a sanitized project', async () => {
+    const result = (await generateGraphicTool.execute!(
+      {
+        projectId: 'project/other',
+        title: 'Scoped graphic',
+        kind: 'diagram',
+        svg: '<svg><circle cx="10" cy="10" r="5"/></svg>',
+        width: 128,
+      },
+      { toolCallId: 'graphic-scope', messages: [], context: undefined as never },
+    )) as { success: boolean; error?: string };
+
+    expect(result).toEqual({ success: false, error: 'Invalid projectId.' });
+    expect(existsSync(path.join(tmpDir, 'projects', 'projectother'))).toBe(false);
   });
 });
 

@@ -17,10 +17,16 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import {
   createNotebook,
+  updateNotebook,
+  deleteNotebook,
   createPagesForNotebook,
   getNotebook,
   getPage,
+  updatePage,
+  deletePage,
   listPages,
+  listPageVersions,
+  restoreVersion,
   loadPageMarkdown,
   createPageWithBlocks,
   savePageBlocks,
@@ -38,6 +44,7 @@ import {
   addResearchSource,
   addResearchEvidence,
   getRunCitations,
+  getResearchTrace,
   type ResearchRunStatus,
 } from '../db/research.js';
 import { parseMarkdownToBlocks } from '../../lib/markdown-blocks.js';
@@ -364,14 +371,19 @@ export const startResearchRunTool = tool({
       .string()
       .optional()
       .describe('Chat session that initiated the run.'),
+    projectId: z
+      .string()
+      .optional()
+      .describe('Project ID to scope this research run to.'),
   }),
-  execute: async ({ question, pageId, notebookId, sessionId }) => {
+  execute: async ({ question, pageId, notebookId, sessionId, projectId }) => {
     try {
       const run = createResearchRun({
         question,
         pageId: pageId ?? null,
         notebookId: notebookId ?? null,
         sessionId: sessionId ?? null,
+        projectId: projectId ?? null,
       });
       return { success: true, runId: run.id };
     } catch (err) {
@@ -455,23 +467,197 @@ export const completeResearchRunTool = tool({
   inputSchema: z.object({
     runId: z.string().describe('The research run id.'),
     report: z.string().describe('The final synthesized markdown report.'),
+    saveReport: z
+      .boolean()
+      .default(true)
+      .describe('Save the report to its linked page or as a page in its linked notebook. Set false when the notebook pages already contain the full research.'),
     status: z
       .enum(['completed', 'failed', 'cancelled'])
       .default('completed')
       .describe('Final status of the run.'),
   }),
-  execute: async ({ runId, report, status }) => {
+  execute: async ({ runId, report, saveReport, status }) => {
     try {
       const run = getResearchRun(runId);
       if (!run)
         return { success: false, error: `No research run with id ${runId}` };
       updateResearchRun(runId, { report, status: status as ResearchRunStatus });
+      let linkedPageId: string | null = run.page_id ?? null;
+      if (status === 'completed' && saveReport && report.trim()) {
+        const blocks = parseMarkdownToBlocks(report);
+        const sourcePage = run.page_id ? getPage(run.page_id) : undefined;
+        const notebookId =
+          sourcePage?.notebook_id ??
+          (run.notebook_id && getNotebook(run.notebook_id)
+            ? run.notebook_id
+            : null);
+        if (notebookId) {
+          const title = `Research: ${run.question.slice(0, 80)}`;
+          // Never overwrite the page the user started from. File the report as
+          // a new child page and retarget the run to that saved report.
+          const page = createPageWithBlocks(
+            notebookId,
+            title,
+            blocks,
+            sourcePage?.id ?? null,
+          );
+          linkedPageId = page.id;
+          updateResearchRun(runId, { pageId: page.id });
+        }
+      }
       return {
         success: true,
         runId,
         status,
+        pageId: linkedPageId,
         citations: getRunCitations(runId),
       };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const updatePageTool = tool({
+  description:
+    'Update a page’s title, parent page, sort order, or markdown content (saving a new version).',
+  inputSchema: z.object({
+    pageId: z.string().describe('ID of the page to update.'),
+    title: z.string().optional().describe('New page title.'),
+    markdown: z.string().optional().describe('New full markdown content for the page.'),
+    parentPageId: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('New parent page ID (or null for top-level).'),
+    sortOrder: z.number().int().optional().describe('New sort order.'),
+  }),
+  execute: async ({ pageId, title, markdown, parentPageId, sortOrder }) => {
+    try {
+      const existing = getPage(pageId);
+      if (!existing) return { success: false, error: `No page with id ${pageId}` };
+      if (parentPageId !== undefined || sortOrder !== undefined) {
+        updatePage(pageId, {
+          ...(parentPageId !== undefined ? { parent_page: parentPageId } : {}),
+          ...(sortOrder !== undefined ? { sort_order: sortOrder } : {}),
+        });
+      }
+      if (markdown !== undefined) {
+        const blocks = parseMarkdownToBlocks(markdown);
+        savePageBlocks(pageId, blocks, { title, versionOrigin: 'ai' });
+      } else if (title !== undefined) {
+        const currentMd = loadPageMarkdown(pageId) ?? '';
+        const blocks = parseMarkdownToBlocks(currentMd);
+        savePageBlocks(pageId, blocks, { title, versionOrigin: 'ai' });
+      }
+      const updated = getPage(pageId);
+      return { success: true, page: updated };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const deletePageTool = tool({
+  description: 'Permanently delete a page. Destructive action.',
+  inputSchema: z.object({
+    pageId: z.string().describe('ID of the page to delete.'),
+  }),
+  execute: async ({ pageId }) => {
+    try {
+      const existing = getPage(pageId);
+      if (!existing) return { success: false, error: `No page with id ${pageId}` };
+      deletePage(pageId);
+      return { success: true, pageId, title: existing.title };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const updateNotebookTool = tool({
+  description: 'Update a notebook’s title, description, or icon.',
+  inputSchema: z.object({
+    notebookId: z.string().describe('ID of the notebook to update.'),
+    title: z.string().optional().describe('New notebook title.'),
+    description: z.string().optional().describe('New description.'),
+    icon: z.string().optional().describe('New icon/emoji.'),
+  }),
+  execute: async ({ notebookId, title, description, icon }) => {
+    try {
+      const existing = getNotebook(notebookId);
+      if (!existing) return { success: false, error: `No notebook with id ${notebookId}` };
+      updateNotebook(notebookId, {
+        ...(title !== undefined ? { title } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(icon !== undefined ? { icon } : {}),
+      });
+      return { success: true, notebook: getNotebook(notebookId) };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const deleteNotebookTool = tool({
+  description: 'Permanently delete a notebook and its pages. Destructive action.',
+  inputSchema: z.object({
+    notebookId: z.string().describe('ID of the notebook to delete.'),
+  }),
+  execute: async ({ notebookId }) => {
+    try {
+      const existing = getNotebook(notebookId);
+      if (!existing) return { success: false, error: `No notebook with id ${notebookId}` };
+      deleteNotebook(notebookId);
+      return { success: true, notebookId, title: existing.title };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const listPageVersionsTool = tool({
+  description: 'List saved version snapshots for a page.',
+  inputSchema: z.object({
+    pageId: z.string().describe('ID of the page.'),
+  }),
+  execute: async ({ pageId }) => {
+    try {
+      const versions = listPageVersions(pageId);
+      return { success: true, pageId, versions };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const restorePageVersionTool = tool({
+  description:
+    'Restore a previous page version snapshot by versionId, overwriting the page’s current content. Destructive action.',
+  inputSchema: z.object({
+    versionId: z.string().describe('ID of the page version snapshot to restore.'),
+  }),
+  execute: async ({ versionId }) => {
+    try {
+      const restored = restoreVersion(versionId);
+      if (!restored) return { success: false, error: `No page version with id ${versionId}` };
+      return { success: true, versionId, page: restored };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const getResearchTraceTool = tool({
+  description: 'Read a research run’s full audit trail: run metadata, sources, evidence, and citations.',
+  inputSchema: z.object({
+    runId: z.string().describe('ID of the research run.'),
+  }),
+  execute: async ({ runId }) => {
+    try {
+      const trace = getResearchTrace(runId);
+      if (!trace) return { success: false, error: `No research run with id ${runId}` };
+      return { success: true, ...trace };
     } catch (err) {
       return { success: false, error: String(err) };
     }
@@ -483,12 +669,19 @@ export const workspaceTools = {
   getPage: getPageTool,
   findPages: findPagesTool,
   createNotebook: createNotebookTool,
+  updateNotebook: updateNotebookTool,
+  deleteNotebook: deleteNotebookTool,
   writeNotebook: writeNotebookTool,
   writePage: writePageTool,
+  updatePage: updatePageTool,
+  deletePage: deletePageTool,
   appendToPage: appendToPageTool,
+  listPageVersions: listPageVersionsTool,
+  restorePageVersion: restorePageVersionTool,
   relatedPages: relatedPagesTool,
   startResearchRun: startResearchRunTool,
   recordSource: recordSourceTool,
   recordEvidence: recordEvidenceTool,
   completeResearchRun: completeResearchRunTool,
+  getResearchTrace: getResearchTraceTool,
 };

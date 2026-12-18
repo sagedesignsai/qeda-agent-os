@@ -52,6 +52,7 @@ export const PROJECT_FILE_SOURCES = [
   'repo',
   'code-project',
   'assets',
+  'graphics',
   'studio-take',
   'attachment',
   'research-file',
@@ -63,7 +64,8 @@ export type ProjectFileSource = (typeof PROJECT_FILE_SOURCES)[number];
 export const PROJECT_FILE_SOURCE_LABELS: Record<ProjectFileSource, string> = {
   repo: 'Project repo',
   'code-project': 'Code projects',
-  assets: 'Project assets',
+  assets: 'Web Assets & Downloads',
+  graphics: 'Graphics & Illustrations',
   'studio-take': 'Studio takes',
   attachment: 'Attachments',
   'research-file': 'Research files',
@@ -80,13 +82,19 @@ export const PROJECT_FILE_SOURCE_PRIORITY: Record<ProjectFileSource, number> = {
   attachment: 50,
   'research-file': 40,
   indexed: 30,
+  graphics: 25,
   assets: 20,
   'code-project': 10,
   repo: 0,
 };
 
 export function isFilesystemSource(source: ProjectFileSource): boolean {
-  return source === 'repo' || source === 'code-project' || source === 'assets';
+  return (
+    source === 'repo' ||
+    source === 'code-project' ||
+    source === 'assets' ||
+    source === 'graphics'
+  );
 }
 
 export function pickPrimarySource(
@@ -110,7 +118,7 @@ export interface ProjectFileRoot {
   /** `repo` | `code:<codeProjectId>` | `assets` */
   key: string;
   label: string;
-  type: 'repo' | 'code-project' | 'assets';
+  type: 'repo' | 'code-project' | 'assets' | 'graphics';
   path: string;
   exists: boolean;
 }

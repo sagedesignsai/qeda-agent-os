@@ -434,7 +434,7 @@ describe('Studio tools on the chat surface', () => {
     });
 
     expect(tools.readFile).toBeUndefined();
-    expect(tools.gitStatus).toBeUndefined();
+    expect((tools as Record<string, unknown>).gitStatus).toBeUndefined();
     expect(tools.setCaptions).toBeDefined();
     expect(tools.addKineticZoom).toBeDefined();
   });

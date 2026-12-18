@@ -564,6 +564,75 @@ export function memoryPath(projectId: string, memoryId: string): string {
   return `project-memory://${projectId}/${memoryId}`;
 }
 
+const SECRET_PATTERNS: RegExp[] = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[0-9A-Za-z-]{10,})\b/g,
+  /(Bearer\s+)[A-Za-z0-9._-]{16,}/gi,
+  /((?:api[_-]?key|secret|password|passwd|access[_-]?token|refresh[_-]?token)\s*[:=]\s*['"]?)[^\s'",;]{8,}/gi,
+];
+
+/** Redact common API keys, tokens, and private keys before storing or surfacing memory. */
+export function redactSensitiveData(text: string): {
+  redacted: string;
+  hadSecrets: boolean;
+} {
+  let redacted = text;
+  let hadSecrets = false;
+  for (const pattern of SECRET_PATTERNS) {
+    const next = redacted.replace(pattern, (match, prefix) => {
+      hadSecrets = true;
+      return typeof prefix === 'string' && prefix.length < match.length
+        ? `${prefix}[REDACTED]`
+        : '[REDACTED]';
+    });
+    redacted = next;
+  }
+  return { redacted, hadSecrets };
+}
+
+export async function upsertConversationSummaryMemory(params: {
+  projectId: string;
+  sessionId: string;
+  summary: string;
+}): Promise<void> {
+  const { redacted } = redactSensitiveData(params.summary.trim());
+  if (!redacted) return;
+  const db = getDb();
+  const ctx = getEmbeddingContext();
+  const filePath = memoryPath(params.projectId, `session-${params.sessionId}`);
+  const formatted = `[CONVERSATION_SUMMARY] ${redacted.slice(0, 1500)}`;
+
+  const { embedding } = await embed({
+    model: ctx.model,
+    value: formatted,
+    ...(ctx.providerOptions ? { providerOptions: ctx.providerOptions } : {}),
+  });
+  assertEmbeddingFits(ctx, embedding.length);
+  const vecBuffer = Buffer.from(new Float32Array(embedding).buffer);
+
+  const existing = db
+    .prepare<[string, string], { id: string }>(
+      'SELECT id FROM chunks WHERE project_id = ? AND file_path = ?',
+    )
+    .all(params.projectId, filePath);
+
+  const chunkId = randomUUID();
+  const tx = db.transaction(() => {
+    for (const row of existing) {
+      db.prepare('DELETE FROM embeddings WHERE chunk_id = ?').run(row.id);
+      db.prepare('DELETE FROM chunks WHERE id = ?').run(row.id);
+    }
+    db.prepare(
+      'INSERT INTO chunks (id, file_path, chunk_index, content, project_id) VALUES (?, ?, ?, ?, ?)',
+    ).run(chunkId, filePath, 0, formatted, params.projectId);
+    db.prepare('INSERT INTO embeddings (chunk_id, embedding) VALUES (?, ?)').run(
+      chunkId,
+      vecBuffer,
+    );
+  });
+  tx();
+}
+
 export const storeProjectMemoryTool = tool({
   description:
     'Store a fact, decision, preference, instruction, or key context into the project vector memory for cross-agent long-term recall.',
@@ -586,9 +655,10 @@ export const storeProjectMemoryTool = tool({
     try {
       const memoryId = randomUUID();
       const filePath = memoryPath(projectId, memoryId);
+      const { redacted, hadSecrets } = redactSensitiveData(content);
       const formattedContent = category
-        ? `[${category.toUpperCase()}] ${content}`
-        : content;
+        ? `[${category.toUpperCase()}] ${redacted}`
+        : redacted;
 
       const ctx = getEmbeddingContext();
       const { embedding } = await embed({
@@ -623,6 +693,7 @@ export const storeProjectMemoryTool = tool({
         projectId,
         category: category ?? null,
         content: formattedContent,
+        redacted: hadSecrets,
       };
     } catch (err) {
       return { success: false, error: ragError(err) };
@@ -704,9 +775,10 @@ export const searchProjectMemoryTool = tool({
 
       const memories = filtered.map((r) => {
         const chunk = chunkMap.get(r.chunk_id);
+        const content = redactSensitiveData(chunk?.content ?? '').redacted;
         return {
           id: chunk?.id ?? '',
-          content: chunk?.content ?? '',
+          content,
           score: Math.round((1 - r.distance) * 1000) / 1000,
           createdAt: chunk?.created_at ?? 0,
         };
@@ -753,7 +825,7 @@ export const listProjectMemoriesTool = tool({
         projectId,
         memories: rows.map((r) => ({
           id: r.id,
-          content: r.content,
+          content: redactSensitiveData(r.content).redacted,
           createdAt: r.created_at,
         })),
       };
@@ -779,11 +851,83 @@ export function getRecentProjectMemories(
          LIMIT ?`,
       )
       .all(projectId, limit);
-    return rows.map((r) => ({ content: r.content, createdAt: r.created_at }));
+    return rows.map((r) => ({
+      content: redactSensitiveData(r.content).redacted,
+      createdAt: r.created_at,
+    }));
   } catch {
     return [];
   }
 }
+
+export const forgetProjectMemoryTool = tool({
+  description:
+    'Delete a stored project memory by memoryId (or by projectId + contentMatch) when it is outdated or wrong. Destructive action.',
+  inputSchema: z.object({
+    memoryId: z.string().optional().describe('ID of the memory entry to delete.'),
+    projectId: z.string().optional().describe('Project ID.'),
+    contentMatch: z.string().optional().describe('Substring of the memory content to delete.'),
+  }),
+  execute: async ({ memoryId, projectId, contentMatch }) => {
+    try {
+      const db = getDb();
+      let chunkRows: Array<{ id: string }> = [];
+
+      if (memoryId) {
+        if (projectId) {
+          const targetPath = memoryPath(projectId, memoryId);
+          chunkRows = db
+            .prepare<[string, string], { id: string }>(
+              'SELECT id FROM chunks WHERE project_id = ? AND file_path = ?',
+            )
+            .all(projectId, targetPath);
+        } else {
+          const escapedId = memoryId.replace(/[\\%_]/g, '\\$&');
+          chunkRows = db
+            .prepare<[string], { id: string }>(
+              "SELECT id FROM chunks WHERE file_path LIKE 'project-memory://%/' || ? ESCAPE '\\'",
+            )
+            .all(escapedId);
+        }
+      } else if (projectId && contentMatch) {
+        const escapedContent = contentMatch.replace(/[\\%_]/g, '\\$&');
+        chunkRows = db
+          .prepare<[string, string], { id: string }>(
+            "SELECT id FROM chunks WHERE project_id = ? AND file_path LIKE 'project-memory://%' AND content LIKE ? ESCAPE '\\'",
+          )
+          .all(projectId, `%${escapedContent}%`);
+      } else {
+        return {
+          success: false,
+          error: 'Provide either memoryId, or both projectId and contentMatch.',
+        };
+      }
+
+      if (chunkRows.length === 0) {
+        return { success: true, deletedCount: 0, memoryId: memoryId ?? null };
+      }
+
+      const delVec = db.prepare('DELETE FROM embeddings WHERE chunk_id = ?');
+      const delChunk = db.prepare('DELETE FROM chunks WHERE id = ?');
+      const tx = db.transaction((ids: string[]) => {
+        for (const id of ids) {
+          delVec.run(id);
+          delChunk.run(id);
+        }
+      });
+      tx(chunkRows.map((r) => r.id));
+
+      return {
+        success: true,
+        deletedCount: chunkRows.length,
+        memoryId: memoryId ?? null,
+        projectId: projectId ?? null,
+      };
+    } catch (err) {
+      return { success: false, error: ragError(err) };
+    }
+  },
+});
 
 export const ragTools = {
   indexFile: indexFileTool,
@@ -793,4 +937,5 @@ export const ragTools = {
   storeProjectMemory: storeProjectMemoryTool,
   searchProjectMemory: searchProjectMemoryTool,
   listProjectMemories: listProjectMemoriesTool,
+  forgetProjectMemory: forgetProjectMemoryTool,
 };

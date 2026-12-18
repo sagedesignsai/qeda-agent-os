@@ -238,21 +238,13 @@ export const listChatSessionsTool = tool({
 
 export const listMotionProjectsTool = tool({
   description:
-    'List 3D Motion projects. Returns project name, scene count, dimensions, and preview. Defaults to the active project scope.',
-  inputSchema: z.object({
-    projectId: z
-      .string()
-      .optional()
-      .describe('Project ID. If omitted, lists all Motion projects in the workspace.'),
-  }),
-  execute: ({ projectId }) => {
+    'List all 3D Motion projects in the workspace. Returns project name, scene count, dimensions, and preview.',
+  inputSchema: z.object({}),
+  execute: () => {
     try {
       const { MotionProjectIndex } = require('../motion/project-index.js') as typeof import('../motion/project-index.js');
       const index = new MotionProjectIndex();
       const projects = index.list();
-      
-      // If projectId provided, filter to connected projects
-      // For now, return all Motion projects (Motion uses filesystem not relational)
       return {
         projects: projects.map((p) => ({
           id: p.id,
@@ -276,21 +268,13 @@ export const listMotionProjectsTool = tool({
 
 export const listTraceProjectsTool = tool({
   description:
-    'List 2D vector animation (Nova Trace) projects. Returns project name, dimensions, element count, and duration. Defaults to the active project scope.',
-  inputSchema: z.object({
-    projectId: z
-      .string()
-      .optional()
-      .describe('Project ID. If omitted, lists all Trace projects in the workspace.'),
-  }),
-  execute: ({ projectId }) => {
+    'List all 2D vector animation (Nova Trace) projects in the workspace. Returns project name, dimensions, element count, and duration.',
+  inputSchema: z.object({}),
+  execute: () => {
     try {
       const { TraceProjectIndex } = require('../trace/trace-project-index.js') as typeof import('../trace/trace-project-index.js');
       const index = new TraceProjectIndex();
       const projects = index.list();
-      
-      // If projectId provided, filter to connected projects
-      // For now, return all Trace projects
       return {
         projects: projects.map((p) => ({
           id: p.id,
@@ -340,6 +324,93 @@ export const listPresenceBatchesTool = tool({
   },
 });
 
+// ─── Read-only artifact inspectors ────────────────────────────────────────────
+
+export const readTerminalTranscriptTool = tool({
+  description:
+    'Read the transcript / command blocks of a Terminal session by sessionId.',
+  inputSchema: z.object({
+    sessionId: z.string().describe('Terminal session ID.'),
+    tailBlocks: z
+      .number()
+      .int()
+      .min(1)
+      .max(200)
+      .optional()
+      .default(50)
+      .describe('Number of trailing command blocks to return.'),
+  }),
+  execute: ({ sessionId, tailBlocks }) => {
+    try {
+      const { getTerminalSession, getSessionBlocks } = require('../db/terminal.js') as typeof import('../db/terminal.js');
+      const session = getTerminalSession(sessionId);
+      if (!session) return { success: false, error: `No terminal session with id ${sessionId}` };
+      const allBlocks = getSessionBlocks(sessionId);
+      const blocks = allBlocks.slice(-tailBlocks);
+      return {
+        success: true,
+        session: {
+          id: session.id,
+          title: session.title,
+          cwd: session.cwd,
+          status: session.status,
+          projectId: session.project_id,
+          updatedAt: session.updated_at,
+        },
+        blocks: blocks.map((b) => ({
+          id: b.id,
+          command: b.command,
+          output: b.output,
+          exitCode: b.exit_code,
+          status: b.status,
+          durationMs: b.duration_ms ?? null,
+          createdAt: b.created_at,
+          updatedAt: b.updated_at,
+        })),
+        totalBlocks: allBlocks.length,
+      };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const getMotionProjectTool = tool({
+  description: 'Read a 3D Motion project’s metadata and scene summary by motionProjectId.',
+  inputSchema: z.object({
+    motionProjectId: z.string().describe('Motion project ID.'),
+  }),
+  execute: ({ motionProjectId }) => {
+    try {
+      const { MotionProjectIndex } = require('../motion/project-index.js') as typeof import('../motion/project-index.js');
+      const index = new MotionProjectIndex();
+      const project = index.get(motionProjectId);
+      if (!project) return { success: false, error: `No Motion project with id ${motionProjectId}` };
+      return { success: true, project };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
+export const getTraceProjectTool = tool({
+  description: 'Read a 2D Nova Trace project’s metadata and element summary by traceProjectId.',
+  inputSchema: z.object({
+    traceProjectId: z.string().describe('Trace project ID.'),
+  }),
+  execute: ({ traceProjectId }) => {
+    try {
+      const { TraceProjectIndex } = require('../trace/trace-project-index.js') as typeof import('../trace/trace-project-index.js');
+      const index = new TraceProjectIndex();
+      const project = index.get(traceProjectId);
+      if (!project) return { success: false, error: `No Trace project with id ${traceProjectId}` };
+      return { success: true, project };
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  },
+});
+
 export const workspaceResourceTools = {
   listStudioTakes: listStudioTakesTool,
   listDocuments: listDocumentsTool,
@@ -352,4 +423,7 @@ export const workspaceResourceTools = {
   listMotionProjects: listMotionProjectsTool,
   listTraceProjects: listTraceProjectsTool,
   listPresenceBatches: listPresenceBatchesTool,
+  readTerminalTranscript: readTerminalTranscriptTool,
+  getMotionProject: getMotionProjectTool,
+  getTraceProject: getTraceProjectTool,
 };

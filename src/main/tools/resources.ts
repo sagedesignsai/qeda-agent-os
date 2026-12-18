@@ -22,7 +22,6 @@ import {
   type ImageFormatFilter,
 } from '../services/serper.js';
 import { downloadResource } from '../services/downloader.js';
-import { getProject } from '../db/projects.js';
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -189,24 +188,26 @@ export const downloadResourceTool = tool({
           targetFolder || 'assets',
         );
       } else if (projectId) {
-        const project = getProject(projectId);
-        if (project?.repo_path) {
-          destinationDir = path.resolve(project.repo_path, targetFolder || 'assets');
-        } else {
-          destinationDir = path.join(
-            app.getPath('userData'),
-            'projects',
-            projectId,
-            targetFolder || 'assets',
-          );
+        const safePid = projectId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!safePid || safePid !== projectId.trim()) {
+          return { success: false, url, error: 'Invalid projectId.' };
+        }
+        const projectRoot = path.resolve(app.getPath('userData'), 'projects', safePid);
+        const folder = targetFolder || 'assets';
+        destinationDir = path.resolve(projectRoot, folder);
+        if (
+          destinationDir !== projectRoot &&
+          !destinationDir.startsWith(projectRoot + path.sep)
+        ) {
+          return { success: false, url, error: 'Invalid targetFolder: path traversal rejected.' };
         }
       } else {
-        // Fallback to user downloads or app assets
-        try {
-          destinationDir = path.join(app.getPath('downloads'), targetFolder || 'docugent-assets');
-        } catch {
-          destinationDir = path.resolve(process.cwd(), targetFolder || 'assets');
-        }
+        destinationDir = path.join(
+          app.getPath('userData'),
+          'projects',
+          'inbox',
+          targetFolder || 'assets',
+        );
       }
 
       const res = await downloadResource({

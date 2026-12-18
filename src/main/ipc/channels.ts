@@ -469,6 +469,17 @@ export type ChatContext = {
    * starting a new one.
    */
   researchRunId?: string;
+  /**
+   * Per-message attached project files, artifacts, web assets, or generated
+   * graphics/illustrations.
+   */
+  attachments?: Array<{
+    id: string;
+    kind: 'file' | 'artifact' | 'web-asset' | 'graphic' | 'page' | 'notebook';
+    label: string;
+    path?: string;
+    mimeType?: string;
+  }>;
 };
 
 /**

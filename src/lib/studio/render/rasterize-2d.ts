@@ -482,7 +482,7 @@ function renderPrimitiveOp(
 ): void {
   const traceFrame = op.traceFrameKey
     ? registry.traceProgramFrames?.get(op.traceFrameKey) ??
-      registry.traceProgramFrameFallbacks?.get(op.clipId)
+      (op.clipId ? registry.traceProgramFrameFallbacks?.get(op.clipId) : undefined)
     : undefined;
   const motionFrame = op.motionFrameKey
     ? registry.motionProgramFrames?.get(op.motionFrameKey)

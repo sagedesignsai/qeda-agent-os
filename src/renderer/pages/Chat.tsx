@@ -79,6 +79,7 @@ function durableContextJson(context: ChatContext | undefined): string | null {
   const durable: ChatContext = { ...context };
   delete durable.projectId;
   delete durable.taskId;
+  delete durable.attachments;
   return Object.keys(durable).length > 0 ? JSON.stringify(durable) : null;
 }
 
@@ -162,7 +163,10 @@ export default function Chat() {
   }, [projectId]);
   // A message typed before a session exists is queued here and sent once the
   // session created for it has been bound to the route.
-  const pendingSendRef = useRef<string | null>(null);
+  const pendingSendRef = useRef<{
+    text: string;
+    context?: ChatContext;
+  } | null>(null);
   // Set while the first message is being turned into a session, so a second
   // submit cannot start a competing one.
   const creatingRef = useRef(false);
@@ -420,7 +424,7 @@ export default function Chat() {
     if (!sessionId || !pendingSendRef.current) return;
     const queued = pendingSendRef.current;
     pendingSendRef.current = null;
-    sendMessage(queued);
+    sendMessage(queued.text, queued.context);
   }, [sessionId, sendMessage]);
 
   /** Give a default-titled conversation its first line as a title. */
@@ -446,7 +450,15 @@ export default function Chat() {
 
     if (sessionId) {
       maybeAutoTitle(trimmed);
-      sendMessage(trimmed);
+      sendMessage(trimmed, chatContext);
+      // Attachments are scoped to one message, unlike the durable page,
+      // notebook, project, and task bindings in this context.
+      setChatContext((prev) => {
+        if (!prev?.attachments?.length) return prev;
+        const next = { ...prev };
+        delete next.attachments;
+        return next;
+      });
       return;
     }
 
@@ -461,7 +473,13 @@ export default function Chat() {
         );
         setSessionTitle(title);
         createdSessionRef.current = session.id;
-        pendingSendRef.current = trimmed;
+        pendingSendRef.current = { text: trimmed, context: chatContext };
+        setChatContext((prev) => {
+          if (!prev?.attachments?.length) return prev;
+          const next = { ...prev };
+          delete next.attachments;
+          return next;
+        });
         navigate(withScope(`/chat/${session.id}`), { replace: true });
       } catch {
         toast.error('Failed to start a new session.');
