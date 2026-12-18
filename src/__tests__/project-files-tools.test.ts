@@ -382,11 +382,12 @@ describe('readProjectFile', () => {
 });
 
 describe('wiring into the drafter', () => {
-  it('exposes exactly ten tools, with both project-file reads among them', () => {
+  it('exposes exactly eleven tools, with both project-file reads among them', () => {
     const names = Object.keys(documentDrafterTools);
-    expect(names).toHaveLength(10);
+    expect(names).toHaveLength(11);
     expect(names).toContain('listProjectFiles');
     expect(names).toContain('readProjectFile');
+    expect(names).toContain('generateVectorGraphic');
     expect(names).toContain('createPlan');
     expect(names).toContain('updatePlanItem');
   });

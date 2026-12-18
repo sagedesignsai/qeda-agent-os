@@ -127,12 +127,6 @@ export const desktopToolPolicies: ToolPolicyMap = {
   recordEvidence: t('write-local'),
   completeResearchRun: t('write-local'),
 
-  // ── Repository (tools/repo.ts) ─────────────────────────────────────────────
-  gitStatus: t('read'),
-  gitLog: t('read'),
-  gitDiffStat: t('read'),
-  grepSearch: t('read'),
-
   // ── Task management (tools/tasks.ts) ───────────────────────────────────────
   // The chat agent can now read tasks and create / complete them so it can
   // turn research findings into actionable tasks in one turn. Risky mutations

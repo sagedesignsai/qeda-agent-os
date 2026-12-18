@@ -118,6 +118,7 @@ describe('Showcase Trace program frames', () => {
     });
 
     expect(request?.frameTimeMs).toBeCloseTo(1000);
+    expect(request?.clipId).toBe('trace-program-clip');
     expect(request?.key).toBe(
       traceProgramFrameKey({
         clipId: item.clip.id,
@@ -129,32 +130,91 @@ describe('Showcase Trace program frames', () => {
     );
   });
 
-  it('rasterizes the native Trace SVG through the renderer image API', async () => {
-    const bitmap = { close: jest.fn() } as unknown as ImageBitmap;
-    const createBitmap = jest.fn(async (source: ImageBitmapSource) => {
-      expect(source).toBeInstanceOf(Blob);
-      expect((source as Blob).type).toContain('image/svg+xml');
-      return bitmap;
-    });
+  it('decodes the native Trace SVG directly as a drawable frame', async () => {
+    const createBitmap = jest.fn();
     Object.defineProperty(globalThis, 'createImageBitmap', {
       configurable: true,
       value: createBitmap,
     });
-    const snapshot = createTraceProgramSnapshot(
-      createBlankTraceProject('SVG test', { id: 'trace-svg' }),
-      1,
+
+    const originalImage = globalThis.Image;
+    const originalOffscreenCanvas = (globalThis as any).OffscreenCanvas;
+    const originalCreateObjectURL = Object.getOwnPropertyDescriptor(
+      URL,
+      'createObjectURL',
+    );
+    const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(
+      URL,
+      'revokeObjectURL',
     );
 
-    const result = await renderTraceProgramFrame({
-      key: 'trace-frame',
-      snapshot,
-      frameTimeMs: 0,
-      width: 640,
-      height: 360,
-    });
+    const image = {
+      decoding: 'auto',
+      src: '',
+      naturalWidth: 1280,
+      naturalHeight: 720,
+      decode: jest.fn(async () => {}),
+    };
+    const OffscreenCanvasMock = jest.fn();
+    const createObjectURL = jest.fn(() => 'blob:trace-frame');
+    const revokeObjectURL = jest.fn();
 
-    expect(result.bitmap).toBe(bitmap);
-    expect(createBitmap).toHaveBeenCalledTimes(1);
+    try {
+      globalThis.Image = jest.fn(() => image) as unknown as typeof Image;
+      (globalThis as any).OffscreenCanvas = OffscreenCanvasMock;
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        value: createObjectURL,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        configurable: true,
+        value: revokeObjectURL,
+      });
+
+      const snapshot = createTraceProgramSnapshot(
+        createBlankTraceProject('SVG test', { id: 'trace-svg' }),
+        1,
+      );
+
+      const result = await renderTraceProgramFrame({
+        key: 'trace-frame',
+        clipId: 'trace-clip',
+        snapshot,
+        frameTimeMs: 0,
+        width: 1920,
+        height: 1080,
+        rasterWidth: 1280,
+        rasterHeight: 720,
+      });
+
+      expect(result.frame).toBe(image);
+      expect(createBitmap).not.toHaveBeenCalled();
+      expect(OffscreenCanvasMock).not.toHaveBeenCalled();
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect((createObjectURL.mock.calls[0][0] as Blob).type).toContain(
+        'image/svg+xml',
+      );
+      expect(image.src).toBe('blob:trace-frame');
+      expect(image.decode).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:trace-frame');
+    } finally {
+      globalThis.Image = originalImage;
+      if (originalOffscreenCanvas === undefined) {
+        delete (globalThis as any).OffscreenCanvas;
+      } else {
+        (globalThis as any).OffscreenCanvas = originalOffscreenCanvas;
+      }
+      if (originalCreateObjectURL) {
+        Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+      } else {
+        delete (URL as any).createObjectURL;
+      }
+      if (originalRevokeObjectURL) {
+        Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
+      } else {
+        delete (URL as any).revokeObjectURL;
+      }
+    }
   });
 
   it('emits a frame key into the shared display list for preview and export', () => {
@@ -241,5 +301,56 @@ describe('Showcase Trace program frames', () => {
     });
 
     expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 640, 360);
+  });
+
+  it('keeps painting the last completed Trace frame while the next decodes', () => {
+    const fallback = {} as CanvasImageSource;
+    const drawImage = jest.fn();
+    const gradient = { addColorStop: jest.fn() } as unknown as CanvasGradient;
+    const ctx = {
+      fillStyle: '#000',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      save: jest.fn(),
+      restore: jest.fn(),
+      fillRect: jest.fn(),
+      drawImage,
+      transform: jest.fn(),
+      createRadialGradient: () => gradient,
+    } as unknown as CanvasRenderingContext2D;
+    const op: PrimitiveDrawOp = {
+      id: 'trace-op',
+      clipId: 'trace-clip',
+      kind: 'primitive',
+      primitiveId: TRACE_PROGRAM_PRIMITIVE_ID,
+      primitiveVersion: TRACE_PROGRAM_PRIMITIVE_VERSION,
+      entry: 'native/trace-program',
+      layer: 'content',
+      space: 'content',
+      vars: {},
+      localTimeMs: 1000,
+      durationMs: 4000,
+      compTimeMs: 1000,
+      layoutData: {},
+      traceFrameKey: 'trace-frame-next',
+      transform: [1, 0, 0, 1, 0, 0],
+      opacity: 1,
+      blendMode: 'source-over',
+      clip: 'none',
+    };
+    const program: FrameProgram = {
+      width: 640,
+      height: 360,
+      compTimeMs: 1000,
+      background: { paint: '#000', glow: false },
+      ops: [op],
+    };
+
+    rasterize2D(ctx, program, {
+      traceProgramFrames: new Map(),
+      traceProgramFrameFallbacks: new Map([['trace-clip', fallback]]),
+    });
+
+    expect(drawImage).toHaveBeenCalledWith(fallback, 0, 0, 640, 360);
   });
 });

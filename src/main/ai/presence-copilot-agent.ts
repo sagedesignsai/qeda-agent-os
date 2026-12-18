@@ -20,6 +20,10 @@ import { workspaceTools } from '../tools/workspace.js';
 import { ragTools } from '../tools/rag.js';
 import { appKnowledgeTools } from '../tools/app-knowledge.js';
 import { createOpenWorkspaceTool } from '../tools/handoffs.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
 import { presenceCopilotApprovalPolicy } from '../tools/policies/presence-copilot.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
@@ -44,6 +48,7 @@ export const presenceContextTools = {
   // nothing, it returns the destination and its route.
   ...appKnowledgeTools,
   openWorkspace: createOpenWorkspaceTool(),
+  generateVectorGraphic: createVectorGraphicSubagentTool(),
 };
 
 // ─── Instructions ─────────────────────────────────────────────────────────────
@@ -158,7 +163,9 @@ export function createPresenceCopilotAgent(opts: PresenceCopilotAgentOptions) {
   const model = resolveModel(opts.target.providerId, opts.target.modelId);
   const planManager = opts.planManager ?? new PlanManager();
 
-  const instructions = buildInstructions(opts.activeProject);
+  const instructions = [buildInstructions(opts.activeProject), VECTOR_GRAPHIC_GUIDE].join(
+    '\n\n',
+  );
 
   const presenceTools = createPresenceTools(opts.projectId);
 
@@ -168,6 +175,9 @@ export function createPresenceCopilotAgent(opts: PresenceCopilotAgentOptions) {
     tools: {
       ...presenceTools,
       ...presenceContextTools,
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: opts.target,
+      }),
       ...createPlanTools(planManager),
     },
     ...(opts.forSubagent

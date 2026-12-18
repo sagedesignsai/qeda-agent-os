@@ -50,3 +50,6 @@ npm-debug.log.*
 # Runtime SQLite database (created in userData, never shipped)
 release/app/qeda.db
 release/app/qeda.db-*
+
+# Local research clones (clean-room study only; never committed)
+.research/

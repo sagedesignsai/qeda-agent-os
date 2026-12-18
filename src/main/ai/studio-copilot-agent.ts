@@ -17,6 +17,14 @@ import { resolveModel } from './provider.js';
 import { createStudioTools } from '../tools/studio.js';
 import { getStudioCapability } from '../tools/capability-simple-tools.js';
 import { getStudioTake, type StudioTake } from '../db/studio-store.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
+import {
+  createProjectBriefSubagentTool,
+  PROJECT_BRIEF_GUIDE,
+} from './project-brief-agent.js';
 import { createPlanTools } from '../tools/plan.js';
 import { computerUseTools } from '../tools/computer-use.js';
 import { browserUseTools } from '../tools/browser-use.js';
@@ -26,6 +34,7 @@ import { createStudioSignInTool } from '../tools/studio-sign-in.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 import type { StudioSignInOutcome } from '../../lib/studio/types.js';
+import { createLoadSkillTool, skillPrompt } from './skills.js';
 
 export interface StudioCopilotAgentOptions {
   activeTakeId: string;
@@ -255,19 +264,36 @@ export function createStudioCopilotAgent(opts: StudioCopilotAgentOptions) {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildStudioInstructions(
-      take,
-      opts.activeProject,
-      opts.currentTimeMs,
-      opts.mode,
-    ),
+    instructions:
+      buildStudioInstructions(
+        take,
+        opts.activeProject,
+        opts.currentTimeMs,
+        opts.mode,
+      ) +
+      skillPrompt(opts.mode === 'showcase' ? 'studio-showcase' : 'studio-edit') +
+      '\n\n' +
+      VECTOR_GRAPHIC_GUIDE +
+      '\n\n' +
+      PROJECT_BRIEF_GUIDE,
     tools: {
       ...tools,
       getStudioCapability,
+      getProjectBrief: createProjectBriefSubagentTool({
+        target: opts.target,
+        ...(opts.projectId ? { defaultProjectId: opts.projectId } : {}),
+      }),
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: opts.target,
+        broadcastChanged: opts.broadcastChanged,
+      }),
       ...computerUseTools,
       ...browserUseTools,
       ...(signInTool ? { requestUserSignIn: signInTool } : {}),
       ...createPlanTools(planManager),
+      loadSkill: createLoadSkillTool(
+        opts.mode === 'showcase' ? 'studio-showcase' : 'studio-edit',
+      ),
     },
     ...(opts.forSubagent ? {} : { toolApproval: studioCopilotApprovalPolicy }),
     stopWhen: [

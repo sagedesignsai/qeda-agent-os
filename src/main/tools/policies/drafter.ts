@@ -98,6 +98,11 @@ export const documentDrafterToolPolicies: ToolPolicyMap = {
   // `destructive` => `user-approval`, which the UI renders as Approve/Deny.
   replaceBlock: t('destructive'),
 
+  // ── Shared Vector Graphics Specialist ─────────────────────────────────────
+  // Creates a local Trace project and SVG/PNG assets for a document; never
+  // exports, sends, or changes existing document blocks.
+  generateVectorGraphic: t('write-local'),
+
   // ── Planning (tools/plan.ts) ───────────────────────────────────────────────
   createPlan: t('write-local'),
   updatePlanItem: t('write-local'),

@@ -15,6 +15,7 @@ import {
   CircleIcon,
   TerminalIcon,
   ShieldCheckIcon,
+  SparklesIcon,
 } from 'lucide-react';
 
 export const SECTIONS = [
@@ -23,6 +24,7 @@ export const SECTIONS = [
   { id: 'ollama', label: 'Ollama Local', icon: CircleIcon },
   { id: 'offline', label: 'Offline Models', icon: HardDriveIcon },
   { id: 'builder', label: 'Builder & MCP', icon: CpuIcon },
+  { id: 'skills', label: 'Skills', icon: SparklesIcon },
   { id: 'approvals', label: 'Approvals', icon: ShieldCheckIcon },
   { id: 'terminal', label: 'Terminal', icon: TerminalIcon },
   { id: 'embeddings', label: 'Embeddings', icon: BoxesIcon },

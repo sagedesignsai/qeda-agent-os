@@ -33,6 +33,10 @@
  * for `readFile`/`listDir`; the containment, not the capability label, is what
  * keeps this scoped.
  *
+ * The shared vector graphics specialist (`generateVectorGraphic`) is a second
+ * exception. It writes only a local Trace project and SVG/PNG assets under
+ * userData; it never exports, sends, or modifies existing document blocks.
+ *
  * Non-obvious constraints:
  *   • `data_json` is the whole `PdfDocument` body as a single JSON string. We
  *     never re-serialise it from scratch — we spread the parsed object and
@@ -64,6 +68,7 @@ import type { PdfBlock } from '../../lib/pdf-studio/types.js';
 import { normalizePdfDocument } from '../../lib/pdf-studio/document-normalize.js';
 import { createPlanTools } from './plan.js';
 import { PlanManager } from '../ai/plan-manager.js';
+import { createVectorGraphicSubagentTool } from '../ai/vector-graphic-agent.js';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -608,14 +613,14 @@ export const replaceBlock = tool({
  * `Object.keys(documentDrafterTools)` is the complete list of things the
  * Document Drafter can do to the machine.
  *
- * Six document tools, plus the two project-file reads spread in from
- * `./project-files.ts`. Those two are the drafter's ONLY reach outside the
- * document store, and they are reads confined to the project folder the user
- * already configured: names only for `listProjectFiles`, a byte-capped prefix
- * for `readProjectFile`, no shell, no write, no arbitrary path. Spreading a
- * group here rather than inlining two imports keeps the "what can this agent
- * touch" answer in one object — but note it also means `allTools` (chat) picks
- * these two up, since it spreads every registered group.
+ * Six document tools, the shared vector graphics specialist
+ * (`generateVectorGraphic`), and the two project-file reads spread in from
+ * `./project-files.ts`. The specialist writes only local Trace projects and
+ * SVG/PNG assets under userData; it never exports or sends. The two file reads
+ * are the drafter's only reach into the project folder: names only for
+ * `listProjectFiles`, a byte-capped prefix for `readProjectFile`, no shell, no
+ * arbitrary path. Spreading groups here keeps the "what can this agent touch"
+ * answer in one object; `allTools` also spreads them.
  */
 export const documentDrafterTools = {
   createDocument,
@@ -626,5 +631,6 @@ export const documentDrafterTools = {
   insertBlocksAt,
   replaceBlock,
   ...projectFilesTools,
+  generateVectorGraphic: createVectorGraphicSubagentTool(),
   ...createPlanTools(new PlanManager()),
 };

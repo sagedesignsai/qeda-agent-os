@@ -11,7 +11,8 @@
  * Deliberately ABSENT (the real safety boundary — same pattern as the drafter):
  *   - No shell, filesystem-write, or clipboard tool
  *   - No network tool (no web search, no URL fetch)
- *   - No task or project management tools
+ *   - No task or project management WRITE tools (read-only project context and
+ *     project-scoped file reads are allowed)
  *   - No email or correspondence tool
  *   - The only mutation surface is the trace project store
  *
@@ -36,6 +37,11 @@ const t = (
 export const traceToolPolicies: ToolPolicyMap = {
   // ── Project management (read + write-local) ────────────────────────────────
   getProject: t('read'),
+
+  // ── Project context (read-only — project-scoped files, metadata + brief) ──
+  listProjectFiles: t('read'),
+  readProjectFile: t('read'),
+  getProjectBrief: t('read'),
   createProject: t('write-local'),
   lintProject: t('read'),
 
@@ -95,6 +101,7 @@ export const traceToolPolicies: ToolPolicyMap = {
 
   // ── Capability discovery (read-only — loads docs) ──────────────────────────
   getTraceCapability: t('read'),
+  loadSkill: t('read'),
 
   // ── Raw ops (write-local — destructive op kinds are rejected in the tool) ──
   dispatchOps: t('write-local'),
@@ -103,6 +110,8 @@ export const traceToolPolicies: ToolPolicyMap = {
   buildComposition: t('write-local'),
   // Generates a plan only; the parent applies returned tracks through setTracks.
   animateSvg: t('write-local'),
+  // Generates vector artwork and inserts it as editable layers.
+  generateVectorGraphic: t('write-local'),
 
   // ── Planning (tools/plan.ts) ───────────────────────────────────────────────
   createPlan: t('write-local'),

@@ -1,0 +1,4 @@
+{
+  "enabled": true,
+  "copilots": ["trace", "motion", "studio-edit", "studio-showcase"]
+}

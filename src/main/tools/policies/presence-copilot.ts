@@ -64,6 +64,10 @@ export const presenceCopilotToolPolicies: ToolPolicyMap = {
   searchDocs: t('read'),
   listIndexed: t('read'),
 
+  // ── Shared Vector Graphics Specialist ─────────────────────────────────────
+  // Generates local SVG artwork, a Trace project and asset URLs; all reversible.
+  generateVectorGraphic: t('write-local'),
+
   // ── Routing ────────────────────────────────────────────────────────────────
   // Which surface owns work the copilot cannot do, and the route to it. A
   // handoff performs no mutation, so it is a read, not a write-local.

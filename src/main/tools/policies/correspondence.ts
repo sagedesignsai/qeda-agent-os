@@ -58,6 +58,10 @@ export const correspondenceToolPolicies: ToolPolicyMap = {
   listTasks: t('read'),
   listSequenceRuns: t('read'),
 
+  // ── Shared Vector Graphics Specialist ─────────────────────────────────────
+  // Generates local SVG artwork for a project or letterhead; never exports or sends.
+  generateVectorGraphic: t('write-local'),
+
   // ── Capability discovery (read-only — derived patterns) ────────────────────
   getCorrespondenceCapability: t('read'),
 

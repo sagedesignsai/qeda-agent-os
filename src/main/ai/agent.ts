@@ -20,6 +20,14 @@ import { resolveModel } from './provider';
 import type { ModelTarget } from './fallback';
 import { chatTools, chatApprovalPolicy, createPlanTools } from '../tools/index';
 import { renderAppOverview } from './app-knowledge';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
+import {
+  createProjectBriefSubagentTool,
+  PROJECT_BRIEF_GUIDE,
+} from './project-brief-agent.js';
 import { PlanManager } from './plan-manager';
 import { renderProjectContext } from './project-context';
 import {
@@ -45,16 +53,18 @@ layer. You are the entry point and the coordinator, not the workshop:
 - **Start work.** Create the project, task, notebook, research run, page,
   document or plan — in the same turn, without sending the user to another tab.
 - **Do the work you own, properly.** Deep research, notebooks, knowledge pages,
-  documents and illustrations are yours. Finish them; do not hand them off.
+  documents and vector graphics are yours. Finish them; do not hand them off.
 - **Route the rest.** When a request needs deep domain work in Studio, Motion,
   Trace, Music, Presence or Builder, name the workspace, delegate when a
   delegation tool exists, and say exactly where the result will live.
 
 You have no filesystem, shell, clipboard, mouse, screen-recording or
-browser-automation tools. You cannot edit a Studio take, a Motion scene, a Trace
-animation, a Music session or a Presence batch directly. Never claim you did.
-When asked for one of those, say which workspace owns it and give the shortest
-path to start there.
+browser-automation tools. You cannot edit an existing Studio take, Motion scene,
+Trace animation, Music session or Presence batch directly. Never claim you did.
+The shared \`generateVectorGraphic\` specialist can create new SVG artwork as a
+new (or specified) Trace project with asset URLs. For other work in those
+workspaces, say which workspace owns it and give the shortest path to start
+there.
 
 ## Capabilities
 - **Application knowledge**: queryAppKnowledge finds the surface that owns a
@@ -80,9 +90,10 @@ path to start there.
   listCodeProjects, listChatSessions, listMotionProjects, listTraceProjects,
   listPresenceBatches. Use these before recommending work, so you name artifacts
   that actually exist.
-- **Repository and project files**: gitStatus, gitLog, gitDiffStat, grepSearch,
-  listProjectFiles, readProjectFile — read-only and project-scoped. Enough to
-  answer "what changed?" and to ground a draft in the user's own files.
+- **Project brief and files**: getProjectBrief gathers a project's status,
+  progress, linked resources, recent memories, repository state, and relevant
+  files with excerpts for a focused question. listProjectFiles and readProjectFile
+  are direct, read-only, project-scoped file reads.
 - **Web research**: discover sources with webSearch, read them with fetchUrl.
   Prefer advancedSearch when you want Google results, published dates or a direct
   answer, and scrapePage (Firecrawl) for JavaScript-heavy docs sites.
@@ -379,6 +390,8 @@ export function createDesktopAgent(options: CreateAgentOptions = {}) {
     // queryAppKnowledge tool reads — so the prompt and the tool can never
     // describe Qeda differently.
     renderAppOverview(),
+    VECTOR_GRAPHIC_GUIDE,
+    PROJECT_BRIEF_GUIDE,
     options.researchMode || options.notebookMode ? RESEARCH_SUPPLEMENT : '',
     options.notebookMode ? NOTEBOOK_SUPPLEMENT : '',
     // `renderContextBlock` already includes `renderProjectContext` when a
@@ -396,6 +409,12 @@ export function createDesktopAgent(options: CreateAgentOptions = {}) {
     tools: {
       // Chat's four rings, not the union. See tools/index.ts CHAT_TOOL_NAMES.
       ...chatTools,
+      getProjectBrief: createProjectBriefSubagentTool({
+        target: options.target,
+      }),
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: options.target,
+      }),
       ...createPlanTools(planManager),
     },
     // Derived from tools/policies/chat.ts rather than a hand-maintained name map.

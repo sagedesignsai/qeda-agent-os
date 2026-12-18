@@ -90,6 +90,7 @@ export function registerTraceCopilotHandlers({
             const agent = createTraceCopilotAgent({
               activeProject,
               projectId: context?.traceProjectId,
+              qedaProjectId: projectId ?? undefined,
               target,
               broadcastChanged,
               planManager,

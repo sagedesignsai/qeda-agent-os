@@ -68,7 +68,6 @@ import { clipboardTools } from './clipboard.js';
 import { ragTools } from './rag.js';
 import { webTools } from './web.js';
 import { workspaceTools } from './workspace.js';
-import { repoTools } from './repo.js';
 import { indexPageTool } from './workspace-rag.js';
 import { serviceTools } from './services.js';
 import { resourceTools } from './resources.js';
@@ -79,7 +78,7 @@ import { browserUseTools } from './browser-use.js';
 import { navigationTools } from './navigation.js';
 import { workspaceResourceTools } from './workspace-resources.js';
 import { visionTools } from './vision.js';
-import { coreIllustrationTools, coreProjectTools } from './core.js';
+import { coreProjectTools, coreVectorGraphicTools } from './core.js';
 import { createStudioTools } from './studio.js';
 import { createPlanTools } from './plan.js';
 import { PlanManager } from '../ai/plan-manager.js';
@@ -133,7 +132,6 @@ export const allTools = {
   ...webTools,
   ...workspaceTools,
   ...serviceTools,
-  ...repoTools,
   ...resourceTools,
   ...taskTools,
   ...documentDrafterTools,
@@ -142,7 +140,7 @@ export const allTools = {
   ...navigationTools,
   ...visionTools,
   ...coreProjectTools,
-  ...coreIllustrationTools,
+  ...coreVectorGraphicTools,
   ...studioTools,
   ...workspaceResourceTools,
   ...appKnowledgeTools,
@@ -227,11 +225,9 @@ const CHAT_RING_CONTEXT = [
   'scheduleBlock',
   'moveBlock',
   'deleteBlock',
-  // Repository reads — answering "what changed?" without a shell.
-  'gitStatus',
-  'gitLog',
-  'gitDiffStat',
-  'grepSearch',
+  // Project brief subagent: status, progress, resources, memories, repo state,
+  // and files/excerpts in one read-only result.
+  'getProjectBrief',
   // Project-scoped file reads (containment-checked; no arbitrary paths).
   'listProjectFiles',
   'readProjectFile',
@@ -275,6 +271,9 @@ const CHAT_RING_RESEARCH = [
   'scrapePage',
   'libraryDocs',
   'findImages',
+  // Shared specialist: logos, icons, illustrations, diagrams, charts, patterns,
+  // and decorations as validated SVG with editable Trace layers and asset URLs.
+  'generateVectorGraphic',
   'textToSpeech',
   'transcribeAudio',
   'searchImages',

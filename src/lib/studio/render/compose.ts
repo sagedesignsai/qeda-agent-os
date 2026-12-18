@@ -134,6 +134,8 @@ export interface StudioComposeInput {
   codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** Pre-rendered frames for embedded Trace program snapshots. */
   traceProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Last rendered Trace frame per clip while the next frame is decoding. */
+  traceProgramFrameFallbacks?: ReadonlyMap<string, CanvasImageSource>;
   /** Pre-rendered frames for embedded Motion program snapshots. */
   motionProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** Take-level immutable Trace program packages referenced by clips. */

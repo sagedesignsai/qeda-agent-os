@@ -36,7 +36,7 @@ import {
 } from '../db/studio-store.js';
 import type { StudioHighlight } from '../studio-recorder.js';
 import { getProject } from '../db/projects.js';
-import { repoTools } from './repo.js';
+import { createProjectBriefSubagentTool } from '../ai/project-brief-agent.js';
 import { filesystemTools } from './filesystem.js';
 import { createStudioProjectPreviewTools } from './studio-project-preview.js';
 import { createStudioEditingTools } from './studio-editing.js';
@@ -862,10 +862,7 @@ export function createStudioTools({
     // spreading them twice would make the registry lie about its shape.
     ...(includeContextTools
       ? {
-          gitStatus: repoTools.gitStatus,
-          gitLog: repoTools.gitLog,
-          gitDiffStat: repoTools.gitDiffStat,
-          grepSearch: repoTools.grepSearch,
+          getProjectBrief: createProjectBriefSubagentTool(),
           readFile: filesystemTools.readFile,
           listDir: filesystemTools.listDir,
         }

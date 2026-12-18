@@ -49,6 +49,7 @@ import { MessageList } from '@/components/chat/MessageList';
 import { PlanPanel } from '@/components/plan/PlanPanel';
 import { ActiveProjectNotice } from '@/components/projects/ActiveProjectNotice';
 import { useTraceCopilot } from '@/hooks/use-trace-copilot';
+import { useProjectScope } from '@/hooks/use-project-scope';
 import { useIpcEvent } from '@/hooks/use-ipc';
 import { useTraceStore } from '@/stores/trace-store';
 import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
@@ -97,6 +98,7 @@ export function TraceCopilotSheet({
   onInitialPromptHandled,
   onChanged,
 }: TraceCopilotSheetProps) {
+  const { activeProjectId } = useProjectScope();
   const {
     messages,
     status,
@@ -110,7 +112,10 @@ export function TraceCopilotSheet({
     clearMessages,
     plan,
     clearPlan,
-  } = useTraceCopilot({ traceProjectId });
+  } = useTraceCopilot({
+    traceProjectId,
+    projectId: activeProjectId ?? undefined,
+  });
 
   const handleClear = () => {
     clearPlan();

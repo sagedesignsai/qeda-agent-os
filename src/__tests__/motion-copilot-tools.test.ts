@@ -102,13 +102,13 @@ describe('motion copilot policy', () => {
 
     expect(
       motionCopilotApprovalPolicy({
-        toolCall: { toolName: 'getProjectContext', dynamic: false },
+        toolCall: { toolName: 'getProjectBrief', dynamic: false },
       }),
     ).toBe('not-applicable');
 
     expect(
       motionCopilotApprovalPolicy({
-        toolCall: { toolName: 'illustrate', dynamic: false },
+        toolCall: { toolName: 'generateVectorGraphic', dynamic: false },
       }),
     ).toBe('not-applicable');
   });

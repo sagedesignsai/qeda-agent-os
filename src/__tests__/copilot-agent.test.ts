@@ -61,7 +61,8 @@ describe('copilot agent definition', () => {
       'getPage',
       'relatedPages',
       'searchDocs',
-      // Project-scoped reads, not raw filesystem access.
+      // Project brief subagent + project-scoped reads, not raw filesystem access.
+      'getProjectBrief',
       'listProjectFiles',
       'readProjectFile',
       // Product knowledge, and the honest way out of the task board.
@@ -101,11 +102,10 @@ describe('copilot agent definition', () => {
       'openWorkspace',
       'webSearch',
       'listTasks',
-      // Read-only repo tools must never gate.
-      'gitStatus',
-      'gitLog',
-      'gitDiffStat',
-      'grepSearch',
+      // Read-only project tools must never gate.
+      'getProjectBrief',
+      'listProjectFiles',
+      'readProjectFile',
     ]) {
       expect(isRiskyCopilotTool(toolName)).toBe(false);
     }

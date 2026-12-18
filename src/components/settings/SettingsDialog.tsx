@@ -61,6 +61,7 @@ import { ComputerUseView } from './views/ComputerUseView';
 import { ApprovalsView } from './views/ApprovalsView';
 import { OllamaView } from './views/OllamaView';
 import { TerminalView } from './views/TerminalView';
+import { SkillsView } from './views/SkillsView';
 import { ChatGPTAccountsProvider } from './chatgpt-accounts';
 import {
   SettingsNavigationContext,
@@ -261,6 +262,9 @@ export function SettingsDialog({
                         hidden={section !== 'approvals'}
                       >
                         {visitedSections.has('approvals') && <ApprovalsView />}
+                      </div>
+                      <div id="settings-panel-skills" hidden={section !== 'skills'}>
+                        {visitedSections.has('skills') && <SkillsView />}
                       </div>
                       <div
                         id="settings-panel-terminal"

@@ -16,14 +16,12 @@ const t = (
   approval ? { capability, approval, reason } : { capability };
 
 export const coreToolPolicies: ToolPolicyMap = {
-  // ── Project & repo reads ───────────────────────────────────────────────────
-  getProjectContext: t('read'),
+  // ── Project reads ──────────────────────────────────────────────────────────
+  // `getProjectBrief` runs a read-only subagent over project metadata, files
+  // and repo tools; it returns a brief and changes nothing.
+  getProjectBrief: t('read'),
   listProjectFiles: t('read'),
   readProjectFile: t('read'),
-  gitStatus: t('read'),
-  gitLog: t('read'),
-  gitDiffStat: t('read'),
-  grepSearch: t('read'),
 
   // ── Web ────────────────────────────────────────────────────────────────────
   webSearch: t('network'),
@@ -33,10 +31,7 @@ export const coreToolPolicies: ToolPolicyMap = {
   // ── Vision ─────────────────────────────────────────────────────────────────
   ...visionToolPolicies,
 
-  // ── Deterministic illustration ─────────────────────────────────────────────
-  illustrate: t(
-    'cost',
-    'not-applicable',
-    'Deterministic local SVG/chart rasterization via sharp; no metered model or diffusion spend.',
-  ),
+  // ── Shared Vector Graphics Specialist ─────────────────────────────────────
+  // Creates a local Trace project and SVG/PNG assets; all local and reversible.
+  generateVectorGraphic: t('write-local'),
 };

@@ -64,6 +64,8 @@ export interface RasterAssetRegistry {
   codePrimitiveFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** Pre-rendered Trace source frames, keyed by frame hash. */
   traceProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
+  /** Last rendered Trace frame per clip, used while the next frame decodes. */
+  traceProgramFrameFallbacks?: ReadonlyMap<string, CanvasImageSource>;
   /** Pre-rendered Motion program frames, keyed by frame hash. */
   motionProgramFrames?: ReadonlyMap<string, CanvasImageSource>;
   /** The take's source recording. */
@@ -479,7 +481,8 @@ function renderPrimitiveOp(
   program: FrameProgram,
 ): void {
   const traceFrame = op.traceFrameKey
-    ? registry.traceProgramFrames?.get(op.traceFrameKey)
+    ? registry.traceProgramFrames?.get(op.traceFrameKey) ??
+      registry.traceProgramFrameFallbacks?.get(op.clipId)
     : undefined;
   const motionFrame = op.motionFrameKey
     ? registry.motionProgramFrames?.get(op.motionFrameKey)

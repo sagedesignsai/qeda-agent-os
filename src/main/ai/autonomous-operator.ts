@@ -233,7 +233,7 @@ class AutonomousOperator {
         'searchProjectMemory', 'listProjectMemories', 'webSearch', 'fetchUrl',
         'advancedSearch', 'scrapePage', 'libraryDocs', 'searchImages', 'searchScholar',
         'searchPatents', 'listPages', 'getPage', 'findPages', 'relatedPages',
-        'gitStatus', 'gitLog', 'gitDiffStat', 'grepSearch', 'getDocumentOutline',
+        'getProjectBrief', 'getDocumentOutline',
         'readDocument', 'getDocumentCapability', 'listProjectFiles', 'readProjectFile',
         'listWindows', 'listCaptureTargets', 'captureScreenshot', 'getActiveWindow',
         'getCursorPosition', 'getAppState', 'wait', 'getTakeDetails', 'getMouseTelemetry',

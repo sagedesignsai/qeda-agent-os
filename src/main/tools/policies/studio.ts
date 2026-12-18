@@ -132,8 +132,16 @@ export const studioToolPolicies: ToolPolicyMap = {
   placeTraceProgram: t('write-local'),
   placeMotionProgram: t('write-local'),
 
+  // ── Shared Vector Graphics Specialist ─────────────────────────────────────
+  // Generates local SVG artwork, a Trace project and asset URLs; all reversible.
+  generateVectorGraphic: t('write-local'),
+
+  // ── Project Brief (read-only subagent) ─────────────────────────────────────
+  getProjectBrief: t('read'),
+
   // ── Capability discovery ───────────────────────────────────────────────────
   getStudioCapability: t('read'),
+  loadSkill: t('read'),
   getProjectRunOptions: t('read'),
   // Starting or stopping a project server can execute code or interrupt a
   // running app, so keep both actions behind an explicit user decision.

@@ -55,6 +55,7 @@ import type { BrowserWindow } from 'electron';
 
 import { registerSessionsHandlers } from './handlers/sessions';
 import { registerSettingsHandlers } from './handlers/settings';
+import { registerSkillsHandlers } from './handlers/skills';
 import { registerToolsHandlers } from './handlers/tools';
 import { registerWorkspaceHandlers } from './handlers/workspace';
 import { registerResearchHandlers } from './handlers/research';
@@ -113,6 +114,7 @@ import { registerUsageDashboardHandlers } from './handlers/usage-dashboard';
 export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   registerSessionsHandlers({ mainWindow });
   registerSettingsHandlers({ mainWindow });
+  registerSkillsHandlers();
   registerToolsHandlers({ mainWindow });
   registerWorkspaceHandlers({ mainWindow });
   registerResearchHandlers({ mainWindow });

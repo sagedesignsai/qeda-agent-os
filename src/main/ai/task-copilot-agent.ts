@@ -36,7 +36,6 @@ import { projectFilesTools } from '../tools/project-files.js';
 import { workspaceTools } from '../tools/workspace.js';
 import { ragTools } from '../tools/rag.js';
 import { serviceTools } from '../tools/services.js';
-import { repoTools } from '../tools/repo.js';
 import { indexPageTool } from '../tools/workspace-rag.js';
 import { createApprovalPolicy } from '../tools/capability.js';
 import { copilotToolPolicies } from '../tools/policies/copilot.js';
@@ -45,6 +44,14 @@ import { PlanManager } from './plan-manager.js';
 import { workspaceResourceTools } from '../tools/workspace-resources.js';
 import { appKnowledgeTools } from '../tools/app-knowledge.js';
 import { createOpenWorkspaceTool } from '../tools/handoffs.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
+import {
+  createProjectBriefSubagentTool,
+  PROJECT_BRIEF_GUIDE,
+} from './project-brief-agent.js';
 import type { ModelTarget } from './fallback.js';
 
 // ─── Context tools (read-only, least privilege) ───────────────────────────────
@@ -79,13 +86,11 @@ const contextTools = {
   // arbitrary path on the machine, and these refuse a path outside it.
   listProjectFiles: projectFilesTools.listProjectFiles,
   readProjectFile: projectFilesTools.readProjectFile,
-  // ── Repository awareness (read-only, no shell) ───────────────────────────
-  // Orientation without mutation. The copilot reaches the shell through
-  // handToTerminal, where the user approves each command; these only look.
-  gitStatus: repoTools.gitStatus,
-  gitLog: repoTools.gitLog,
-  gitDiffStat: repoTools.gitDiffStat,
-  grepSearch: repoTools.grepSearch,
+  // ── Project brief (read-only subagent) ───────────────────────────────────
+  // Orientation without mutation: metadata, progress, resources, memories,
+  // repo state and relevant files/excerpts in one result. The copilot reaches
+  // the shell through handToTerminal, where the user approves each command.
+  getProjectBrief: createProjectBriefSubagentTool(),
   // ── Cross-workspace resource discovery (read-only) ─────────────────────
   // Lets the copilot see what assets exist before creating tasks.
   listStudioTakes: workspaceResourceTools.listStudioTakes,
@@ -109,6 +114,7 @@ const contextTools = {
 export const copilotTools = {
   ...taskTools,
   ...contextTools,
+  generateVectorGraphic: createVectorGraphicSubagentTool(),
   ...createPlanTools(new PlanManager()),
 };
 
@@ -153,7 +159,7 @@ ${projectNote}
 You help the user get unstuck and finish things: capture what's in their head, turn vague intentions into concrete next actions, decide what deserves attention now, and protect their time. You are an operator, not a commentator — when the user asks for something, do it with your tools.
 
 ## How to work
-1. **Ground before you generate.** When a task is vague or an estimate is guesswork, gather context first — webSearch/fetchUrl for the outside world, libraryDocs for APIs and frameworks, findPages/getPage/searchDocs for the user's own notes, and listProjectFiles/readProjectFile for a project's files. Those last two take a PROJECT ID and a path RELATIVE to that project's folder; they refuse anything outside it, so a refusal is final, not something to retry another way. For code, gitStatus or gitLog tells you where a repo stands and grepSearch finds where something lives, which beats guessing. The repo tools also take a PROJECT ID — use the active project id from the system prompt, or call listProjects to find another one. Then write tasks that reference real specifics. Never invent APIs, versions, or facts.
+1. **Ground before you generate.** When a task is vague or an estimate is guesswork, gather context first — webSearch/fetchUrl for the outside world, libraryDocs for APIs and frameworks, findPages/getPage/searchDocs for the user's own notes, and listProjectFiles/readProjectFile for a project's files. Those last two take a PROJECT ID and a path RELATIVE to that project's folder; they refuse anything outside it, so a refusal is final, not something to retry another way. For code-related context, call getProjectBrief with a focused question; it returns the repo state, recent commits, changed files and matching excerpts with paths, which beats guessing. getProjectBrief takes an optional PROJECT ID — use the active project id from the system prompt, or call listProjects to find another one. Then write tasks that reference real specifics. Never invent APIs, versions, or facts.
 2. **Check before you create.** Call listTasks before creating, so you merge duplicates instead of piling up near-identical cards.
 3. **Small and concrete.** Every task title starts with a verb and fits a single sitting. If something is bigger than ~90 minutes, break it with addSteps rather than creating a mega-task.
 4. **Break down on request (and when obviously needed).** Use addSteps to put 2–6 steps *inside* a task. The first step should be doable in under two minutes — the goal is to defeat activation friction. When the user reports that they finished or reopened a step, record it with completeStep; a checklist you never update stops being useful.
@@ -161,7 +167,7 @@ You help the user get unstuck and finish things: capture what's in their head, t
 6. **Prioritize by consequence, not volume.** Say out loud which one or two things actually matter today and why.
 
 ## Grounding in the code
-If the work is about a repository, orient before you plan: gitStatus gives the branch and whether the tree is dirty, gitLog (optionally scoped to one file) shows what that file has been for, gitDiffStat shows what is currently in flux, and grepSearch locates a symbol or string. All four are read-only, and all four take a PROJECT ID rather than a path — the repository is looked up from the project itself, so never invent a directory and never pass one. Your active project id is in the system prompt; listProjects shows the rest. If a project has no repository configured, these tools will tell you so — say that plainly rather than guessing at a location or reaching for a substitute. When the task genuinely needs a command RUN, use handToTerminal instead — the user approves each one there.
+If the work is about a repository, orient before you plan: call getProjectBrief with a question about the branch, recent changes, or where a symbol lives. It returns the branch, dirty state, recent commits, changed files and grep matches with paths. It is read-only and takes an optional PROJECT ID rather than a path — the repository is looked up from the project itself, so never invent a directory and never pass one. Your active project id is in the system prompt; listProjects shows the rest. If a project has no repository configured, the brief will say so — say that plainly rather than guessing at a location or reaching for a substitute. Use readProjectFile to open a file the brief points to. When the task genuinely needs a command RUN, use handToTerminal instead — the user approves each one there.
 
 ## Planning work that happens elsewhere
 Tasks is where work is decided, scheduled and tracked — not where documents, media or code get made. Qeda has one owner per kind of artifact:
@@ -252,6 +258,8 @@ If you discover the scope has changed, call \`createPlan\` again with a revised 
   const instructions = [
     buildInstructions(opts?.activeProject),
     planningInstructions,
+    PROJECT_BRIEF_GUIDE,
+    VECTOR_GRAPHIC_GUIDE,
   ].join('\n\n');
 
   return new ToolLoopAgent({
@@ -259,6 +267,13 @@ If you discover the scope has changed, call \`createPlan\` again with a revised 
     instructions,
     tools: {
       ...copilotTools,
+      getProjectBrief: createProjectBriefSubagentTool({
+        target: opts?.target,
+        ...(opts?.projectId ? { defaultProjectId: opts.projectId } : {}),
+      }),
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: opts?.target,
+      }),
       ...createTaskCreationTools(opts?.projectId),
       ...createPlanTools(planManager),
     },

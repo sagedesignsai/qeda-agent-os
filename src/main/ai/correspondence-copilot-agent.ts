@@ -47,6 +47,10 @@ import type { PlanManager } from './plan-manager.js';
 import { createPlanTools } from '../tools/plan.js';
 import { correspondenceCopilotTools } from '../tools/correspondence.js';
 import { getCorrespondenceCapability } from '../tools/capability-simple-tools.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
 import { correspondenceCopilotApprovalPolicy } from '../tools/index.js';
 
 export interface CorrespondenceCopilotAgentInput {
@@ -118,18 +122,27 @@ export function createCorrespondenceCopilotAgent({
   activeProject,
   target,
   planManager,
+  broadcastChanged,
   forSubagent,
 }: CorrespondenceCopilotAgentInput): ToolLoopAgent {
   const model = resolveModel(target.providerId, target.modelId);
-  const instructions = activeProject
-    ? `${SYSTEM_INSTRUCTIONS}\n\nACTIVE PROJECT CONTEXT:\n${activeProject}`
-    : SYSTEM_INSTRUCTIONS;
+  const instructions = [
+    SYSTEM_INSTRUCTIONS,
+    VECTOR_GRAPHIC_GUIDE,
+    activeProject ? `ACTIVE PROJECT CONTEXT:\n${activeProject}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   return new ToolLoopAgent({
     model: model as any,
     tools: {
       ...correspondenceCopilotTools,
       getCorrespondenceCapability,
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target,
+        broadcastChanged,
+      }),
       ...createPlanTools(planManager),
     } as unknown as ToolLoopAgent['tools'],
     ...(forSubagent ? {} : { toolApproval: correspondenceCopilotApprovalPolicy }),

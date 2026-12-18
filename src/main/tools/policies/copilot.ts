@@ -59,6 +59,10 @@ export const copilotToolPolicies: ToolPolicyMap = {
   moveBlock: t('destructive'),
   deleteBlock: t('destructive'),
 
+  // ── Shared Vector Graphics Specialist ─────────────────────────────────────
+  // Generates local SVG artwork, a Trace project and asset URLs; all reversible.
+  generateVectorGraphic: t('write-local'),
+
   // ── Grounding: the outside world ───────────────────────────────────────────
   webSearch: t('network'),
   fetchUrl: t('network'),
@@ -73,17 +77,11 @@ export const copilotToolPolicies: ToolPolicyMap = {
   listIndexed: t('read'),
   // Project-scoped reads replace raw `readFile`/`listDir` in the copilot: the
   // planner gets the project's own material and cannot reach outside its root.
+  // `getProjectBrief` gathers metadata, resources, memories, repo state and
+  // relevant files/excerpts in one read-only subagent call.
+  getProjectBrief: t('read'),
   listProjectFiles: t('read'),
   readProjectFile: t('read'),
-
-  // ── Repository (tools/repo.ts) ─────────────────────────────────────────────
-  // Read-only by construction: these tools cannot mutate a working tree. See
-  // spec §6.1 for why this is acceptable despite `readFile` already being
-  // ungated over arbitrary paths.
-  gitStatus: t('read'),
-  gitLog: t('read'),
-  gitDiffStat: t('read'),
-  grepSearch: t('read'),
 
   // ── Indexing the vector store ──────────────────────────────────────────────
   // `cost` derives to `user-approval`: embedding calls are billable and mutate

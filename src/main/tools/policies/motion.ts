@@ -67,6 +67,7 @@ export const motionToolPolicies: ToolPolicyMap = {
 
   // ── Capability + verification ──────────────────────────────────────────────
   getMotionCapability: t('read'),
+  loadSkill: t('read'),
   'motion.inspect': t('read'),
   lintMotionProject: t('read'),
   renderMotionPreview: t('read'),

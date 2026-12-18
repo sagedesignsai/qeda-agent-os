@@ -100,15 +100,22 @@ export function createTraceProgramClipPayload(
 
 export interface TraceProgramFrameRequest {
   key: string;
+  clipId: string;
   snapshot: TraceProgramSnapshot;
   frameTimeMs: number;
   width: number;
   height: number;
+  /**
+   * Optional raster size for the decoded SVG. Preview can render at a capped
+   * resolution while the cache key still describes the host canvas size.
+   */
+  rasterWidth?: number;
+  rasterHeight?: number;
 }
 
 export interface TraceProgramFrameResult {
   key: string;
-  bitmap: ImageBitmap;
+  frame: CanvasImageSource;
 }
 
 export function resolveTraceProgramSnapshot(
@@ -193,6 +200,7 @@ export function resolveTraceProgramFrameRequest(input: {
       width: input.width,
       height: input.height,
     }),
+    clipId: input.item.clip.id,
     snapshot,
     frameTimeMs,
     width: input.width,
@@ -200,21 +208,58 @@ export function resolveTraceProgramFrameRequest(input: {
   };
 }
 
+/**
+ * Decode an SVG frame into an image element.
+ *
+ * Chromium rejects `createImageBitmap(svgBlob)` with InvalidStateError. A
+ * decoded `HTMLImageElement` is itself a CanvasImageSource and can be passed
+ * straight to `drawImage`, avoiding the per-frame OffscreenCanvas copy and
+ * ImageBitmap transfer that made 60fps playback fall behind.
+ */
+async function decodeTraceSvgFrame(svg: string): Promise<HTMLImageElement> {
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) {
+      throw new Error('Trace program frame SVG produced an empty image.');
+    }
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Release any backing pixel memory held by a decoded Trace frame. */
+export function disposeTraceProgramFrame(frame: CanvasImageSource): void {
+  if ('close' in frame && typeof (frame as ImageBitmap).close === 'function') {
+    (frame as ImageBitmap).close();
+    return;
+  }
+  if (
+    typeof HTMLImageElement !== 'undefined' &&
+    frame instanceof HTMLImageElement
+  ) {
+    frame.src = '';
+  }
+}
+
 export async function renderTraceProgramFrame(
   request: TraceProgramFrameRequest,
 ): Promise<TraceProgramFrameResult> {
-  if (typeof createImageBitmap !== 'function') {
-    throw new Error('Trace program rendering requires createImageBitmap support.');
-  }
+  const rasterWidth = request.rasterWidth ?? request.width;
+  const rasterHeight = request.rasterHeight ?? request.height;
   const svg = traceProgramFrameSvg({
     project: request.snapshot.project,
     localTimeMs: request.frameTimeMs,
-    width: request.width,
-    height: request.height,
+    width: rasterWidth,
+    height: rasterHeight,
   });
-  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  const bitmap = await createImageBitmap(blob);
-  return { key: request.key, bitmap };
+  const frame = await decodeTraceSvgFrame(svg);
+  return { key: request.key, frame };
 }
 
 export interface PreparedTraceProgramFrames {
@@ -245,7 +290,7 @@ export async function prepareTraceProgramFrames(input: {
   signal?: AbortSignal;
 }): Promise<PreparedTraceProgramFrames> {
   const frames = new Map<string, CanvasImageSource>();
-  const bitmaps: ImageBitmap[] = [];
+  const decoded: CanvasImageSource[] = [];
   try {
     for (const item of collectTraceProgramItems(input.evaluatedTimeline)) {
       if (input.signal?.aborted) break;
@@ -257,17 +302,17 @@ export async function prepareTraceProgramFrames(input: {
       });
       if (!request || frames.has(request.key)) continue;
       const result = await renderTraceProgramFrame(request);
-      frames.set(result.key, result.bitmap);
-      bitmaps.push(result.bitmap);
+      frames.set(result.key, result.frame);
+      decoded.push(result.frame);
     }
   } catch (error) {
-    for (const bitmap of bitmaps) bitmap.close();
+    for (const frame of decoded) disposeTraceProgramFrame(frame);
     throw error;
   }
   return {
     frames,
     dispose: () => {
-      for (const bitmap of bitmaps) bitmap.close();
+      for (const frame of decoded) disposeTraceProgramFrame(frame);
     },
   };
 }

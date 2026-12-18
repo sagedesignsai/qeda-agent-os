@@ -12,6 +12,10 @@
 import { ToolLoopAgent, isStepCount } from 'ai';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
 import type { ModelTarget } from './fallback.js';
 
 export interface StudioVoiceoverCopilotAgentOptions {
@@ -78,8 +82,15 @@ export function createStudioVoiceoverCopilotAgent(
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildVoiceoverInstructions(opts.trackNotes, opts.projectId),
-    tools: {},
+    instructions:
+      buildVoiceoverInstructions(opts.trackNotes, opts.projectId) +
+      '\n\n' +
+      VECTOR_GRAPHIC_GUIDE,
+    tools: {
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: opts.target,
+      }),
+    },
     stopWhen: isStepCount(25),
   });
 }

@@ -22,9 +22,15 @@ import { ToolLoopAgent, isStepCount } from 'ai';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
 import { createTraceTools } from '../tools/trace.js';
+import { projectFilesTools } from '../tools/project-files.js';
 import { createTraceCompositionSubagentTool } from '../tools/trace-composition-subagent.js';
 import { createSvgAnimationSubagentTool } from './svg-animation-agent.js';
 import { createSurfaceGenerationSubagentTool } from './surface-agent.js';
+import { createVectorGraphicSubagentTool } from './vector-graphic-agent.js';
+import {
+  createProjectBriefSubagentTool,
+  PROJECT_BRIEF_GUIDE,
+} from './project-brief-agent.js';
 import { createTracePreviewTool } from '../tools/trace-preview-tool.js';
 import { createApprovalPolicy } from '../tools/capability.js';
 import { traceToolPolicies } from '../tools/policies/trace.js';
@@ -32,6 +38,7 @@ import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 import { traceAddonGuidance } from '../../lib/trace/addons';
+import { createLoadSkillTool, skillPrompt } from './skills.js';
 
 // ─── Step budget ─────────────────────────────────────────────────────────────
 
@@ -62,6 +69,7 @@ function currentTimeContext(): string {
 function buildInstructions(opts?: {
   activeProject?: string;
   projectId?: string;
+  qedaProjectId?: string;
 }): string {
   const contextNotes: string[] = [];
 
@@ -73,7 +81,13 @@ function buildInstructions(opts?: {
 
   if (opts?.projectId) {
     contextNotes.push(
-      `Active Trace project ID: ${opts.projectId}\nUse this as the projectId parameter for all tool calls. The project is already open in the editor.`,
+      `Active Trace project ID: ${opts.projectId}\nUse this as the projectId parameter for all Trace tool calls. The project is already open in the editor.`,
+    );
+  }
+
+  if (opts?.qedaProjectId) {
+    contextNotes.push(
+      `Active Qeda project ID: ${opts.qedaProjectId}\nUse this as the projectId parameter for listProjectFiles, readProjectFile, and getProjectBrief.`,
     );
   }
 
@@ -128,6 +142,14 @@ Scenes partition the same timeline; \`startMs\` is derived from scene order, nev
 ### Look & taste
 \`getProject\` reports the project look (palette, fonts, motion) or null. When a look is set, treat it as the house style: use its colours, heading/body fonts and easing/stagger for new layers and blocks. If none is set, call \`listLooks\` and \`setLook\` when the user wants a defined style; \`setLook\` only restyles existing layers when \`applyToElements\` is true. Lint flags linear easing on movement, large pure-black fills, and uniform motion timing.
 
+### Project brand context
+When the user asks for a logo, brand asset, or any project-specific piece, ground it in the real project before you design:
+1. Call \`listProjectFiles\` with the active Qeda project id and \`include: ['.md', '.css', '.scss', '.json']\`. The default is \`.md\` only, so pass \`include\` to find stylesheets and manifests. Look for \`README.md\`, \`package.json\`, and global CSS such as \`globals.css\`, \`index.css\`, \`app.css\`, or a Tailwind config.
+2. Call \`readProjectFile\` for the most relevant files. Read \`README.md\` for the name, purpose, and tagline. Read the global CSS and \`package.json\` for brand colors, fonts, and the product name. Reads are byte-capped; if a file is truncated, read it again with a larger \`maxBytes\` only when the missing part matters.
+3. Call \`getProjectBrief\` with the active Qeda project id for the project description, repo state, memories, and linked resources; pass a focused question when you need specific brand details.
+4. Use the real brand name, tagline, colors, and fonts in the composition. Do not invent a brand when the files give you one. If the files do not exist or do not name a brand, use the project description; if that is also missing, ask the user for the brand name and colors.
+5. If the Trace project already has a look (\`getProject\` reports \`style\`), respect it. The project look wins over the generic palette advice below.
+
 ### Color Palette
 - Accent colors: #3b82f6 (blue), #38bdf8 (sky), #8b5cf6 (purple), #f472b6 (pink), #22d3ee (cyan).
 - Never use pure black (#000000) for backgrounds. Always use slate tones.
@@ -160,6 +182,9 @@ Use \`dispatchOps\` for complex atomic mutations that combine element creation +
 
 ### Blocks and recipes
 Before hand-building a named visual, call \`searchBlocks\` and search by what you are making — title card, lower third, quote, bullet list, counter, chart, callout, device frame, logo end card, background treatment. Insert with \`insertBlock\`, passing the parameters it reports; the block lands as ordinary layers, so adjust its copy, colour and timing afterwards with the normal tools. Do not rebuild a block by hand when the registry already has one. \`applyRecipe\` remains available for the five base recipes when you want their direct options.
+
+### SVG graphics (logos, icons, illustrations, diagrams, charts, patterns)
+Use \`generateVectorGraphic\` for new static or animated SVG artwork that no block covers. Pass the active Trace project id as \`projectId\` so the graphic lands in the open project; omit it to create a new project and get standalone SVG/PNG URLs. It handles logos and brand marks, icons, illustrations, diagrams, charts, patterns and decorative graphics. Give it a complete brief: the real brand name, tagline, palette, fonts, copy and intended use. Pass \`taskType\` when you know it, and pass \`animated: true\` only when the user asked for motion. The specialist plans, writes SVG, validates it with the real importer, renders and visually reviews it on dark, light and small thumbnail frames, repairs what it finds, and inserts the result as editable layers. After insertion, lint and preview the project. Use \`generateSurface\` for animated backgrounds, \`animateSvg\` for existing imported artwork, and \`insertBlock\` for named blocks. If the project already has a logo asset, prefer animating that asset with \`animateSvg\` over drawing a new mark.
 
 ### Narration (when the user asks for a voiceover or explainer)
 1. **Script first:** one line per spoken sentence, in order.
@@ -232,6 +257,7 @@ export function isRiskyTraceTool(toolName: string): boolean {
 export function createTraceCopilotAgent(opts?: {
   activeProject?: string;
   projectId?: string;
+  qedaProjectId?: string;
   target?: ModelTarget;
   broadcastChanged?: () => void;
   planManager?: PlanManager;
@@ -257,6 +283,7 @@ export function createTraceCopilotAgent(opts?: {
           createTraceCopilotAgent({
             projectId,
             activeProject: opts?.activeProject,
+            qedaProjectId: opts?.qedaProjectId,
             target: opts?.target,
             broadcastChanged: opts?.broadcastChanged,
             forSubagent: true,
@@ -273,21 +300,42 @@ export function createTraceCopilotAgent(opts?: {
           ? { broadcastChanged: opts.broadcastChanged }
           : {}),
       });
+  const vectorGraphicSubagent: any = createVectorGraphicSubagentTool({
+    target: opts?.target,
+    ...(opts?.broadcastChanged
+      ? { broadcastChanged: opts.broadcastChanged }
+      : {}),
+  });
   const previewTool = createTracePreviewTool();
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildInstructions({
-      activeProject: opts?.activeProject,
-      projectId: opts?.projectId,
-    }),
+    instructions:
+      buildInstructions({
+        activeProject: opts?.activeProject,
+        projectId: opts?.projectId,
+        qedaProjectId: opts?.qedaProjectId,
+      }) +
+      skillPrompt('trace') +
+      '\n\n' +
+      PROJECT_BRIEF_GUIDE,
     tools: {
       ...traceTools,
+      listProjectFiles: projectFilesTools.listProjectFiles,
+      readProjectFile: projectFilesTools.readProjectFile,
+      getProjectBrief: createProjectBriefSubagentTool({
+        target: opts?.target,
+        ...(opts?.qedaProjectId ? { defaultProjectId: opts.qedaProjectId } : {}),
+      }),
       renderTracePreview: previewTool,
       ...(compositionSubagent ? { buildComposition: compositionSubagent } : {}),
       ...(svgAnimationSubagent ? { animateSvg: svgAnimationSubagent } : {}),
       ...(surfaceSubagent ? { generateSurface: surfaceSubagent } : {}),
+      ...(vectorGraphicSubagent
+        ? { generateVectorGraphic: vectorGraphicSubagent }
+        : {}),
       ...createPlanTools(planManager),
+      loadSkill: createLoadSkillTool('trace'),
     },
     ...(opts?.forSubagent ? {} : { toolApproval: traceApproval }),
     stopWhen: [

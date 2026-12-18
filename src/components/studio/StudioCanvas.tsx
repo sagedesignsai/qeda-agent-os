@@ -65,8 +65,10 @@ import {
 import { CODE_PRIMITIVE_FPS } from '@/lib/studio/primitives/code/frames';
 import { disposeCodePrimitiveRuntime } from '@/lib/studio/primitives/code/runtime';
 import {
+  disposeTraceProgramFrame,
   renderTraceProgramFrame,
   resolveTraceProgramFrameRequest,
+  type TraceProgramFrameRequest,
 } from '@/lib/studio/primitives/trace/render';
 import { computeCameraMotionBlur } from '@/lib/studio/render/gl-camera-fx';
 import { renderGpuEffectPass } from '@/lib/studio/render/gl-effect-pass';
@@ -111,6 +113,24 @@ import {
 
 const EMPTY_TRACE_PROGRAMS: TraceProgramSnapshot[] = [];
 const EMPTY_MOTION_PROGRAMS: MotionProgramSnapshot[] = [];
+// Preview rasterization is capped below the full 1920x1080 output so SVG
+// decoding can stay ahead of the 60fps playhead. Export still renders full size.
+const TRACE_PREVIEW_MAX_DIMENSION = 1280;
+
+function tracePreviewRasterSize(width: number, height: number): {
+  width: number;
+  height: number;
+} {
+  const longest = Math.max(width, height);
+  if (!Number.isFinite(longest) || longest <= TRACE_PREVIEW_MAX_DIMENSION) {
+    return { width, height };
+  }
+  const scale = TRACE_PREVIEW_MAX_DIMENSION / longest;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
 
 interface StudioCanvasProps {
   videoUrl: string | null;
@@ -398,7 +418,10 @@ export function StudioCanvas({
   const codePrimitiveInFlightRef = useRef<Set<string>>(new Set());
   const codePrimitiveOrderRef = useRef<string[]>([]);
   const traceProgramFramesRef = useRef<Map<string, CanvasImageSource>>(new Map());
-  const traceProgramInFlightRef = useRef<Set<string>>(new Set());
+  const traceProgramFrameFallbacksRef = useRef<Map<string, CanvasImageSource>>(new Map());
+  const traceProgramPendingRequestsRef = useRef<Map<string, TraceProgramFrameRequest>>(new Map());
+  const traceProgramActiveClipsRef = useRef<Set<string>>(new Set());
+  const traceProgramFailedFramesRef = useRef<Map<string, string>>(new Map());
   const traceProgramOrderRef = useRef<string[]>([]);
   const traceProgramGenerationRef = useRef(0);
   const motionProgramFramesRef = useRef<Map<string, CanvasImageSource>>(new Map());
@@ -409,9 +432,93 @@ export function StudioCanvas({
   // ImageBitmaps are full-resolution; keep the preview cache small enough that
   // a long code-primitive clip cannot grow without bound.
   const CODE_FRAME_CACHE_LIMIT = 12;
+  const TRACE_FRAME_CACHE_LIMIT = 6;
   // Backpressure: the sandbox serializes seeks, so requesting a new frame for
   // every animation tick would grow its queue faster than it drains.
   const CODE_FRAME_INFLIGHT_LIMIT = 3;
+
+  const releaseTraceProgramFrame = useCallback((frame: CanvasImageSource) => {
+    for (const cached of traceProgramFramesRef.current.values()) {
+      if (cached === frame) return;
+    }
+    for (const fallback of traceProgramFrameFallbacksRef.current.values()) {
+      if (fallback === frame) return;
+    }
+    disposeTraceProgramFrame(frame);
+  }, []);
+
+  // Trace frame SVGs decode slower than the playback clock, so each clip
+  // renders sequentially and coalesces requests to the latest playhead time.
+  // The last completed frame stays visible while the next one decodes instead
+  // of the clip vanishing whenever the exact frame key is not ready yet.
+  const enqueueTraceProgramFrame = useCallback(
+    (request: TraceProgramFrameRequest) => {
+      const cache = traceProgramFramesRef.current;
+      if (cache.has(request.key)) return;
+      const failed = traceProgramFailedFramesRef.current;
+      if (failed.get(request.clipId) === request.key) return;
+      failed.delete(request.clipId);
+
+      const pending = traceProgramPendingRequestsRef.current;
+      const active = traceProgramActiveClipsRef.current;
+      if (active.has(request.clipId)) {
+        if (pending.get(request.clipId)?.key !== request.key) {
+          pending.set(request.clipId, request);
+        }
+        return;
+      }
+
+      pending.set(request.clipId, request);
+      active.add(request.clipId);
+      const clipId = request.clipId;
+      const generation = traceProgramGenerationRef.current;
+      const fallbacks = traceProgramFrameFallbacksRef.current;
+      const order = traceProgramOrderRef.current;
+
+      void (async () => {
+        try {
+          while (generation === traceProgramGenerationRef.current) {
+            const next = pending.get(clipId);
+            if (!next) break;
+            pending.delete(clipId);
+            if (cache.has(next.key)) continue;
+            try {
+              const result = await renderTraceProgramFrame(next);
+              if (generation !== traceProgramGenerationRef.current) {
+                disposeTraceProgramFrame(result.frame);
+                break;
+              }
+              failed.delete(clipId);
+              cache.set(result.key, result.frame);
+              order.push(result.key);
+              const previousFallback = fallbacks.get(clipId);
+              fallbacks.set(clipId, result.frame);
+              while (order.length > TRACE_FRAME_CACHE_LIMIT) {
+                const evictedKey = order.shift();
+                if (!evictedKey) break;
+                const evicted = cache.get(evictedKey);
+                if (!evicted) continue;
+                cache.delete(evictedKey);
+                releaseTraceProgramFrame(evicted);
+              }
+              if (previousFallback && previousFallback !== result.frame) {
+                releaseTraceProgramFrame(previousFallback);
+              }
+              scheduleRenderRef.current();
+            } catch {
+              // Keep the last completed frame; export reports the broken source.
+              failed.set(clipId, next.key);
+              if (pending.get(clipId)?.key === next.key) pending.delete(clipId);
+              break;
+            }
+          }
+        } finally {
+          active.delete(clipId);
+        }
+      })();
+    },
+    [releaseTraceProgramFrame],
+  );
 
   const prefetchCodePrimitiveFrames = useCallback(
     (frame: EditorTimelineFrame, width: number, height: number) => {
@@ -514,38 +621,27 @@ export function StudioCanvas({
         });
         if (traceRequest) {
           const cache = traceProgramFramesRef.current;
-          if (
-            !cache.has(traceRequest.key) &&
-            !traceProgramInFlightRef.current.has(traceRequest.key) &&
-            traceProgramInFlightRef.current.size < CODE_FRAME_INFLIGHT_LIMIT
-          ) {
-            traceProgramInFlightRef.current.add(traceRequest.key);
-            const generation = traceProgramGenerationRef.current;
-            void renderTraceProgramFrame(traceRequest)
-              .then((result) => {
-                if (generation !== traceProgramGenerationRef.current) {
-                  result.bitmap.close();
-                  return;
-                }
-                cache.set(result.key, result.bitmap);
-                traceProgramOrderRef.current.push(result.key);
-                while (traceProgramOrderRef.current.length > CODE_FRAME_CACHE_LIMIT) {
-                  const evicted = traceProgramOrderRef.current.shift();
-                  if (!evicted) break;
-                  const bitmap = cache.get(evicted);
-                  cache.delete(evicted);
-                  if (bitmap && 'close' in bitmap) {
-                    (bitmap as ImageBitmap).close();
-                  }
-                }
-                scheduleRenderRef.current();
-              })
-              .catch(() => {
-                // A broken Trace source stays blank in preview; export reports it.
-              })
-              .finally(() => {
-                traceProgramInFlightRef.current.delete(traceRequest.key);
-              });
+          if (cache.has(traceRequest.key)) {
+            const frame = cache.get(traceRequest.key);
+            if (frame) {
+              const fallbacks = traceProgramFrameFallbacksRef.current;
+              const previousFallback = fallbacks.get(traceRequest.clipId);
+              if (previousFallback !== frame) {
+                fallbacks.set(traceRequest.clipId, frame);
+                if (previousFallback) releaseTraceProgramFrame(previousFallback);
+              }
+            }
+          } else {
+            const rasterSize = tracePreviewRasterSize(width, height);
+            enqueueTraceProgramFrame(
+              rasterSize.width === width && rasterSize.height === height
+                ? traceRequest
+                : {
+                    ...traceRequest,
+                    rasterWidth: rasterSize.width,
+                    rasterHeight: rasterSize.height,
+                  },
+            );
           }
           continue;
         }
@@ -597,24 +693,34 @@ export function StudioCanvas({
       }
       return inputFrameKeys;
     },
-    [motionPrograms, tracePrograms],
+    [enqueueTraceProgramFrame, motionPrograms, releaseTraceProgramFrame, tracePrograms],
   );
 
   useEffect(() => {
     return () => {
       traceProgramGenerationRef.current += 1;
+      const frames = new Set<CanvasImageSource>([
+        ...traceProgramFramesRef.current.values(),
+        ...traceProgramFrameFallbacksRef.current.values(),
+      ]);
+      for (const frame of frames) disposeTraceProgramFrame(frame);
+      traceProgramFramesRef.current.clear();
+      traceProgramFrameFallbacksRef.current.clear();
+      traceProgramPendingRequestsRef.current.clear();
+      traceProgramActiveClipsRef.current.clear();
+      traceProgramFailedFramesRef.current.clear();
+      traceProgramOrderRef.current.length = 0;
+    };
+  }, [tracePrograms]);
+
+  useEffect(() => {
+    return () => {
       for (const bitmap of codePrimitiveFramesRef.current.values()) {
         if ('close' in bitmap) (bitmap as ImageBitmap).close();
       }
       codePrimitiveFramesRef.current.clear();
       codePrimitiveInFlightRef.current.clear();
       codePrimitiveOrderRef.current.length = 0;
-      for (const bitmap of traceProgramFramesRef.current.values()) {
-        if ('close' in bitmap) (bitmap as ImageBitmap).close();
-      }
-      traceProgramFramesRef.current.clear();
-      traceProgramInFlightRef.current.clear();
-      traceProgramOrderRef.current.length = 0;
       motionProgramGenerationRef.current += 1;
       for (const bitmap of motionProgramFramesRef.current.values()) {
         if ('close' in bitmap) (bitmap as ImageBitmap).close();
@@ -1429,6 +1535,7 @@ export function StudioCanvas({
         clipInstances: clipInstanceAssetsRef.current,
         codePrimitiveFrames: codePrimitiveFramesRef.current,
         traceProgramFrames: traceProgramFramesRef.current,
+        traceProgramFrameFallbacks: traceProgramFrameFallbacksRef.current,
         tracePrograms,
         motionProgramFrames: motionProgramFramesRef.current,
         motionPrograms,

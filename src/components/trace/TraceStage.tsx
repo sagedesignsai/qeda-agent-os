@@ -33,7 +33,10 @@ import {
   isPathEditableType,
   type PathModel,
 } from '@/lib/trace/path/model';
-import { traceStageTheme } from '@/components/trace/theme';
+import {
+  traceCheckerboardStyle,
+  traceStageTheme,
+} from '@/components/trace/theme';
 import {
   getHandlePositions,
   type GizmoBBox,
@@ -363,7 +366,7 @@ export function TraceStage(props: TraceStageProps) {
         <div
           ref={canvasRef}
           className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 shadow-[0_30px_120px_-20px_rgba(2,6,23,0.9)] ring-1 ring-white/10"
-          style={artboardStyle}
+          style={{ ...traceCheckerboardStyle, ...artboardStyle }}
           onPointerDown={(event) => {
             if (event.target === event.currentTarget) onSelectElement(null);
           }}

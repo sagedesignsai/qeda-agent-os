@@ -15,6 +15,10 @@
 import { ToolLoopAgent, isStepCount } from 'ai';
 import { createMusicTools } from '../tools/music.js';
 import { getMusicCapability } from '../tools/capability-simple-tools.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
 import type { ModelTarget } from './fallback.js';
@@ -72,13 +76,16 @@ export function createMusicCopilotAgent(opts: MusicCopilotAgentOptions = {}) {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildMusicInstructions(opts.context),
+    instructions: buildMusicInstructions(opts.context) + '\n\n' + VECTOR_GRAPHIC_GUIDE,
     tools: {
       ...createMusicTools({
         onCommand: opts.onCommand,
         onChanged: opts.onChanged,
       }),
       getMusicCapability,
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: opts.target,
+      }),
     },
     stopWhen: isStepCount(20),
   });

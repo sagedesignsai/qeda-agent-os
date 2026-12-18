@@ -68,6 +68,7 @@ function buildElementRegistry(input: StudioComposeInput): RasterAssetRegistry {
     primitiveAssets: elementMap(input.primitiveAssets),
     codePrimitiveFrames: input.codePrimitiveFrames,
     traceProgramFrames: input.traceProgramFrames,
+    traceProgramFrameFallbacks: input.traceProgramFrameFallbacks,
     motionProgramFrames: input.motionProgramFrames,
     recordedVideo: input.videoReady ? input.video : null,
   };

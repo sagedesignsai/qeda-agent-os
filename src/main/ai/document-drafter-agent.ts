@@ -34,6 +34,10 @@ import { resolveModel } from './provider.js';
 import { documentDrafterTools } from '../tools/documents-drafter.js';
 import { createDocumentCapabilityTool } from '../tools/document-capability-tool.js';
 import { createDocumentDraftSubagentTool } from '../tools/document-draft-subagent.js';
+import {
+  createVectorGraphicSubagentTool,
+  VECTOR_GRAPHIC_GUIDE,
+} from './vector-graphic-agent.js';
 import { createApprovalPolicy } from '../tools/capability.js';
 import { documentDrafterToolPolicies, documentSubagentToolPolicies } from '../tools/policies/drafter.js';
 import { createPlanTools } from '../tools/plan.js';
@@ -235,9 +239,12 @@ export function createDocumentDrafterAgent(opts?: {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildInstructions(opts),
+    instructions: [buildInstructions(opts), VECTOR_GRAPHIC_GUIDE].join('\n\n'),
     tools: {
       ...documentDrafterTools,
+      generateVectorGraphic: createVectorGraphicSubagentTool({
+        target: opts?.target,
+      }),
       getDocumentCapability: createDocumentCapabilityTool(),
       ...(draftSubagent ? { buildDocumentSections: draftSubagent } : {}),
       ...createPlanTools(planManager),

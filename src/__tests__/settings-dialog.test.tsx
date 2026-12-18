@@ -223,6 +223,7 @@ describe('SettingsDialog', () => {
       for (const label of [
         'AI & Models',
         'Builder & MCP',
+        'Skills',
         'Terminal',
         'Embeddings',
         'Appearance',

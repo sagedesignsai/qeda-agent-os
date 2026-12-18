@@ -29,11 +29,14 @@ import {
 import { createWorldbuilderTools } from '../tools/worldbuilder.js';
 import { createPlanTools } from '../tools/plan.js';
 import { CORE_AGENT_GUIDE, coreAgentTools } from '../tools/core.js';
+import { VECTOR_GRAPHIC_GUIDE } from './vector-graphic-agent.js';
+import { PROJECT_BRIEF_GUIDE } from './project-brief-agent.js';
 import { motionCopilotApprovalPolicy } from '../tools/policies/motion.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
 import type { MotionDocument, MotionSelection } from '../../lib/motion/types';
 import { describeMotionEngine } from '../../lib/motion/engine-contract.js';
+import { createLoadSkillTool, skillPrompt } from './skills.js';
 
 export interface MotionCopilotAgentOptions {
   getDocument: () => MotionDocument;
@@ -166,7 +169,7 @@ You help users create, edit, and animate 3D motion scenes conversationally. You 
 - **User edits win:** the renderer sends a document snapshot per turn. If saving back reports a conflict, the user's editor copy was kept. Tell the user and ask them to re-run — never retry blindly.
 
 ${CORE_AGENT_GUIDE}
-Prefer Motion scene tools for 3D authoring; use web, project, vision, and \`illustrate\` tools when the brief needs external references, composition scoring, or crisp 2D graphics.
+Prefer Motion scene tools for 3D authoring; use web, project, vision, and \`generateVectorGraphic\` tools when the brief needs external references, composition scoring, or crisp 2D graphics.
 
 ## Planning Protocol
 For a multi-step turn — a new scene, a multi-node composition, a hero asset —
@@ -223,6 +226,7 @@ export function buildMotionCopilotTools(opts: {
     ...createMotionVerifyTool({ ...toolContext, renderPreview: opts.renderPreview }),
     ...createWorldbuilderTools(toolContext),
     ...createPlanTools(opts.planManager ?? new PlanManager()),
+    loadSkill: createLoadSkillTool('motion'),
     ...coreAgentTools,
   };
 }
@@ -248,7 +252,13 @@ export function createMotionCopilotAgent(opts: MotionCopilotAgentOptions) {
 
   return new ToolLoopAgent({
     model: model as any,
-    instructions: buildMotionInstructions(doc, opts.activeProject),
+    instructions:
+      buildMotionInstructions(doc, opts.activeProject) +
+      skillPrompt('motion') +
+      '\n\n' +
+      VECTOR_GRAPHIC_GUIDE +
+      '\n\n' +
+      PROJECT_BRIEF_GUIDE,
     tools,
     // Motion was the only copilot with no approval gate at all. Every other
     // surface passes a derived policy; without one a tool added to this set

@@ -54,7 +54,10 @@ import { copilotTools } from '../main/ai/task-copilot-agent';
  * can be replaced by routing to the surface that owns it. Raise a ceiling only
  * in the same change that adds a capability, and say why in the commit.
  */
-const CEILING = { chat: 92, all: 178, copilot: 54 } as const;
+// Chat and Focus share the `getProjectBrief` subagent, which replaces the
+// separate project-context, git and grep tools. The desktop union drops those
+// old entries too.
+const CEILING = { chat: 90, all: 174, copilot: 52 } as const;
 
 // The policy reads the process-wide mode lazily. These tests pin it to the
 // default so a mode test can never leak into the classification assertions.

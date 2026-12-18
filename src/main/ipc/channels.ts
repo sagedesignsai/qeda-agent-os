@@ -12,6 +12,7 @@ import type { Session } from '../db/sessions.js';
 import type { AppSettings } from '../ai/settings.js';
 import type { ChatGPTSignInOptions, ChatGPTStatus } from '../ai/chatgpt-account';
 import type { MotionDocument } from '../../lib/motion/types';
+import type { SkillCopilot, SkillPackage, SkillSummary } from '../ai/skills';
 import type { BuilderModeId } from '../../lib/builder/modes';
 import type { AcpAgentAvailability } from '../../lib/acp/types.js';
 import type { BuilderReference } from '../../lib/builder/references';
@@ -1260,6 +1261,16 @@ export interface IpcChannels {
   };
 
   'settings:save': { req: Partial<AppSettings>; res: void };
+  'skills:list': { req: void; res: SkillSummary[] };
+  'skills:get': { req: { id: string }; res: SkillPackage };
+  'skills:save': {
+    req: { id: string; markdown: string; enabled?: boolean; copilots?: SkillCopilot[] };
+    res: SkillSummary;
+  };
+  'skills:delete': { req: { id: string }; res: void };
+  'skills:resource:save': { req: { id: string; path: string; content: string }; res: string[] };
+  'skills:resource:delete': { req: { id: string; path: string }; res: string[] };
+  'skills:resource:get': { req: { id: string; path: string }; res: string };
   /**
    * Settings were written — re-read them.
    *

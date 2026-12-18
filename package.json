@@ -35,7 +35,7 @@
   "main": "./release/app/dist/main/main.js",
   "scripts": {
     "build": "NODE_OPTIONS='--max-old-space-size=8192' electron-vite build",
-    "build:light": "VITE_BUILD_SOURCEMAP=false NODE_OPTIONS='--max-old-space-size=8192' electron-vite build",
+"build:light": "VITE_BUILD_SOURCEMAP=false NODE_OPTIONS='--max-old-space-size=8192' electron-vite build --watch",
     "prebuild": "NODE_OPTIONS='--max-old-space-size=4096' bun run build:opencode-plugin && bun run models:catalog",
     "build:opencode-plugin": "tsc -p plugins/qeda-builder/tsconfig.json",
     "prestart": "bun run build:opencode-plugin",
@@ -47,7 +47,7 @@
     "package": "bun run build && electron-builder build --publish never",
     "package:appimage": "bun run build && electron-builder --linux AppImage --publish never",
     "rebuild": "electron-rebuild --parallel --types prod,dev,optional --module-dir release/app",
-    "start": "electron-vite dev --watch",
+"start": "NODE_OPTIONS='--max-old-space-size=8192' electron-vite dev --watch",
     "test": "jest",
     "test:export": "electron scripts/export-smoke.cjs",
     "test:smoke": "node .erb/scripts/smoke-test.cjs",
@@ -226,7 +226,8 @@
     "files": [
       "dist",
       "node_modules",
-      "package.json"
+      "package.json",
+      "skills/builtin/**/*"
     ],
     "mac": {
       "notarize": false,

@@ -4,10 +4,10 @@
  * Shared core toolkit for Qeda agents (Motion, Chat, Studio, Trace, etc.).
  *
  * Groups:
- *   - coreProjectTools      (getProjectContext, projectFilesTools, repoTools)
+ *   - coreProjectTools      (getProjectBrief, projectFilesTools)
  *   - coreWebTools          (webSearch, fetchUrl, libraryDocs)
  *   - coreVisionTools       (analyzeViewport, scorePreview, validateComposition, checkConsistency)
- *   - coreIllustrationTools (illustrate: deterministic SVG/chart → sharp PNG)
+ *   - coreVectorGraphicTools (generateVectorGraphic: shared Vector Graphics Specialist)
  *   - coreAgentTools        (union of the above)
  */
 
@@ -20,11 +20,9 @@ import { z } from 'zod';
 import sharp from 'sharp';
 
 import { illustrationUrl } from '../../lib/illustration-media.js';
-import { renderProjectContext, resolveActiveProjectId } from '../ai/project-context.js';
-import { getProject, projectResources, projectRollup } from '../db/projects.js';
-import { getRecentProjectMemories } from './rag.js';
 import { projectFilesTools } from './project-files.js';
-import { repoTools } from './repo.js';
+import { createVectorGraphicSubagentTool } from '../ai/vector-graphic-agent.js';
+import { createProjectBriefSubagentTool } from '../ai/project-brief-agent.js';
 import { libraryDocsTool } from './services.js';
 import { visionTools } from './vision.js';
 import { fetchUrlTool, webSearchTool } from './web.js';
@@ -157,45 +155,10 @@ export function buildChartSvg(
 </svg>`;
 }
 
-export const getProjectContextTool = tool({
-  description:
-    'Read structured context for the active (or specified) Qeda project: project metadata, task/activity rollup, linked resources (notebook, repo, motion/studio/music counts), and recent project memories.',
-  inputSchema: z.object({
-    projectId: z.string().optional().describe('Optional project ID; defaults to the active project.'),
-  }),
-  execute: async ({ projectId }) => {
-    const resolvedId = resolveActiveProjectId(projectId);
-    if (!resolvedId) {
-      return { ok: false as const, error: 'No active project found.' };
-    }
-    const project = getProject(resolvedId);
-    if (!project) {
-      return { ok: false as const, error: `Project "${resolvedId}" not found.` };
-    }
-    const rollup = projectRollup(resolvedId);
-    const resources = projectResources(resolvedId);
-    const memories = getRecentProjectMemories(resolvedId, 5);
-    const summary = renderProjectContext({ projectId: resolvedId });
-    return {
-      ok: true as const,
-      projectId: resolvedId,
-      project: {
-        id: project.id,
-        name: project.name,
-        description: project.description,
-        status: project.status,
-        deadline: project.deadline,
-        repoPath: project.repo_path,
-        notebookId: project.notebook_id,
-      },
-      rollup,
-      resources,
-      memories,
-      summary,
-    };
-  },
-});
-
+/**
+ * Legacy deterministic SVG/chart rasterizer. Copilots no longer call this tool;
+ * the shared `generateVectorGraphic` specialist replaces it.
+ */
 export const illustrateTool = tool({
   description:
     'Generate a crisp, deterministic 2D illustration or data chart from SVG or structured chart data, sanitize it, rasterize to PNG via sharp, and return a qeda-media://illustration/... URL. Never uses diffusion models.',
@@ -252,9 +215,8 @@ export const illustrateTool = tool({
 });
 
 export const coreProjectTools = {
-  getProjectContext: getProjectContextTool,
+  getProjectBrief: createProjectBriefSubagentTool(),
   ...projectFilesTools,
-  ...repoTools,
 };
 
 export const coreWebTools = {
@@ -267,20 +229,20 @@ export const coreVisionTools = {
   ...visionTools,
 };
 
-export const coreIllustrationTools = {
-  illustrate: illustrateTool,
+export const coreVectorGraphicTools = {
+  generateVectorGraphic: createVectorGraphicSubagentTool(),
 };
 
 export const coreAgentTools = {
   ...coreProjectTools,
   ...coreWebTools,
   ...coreVisionTools,
-  ...coreIllustrationTools,
+  ...coreVectorGraphicTools,
 };
 
 export const CORE_AGENT_GUIDE = `## Shared Core Toolkit
 You also have Qeda's shared core tools:
-- **Project**: \`getProjectContext\`, \`listProjectFiles\`, \`readProjectFile\`, \`gitStatus\`, \`gitLog\`, \`gitDiffStat\`, \`grepSearch\`.
+- **Project**: \`getProjectBrief\` (a read-only subagent that returns a detailed brief for a focused question: status, progress, resources, memories, repo state, files and excerpts), \`listProjectFiles\`, \`readProjectFile\`.
 - **Web**: \`webSearch\`, \`fetchUrl\`, \`libraryDocs\` (for external references or APIs).
 - **Vision**: \`analyzeViewport\`, \`scorePreview\`, \`validateComposition\`, \`checkConsistency\`.
-- **Illustration**: \`illustrate\` (deterministic SVG/chart rasterizer; never diffusion).`;
+- **Vector graphics**: \`generateVectorGraphic\` (AI vector graphics specialist for logos, icons, illustrations, diagrams, charts, patterns and decorations; creates editable Trace layers and SVG/PNG assets).`;
