@@ -39,19 +39,13 @@ export default function ContextDiagnostics() {
   const [error, setError] = useState<Error | undefined>();
 
   useEffect(() => {
-    if (!sessionId) {
-      setError(new Error('No session ID provided'));
-      setLoading(false);
-      return;
-    }
-
     let cancelled = false;
 
     const fetchData = async () => {
       try {
         const data = await window.electron.ipc.invoke<ContextDiagnosticsData>(
           'diagnostics:context-state',
-          { sessionId }
+          sessionId ? { sessionId } : {},
         );
         if (!cancelled) {
           setDiagnostics(data);

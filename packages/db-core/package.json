@@ -1,0 +1,12 @@
+{
+  "name": "@qeda/db-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared SQLite schema, migrations, and store primitives for Qeda.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

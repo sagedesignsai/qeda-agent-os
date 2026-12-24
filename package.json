@@ -11,20 +11,24 @@
     "local-first",
     "agentic-terminal"
   ],
-  "homepage": "https://github.com/electron-react-boilerplate/electron-react-boilerplate#readme",
+  "homepage": "https://github.com/sagedesignsai/qeda-agent-os#readme",
   "bugs": {
-    "url": "https://github.com/electron-react-boilerplate/electron-react-boilerplate/issues"
+    "url": "https://github.com/sagedesignsai/qeda-agent-os/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/electron-react-boilerplate/electron-react-boilerplate.git"
+    "url": "git+https://github.com/sagedesignsai/qeda-agent-os.git"
   },
   "license": "MIT",
   "author": {
-    "name": "Electron React Boilerplate Maintainers",
-    "email": "electronreactboilerplate@gmail.com",
-    "url": "https://electron-react-boilerplate.js.org"
+    "name": "sagedesignsai",
+    "url": "https://github.com/sagedesignsai"
   },
+  "workspaces": [
+    "packages/*",
+    "systems/*",
+    "plugins/*"
+  ],
   "contributors": [
     {
       "name": "Amila Welihinda",
@@ -77,6 +81,11 @@
     ]
   },
   "dependencies": {
+    "@qeda/agent-core": "workspace:*",
+    "@qeda/copilot-ui": "workspace:*",
+    "@qeda/db-core": "workspace:*",
+    "@qeda/ipc-contracts": "workspace:*",
+    "@qeda/opencode-builder": "workspace:*",
     "@agentclientprotocol/sdk": "^2.12.0",
     "@ai-sdk/alibaba": "^2.0.93",
     "@ai-sdk/anthropic": "^4.0.108",
@@ -301,8 +310,8 @@
     ],
     "publish": {
       "provider": "github",
-      "owner": "electron-react-boilerplate",
-      "repo": "electron-react-boilerplate"
+      "owner": "sagedesignsai",
+      "repo": "qeda-agent-os"
     }
   },
   "collective": {

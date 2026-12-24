@@ -1,6 +1,7 @@
 {
   "name": "@qeda/opencode-builder",
   "version": "0.2.0",
+  "private": true,
   "description": "Qeda Builder integration plugin for OpenCode v2.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

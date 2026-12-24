@@ -8,24 +8,45 @@ import { dependencies as nativeDependencies } from './release/app/package.json';
 const root = __dirname;
 const nativeModules = Object.keys(nativeDependencies || {});
 // Use an array so electron-vite can merge these with its builtin externals.
+// Native addons stay external; internal @qeda/* workspace packages are bundled.
 const external = [
   'better-sqlite3',
+  'sqlite-vec',
+  'node-pty',
+  '@nut-tree-fork/nut-js',
+  'music-tag-native',
   ...nativeModules.flatMap((name) => [
     name,
     new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`),
   ]),
 ];
+const workspacePackages = [
+  '@qeda/ipc-contracts',
+  '@qeda/db-core',
+  '@qeda/agent-core',
+  '@qeda/copilot-ui',
+  '@qeda/opencode-builder',
+];
+const workspaceAliases = {
+  '@qeda/ipc-contracts': path.join(root, 'packages/ipc-contracts/src/index.ts'),
+  '@qeda/db-core': path.join(root, 'packages/db-core/src/index.ts'),
+  '@qeda/agent-core': path.join(root, 'packages/agent-core/src/index.ts'),
+  '@qeda/copilot-ui': path.join(root, 'packages/copilot-ui/src/index.ts'),
+};
 
 export default defineConfig({
   main: {
     resolve: {
       alias: {
         '@': path.join(root, 'src'),
+        ...workspaceAliases,
       },
     },
     build: {
       outDir: 'release/app/dist/main',
       sourcemap: process.env.VITE_BUILD_SOURCEMAP !== 'false',
+      // Bundle JS deps (including @qeda/* workspace packages). Native addons
+      // stay on the explicit `external` list below.
       externalizeDeps: false,
       rollupOptions: {
         input: path.join(root, 'src/main/main.ts'),
@@ -38,6 +59,7 @@ export default defineConfig({
     resolve: {
       alias: {
         '@': path.join(root, 'src'),
+        ...workspaceAliases,
       },
     },
     build: {
@@ -59,10 +81,12 @@ export default defineConfig({
       // Mirrors the `@/*` path alias in tsconfig.json (used by shadcn/ui).
       alias: {
         '@': path.join(root, 'src'),
+        ...workspaceAliases,
       },
     },
     optimizeDeps: {
       include: ['@react-pdf/renderer'],
+      exclude: workspacePackages,
     },
     server: {
       host: 'localhost',

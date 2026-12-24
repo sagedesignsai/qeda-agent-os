@@ -8,6 +8,7 @@
  */
 
 import type { UIMessage } from 'ai';
+import type { ContextDiagnosticsData } from '../../types/token-usage';
 import type { Session } from '../db/sessions.js';
 import type { AppSettings } from '../ai/settings.js';
 import type { ChatGPTSignInOptions, ChatGPTStatus } from '../ai/chatgpt-account';
@@ -1371,6 +1372,16 @@ export interface IpcChannels {
         };
       };
     };
+  };
+
+  /**
+   * Fetch context-window diagnostics for `/tools/diagnostics`.
+   * `sessionId` is optional: when omitted, the most recently updated chat
+   * session is used, or a clean empty snapshot is returned if none exist.
+   */
+  'diagnostics:context-state': {
+    req: { sessionId?: string } | void;
+    res: ContextDiagnosticsData;
   };
 
   /**
