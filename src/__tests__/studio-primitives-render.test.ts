@@ -21,6 +21,7 @@ import { buildFrameProgram } from '@/lib/studio/render/program';
 import { evaluateEditorTimeline } from '@/lib/studio/timeline/evaluate';
 
 class RecordingCanvas2D {
+  canvas = { width: 1280, height: 720 };
   calls: Array<{ method: string; args: unknown[] }> = [];
   fillStyle: string | CanvasGradient | CanvasPattern = '#000';
   strokeStyle: string | CanvasGradient | CanvasPattern = '#000';
@@ -104,6 +105,9 @@ class RecordingCanvas2D {
   }
   rotate(angle: number) {
     this.push('rotate', angle);
+  }
+  quadraticCurveTo() {
+    this.push('quadraticCurveTo');
   }
   createLinearGradient() {
     return { addColorStop: () => {} } as unknown as CanvasGradient;

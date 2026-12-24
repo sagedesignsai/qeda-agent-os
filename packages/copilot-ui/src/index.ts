@@ -26,3 +26,13 @@ export type {
   AgentDriftNotice,
 } from './use-agent-chat.js';
 export { useCopilotChat } from './use-copilot-chat.js';
+
+export { useIpcInvoke, useIpcEvent } from './use-ipc.js';
+export { useProjectScope } from './use-project-scope.js';
+export type { ProjectScope } from './use-project-scope.js';
+export {
+  useBuilderPlan,
+  extractPlanFromMessages,
+  useIpcPlan,
+} from './use-agent-plan.js';
+export type { PlanEventChannel } from './use-agent-plan.js';

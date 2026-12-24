@@ -1,7 +1,5 @@
-/** Shared video assets stay live while an evaluated clip uses them. */
-export function shouldPauseSharedVideo(
-  assetId: string,
-  activeSharedVideoAssetIds: ReadonlySet<string>,
-): boolean {
-  return !activeSharedVideoAssetIds.has(assetId);
-}
+/**
+ * Compatibility shim — implementation moved during Phase 4b.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
+ */
+export * from '../../../../systems/studio/src/lib/timeline/media-lifecycle';

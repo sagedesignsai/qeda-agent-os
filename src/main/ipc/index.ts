@@ -81,6 +81,7 @@ import { registerSerperHandlers } from './handlers/serper';
 import { registerBuilderHandlers } from './handlers/builder';
 import { registerOpencodeSetupHandlers } from './handlers/opencode-setup';
 import { ensureBuilderHost } from '../builder-host';
+import { ensureStudioHost } from '../studio-host';
 import { registerPresenceHandlers } from './handlers/presence';
 import { registerMotionProjectsHandlers } from './handlers/motion-projects';
 import { registerMotionExportHandlers } from './handlers/motion-export';
@@ -115,6 +116,7 @@ import { registerContextDiagnosticsHandlers } from './handlers/context-diagnosti
  */
 export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   ensureBuilderHost();
+  ensureStudioHost();
   registerSessionsHandlers({ mainWindow });
   registerSettingsHandlers({ mainWindow });
   registerSkillsHandlers();

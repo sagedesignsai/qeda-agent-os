@@ -30,8 +30,10 @@
         "@qeda/copilot-ui": "workspace:*",
         "@qeda/db-core": "workspace:*",
         "@qeda/ipc-contracts": "workspace:*",
+        "@qeda/media-core": "workspace:*",
         "@qeda/opencode-builder": "workspace:*",
         "@qeda/system-builder": "workspace:*",
+        "@qeda/system-studio": "workspace:*",
         "@qeda/ui": "workspace:*",
         "@radix-ui/react-use-controllable-state": "^1.2.6",
         "@react-pdf/renderer": "^4.9.0",
@@ -165,6 +167,9 @@
     "packages/copilot-ui": {
       "name": "@qeda/copilot-ui",
       "version": "0.0.0",
+      "dependencies": {
+        "@qeda/ipc-contracts": "workspace:*",
+      },
       "peerDependencies": {
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
@@ -176,6 +181,10 @@
     },
     "packages/ipc-contracts": {
       "name": "@qeda/ipc-contracts",
+      "version": "0.0.0",
+    },
+    "packages/media-core": {
+      "name": "@qeda/media-core",
       "version": "0.0.0",
     },
     "packages/ui": {
@@ -199,6 +208,21 @@
       "dependencies": {
         "@qeda/agent-core": "workspace:*",
         "@qeda/ipc-contracts": "workspace:*",
+        "@qeda/ui": "workspace:*",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+    },
+    "systems/studio": {
+      "name": "@qeda/system-studio",
+      "version": "0.0.0",
+      "dependencies": {
+        "@qeda/agent-core": "workspace:*",
+        "@qeda/copilot-ui": "workspace:*",
+        "@qeda/ipc-contracts": "workspace:*",
+        "@qeda/media-core": "workspace:*",
         "@qeda/ui": "workspace:*",
       },
       "peerDependencies": {
@@ -785,9 +809,13 @@
 
     "@qeda/ipc-contracts": ["@qeda/ipc-contracts@workspace:packages/ipc-contracts"],
 
+    "@qeda/media-core": ["@qeda/media-core@workspace:packages/media-core"],
+
     "@qeda/opencode-builder": ["@qeda/opencode-builder@workspace:plugins/qeda-builder"],
 
     "@qeda/system-builder": ["@qeda/system-builder@workspace:systems/builder"],
+
+    "@qeda/system-studio": ["@qeda/system-studio@workspace:systems/studio"],
 
     "@qeda/ui": ["@qeda/ui@workspace:packages/ui"],
 

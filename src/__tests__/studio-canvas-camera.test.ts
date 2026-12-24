@@ -11,11 +11,11 @@ import { drawStudioFrame } from '../lib/studio/render/compose';
 import { IDLE_CAMERA } from '../lib/studio/render/camera';
 import { DEFAULT_STUDIO_STYLING } from '../lib/studio/styling';
 
-jest.mock('../lib/studio/render/display-list-flag', () => ({
+jest.mock('../../systems/studio/src/lib/render/display-list-flag', () => ({
   isDisplayListRendererEnabled: () => false,
 }));
 
-jest.mock('../lib/studio/render/compose', () => ({
+jest.mock('../../systems/studio/src/lib/render/compose', () => ({
   drawStudioFrame: jest.fn(),
 }));
 

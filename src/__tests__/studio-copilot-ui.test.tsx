@@ -23,7 +23,7 @@ const mockRespondToApproval = jest.fn();
 const mockIpcInvoke = jest.fn();
 const mockIpcListeners = new Map<string, (...args: unknown[]) => void>();
 
-jest.mock('../hooks/use-studio-copilot', () => ({
+jest.mock('../../systems/studio/src/renderer/hooks/use-studio-copilot', () => ({
   useStudioCopilot: jest.fn(() => ({
     messages: [],
     status: 'ready',
@@ -36,6 +36,14 @@ jest.mock('../hooks/use-studio-copilot', () => ({
     plan: null,
     clearPlan: jest.fn(),
   })),
+}));
+
+jest.mock('@qeda/copilot-ui', () => ({
+  ...jest.requireActual('@qeda/copilot-ui'),
+  useIpcInvoke: () => mockIpcInvoke,
+  useIpcEvent: jest.fn((channel: string, listener: (...args: unknown[]) => void) => {
+    mockIpcListeners.set(channel, listener);
+  }),
 }));
 
 jest.mock('../hooks/use-ipc', () => ({
@@ -102,15 +110,13 @@ describe('StudioCopilotPanel UI Component', () => {
 
     expect(screen.getByText('Studio Copilot')).toBeInTheDocument();
     expect(screen.getByText('Showcase Demo Walkthrough')).toBeInTheDocument();
-    expect(
-      screen.getByText('Studio AI Video Director')
-    ).toBeInTheDocument();
-    expect(screen.getByText('Run Magic Draft')).toBeInTheDocument();
-    expect(screen.getByText('Zoom at Playhead')).toBeInTheDocument();
-    expect(screen.getByText('Generate Subtitles')).toBeInTheDocument();
-    expect(screen.getByText('Draft Release Kit')).toBeInTheDocument();
+    expect(screen.getByText('Showcase Builder')).toBeInTheDocument();
+    expect(screen.getByText('Build Showcase')).toBeInTheDocument();
+    expect(screen.getByText('Build Storyboard')).toBeInTheDocument();
+    expect(screen.getByText('Author & Place Trace Program')).toBeInTheDocument();
+    expect(screen.getByText('Author & Place Motion Program')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Copilot mode' })).toHaveTextContent(
-      'Edit',
+      'Showcase',
     );
     expect(
       screen.queryByText(/Autonomous video director over timeline cuts/),
@@ -148,15 +154,15 @@ describe('StudioCopilotPanel UI Component', () => {
       />
     );
 
-    const magicDraftBtn = screen.getByText('Run Magic Draft');
-    fireEvent.click(magicDraftBtn);
+    const buildShowcaseBtn = screen.getByText('Build Showcase');
+    fireEvent.click(buildShowcaseBtn);
 
     expect(mockSendMessage).toHaveBeenCalledWith(
-      expect.stringContaining('Run a complete Magic Draft on this take')
+      expect.stringContaining('Build a polished multi-track showcase')
     );
   });
 
-  it('switches to showcase mode and threads it into the agent context', () => {
+  it('switches to edit mode and threads it into the agent context', () => {
     renderWithRouter(
       <StudioCopilotPanel
         open={true}
@@ -169,16 +175,16 @@ describe('StudioCopilotPanel UI Component', () => {
     fireEvent.click(
       screen.getByRole('combobox', { name: 'Copilot mode' }),
     );
-    fireEvent.click(screen.getByRole('option', { name: 'Showcase' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Edit' }));
 
     expect(mockUseStudioCopilot).toHaveBeenLastCalledWith(
-      expect.objectContaining({ mode: 'showcase' }),
+      expect.objectContaining({ mode: 'edit' }),
     );
     expect(
       screen.getByRole('combobox', { name: 'Copilot mode' }),
-    ).toHaveTextContent('Showcase');
-    expect(screen.getByText('Showcase Builder')).toBeInTheDocument();
-    expect(screen.getByText('Build Showcase')).toBeInTheDocument();
+    ).toHaveTextContent('Edit');
+    expect(screen.getByText('Studio AI Video Director')).toBeInTheDocument();
+    expect(screen.getByText('Run Magic Draft')).toBeInTheDocument();
   });
 
   it('auto-dispatches initialPrompt when opened and calls onInitialPromptHandled', () => {

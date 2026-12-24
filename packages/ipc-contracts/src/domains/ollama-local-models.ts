@@ -1,10 +1,10 @@
 /** Domain IPC channels: ollama-local-models */
 import type { UIMessage } from 'ai';
 import type { ContextDiagnosticsData } from '../../../../src/types/token-usage.js';
-import type { Session } from '../../../../src/main/db/sessions.js';
+import type { Session } from '../session.js';
 import type { AppSettings } from '../../../../src/main/ai/settings.js';
 import type { ChatGPTSignInOptions, ChatGPTStatus } from '../../../../src/main/ai/chatgpt-account.js';
-import type { MotionDocument } from '../../../../src/lib/motion/types.js';
+import type { MotionDocument } from '../motion/types.js';
 import type { SkillCopilot, SkillPackage, SkillSummary } from '../../../../src/main/ai/skills.js';
 import type { BuilderModeId } from '../builder/modes.js';
 import type { AcpAgentAvailability } from '../acp-types.js';
@@ -15,16 +15,16 @@ import type {
   BuilderLiveStatus,
   BuilderLiveViewport,
 } from '../builder/live.js';
-import type { TraceProject } from '../../../../src/lib/trace/types.js';
+import type { TraceProject } from '../trace/types.js';
 import type {
   InstalledPrimitivePack,
   PrimitivePackInstallOutcome,
   PrimitivePackSummary,
-} from '../../../../src/lib/studio/primitives/packs.js';
+} from '../studio/packs.js';
 import type {
   MusicMood,
   SfxKind,
-} from '../../../../src/lib/studio/audio/procedural/synth.js';
+} from '../studio/procedural-audio.js';
 import type {
   SvgAnimationRequest,
   TraceAnimationPlan,
@@ -43,7 +43,7 @@ import type {
   TraceOpenResult,
   TraceProjectSummary,
 } from '../../../../src/main/trace/trace-project-store.js';
-import type { MotionAsset } from '../../../../src/lib/motion/types.js';
+import type { MotionAsset } from '../motion/types.js';
 import type {
   MotionAssetCommit,
   MotionImportError,
@@ -98,7 +98,7 @@ import type {
   TtsResult,
   TtsVoiceCatalog,
   TtsVoiceQuery,
-} from '../../../../src/lib/tts/types.js';
+} from '../tts/types.js';
 import type { TerminalSession, TerminalBlock } from '../../../../src/main/db/terminal.js';
 import type { TerminalSettings } from '../../../../src/lib/terminal-settings.js';
 import type { Task } from '../../../../src/main/db/tasks.js';
@@ -161,13 +161,13 @@ import type {
   StudioCompositionSummary,
   StudioCompositionTemplate,
   StudioCompositionTemplateSummary,
-} from '../../../../src/lib/studio-types.js';
-import { DEFAULT_STUDIO_STYLING } from '../../../../src/lib/studio-types.js';
+} from '../studio/types.js';
+import { DEFAULT_STUDIO_STYLING } from '../studio/styling.js';
 import type {
   ShowcasePresetSummary,
   ApplyShowcasePresetInput,
   AppliedShowcasePreset,
-} from '../../../../src/lib/studio/showcase-presets.js';
+} from '../studio/showcase-presets.js';
 import type {
   BuilderEngine,
   McpServerSettings,

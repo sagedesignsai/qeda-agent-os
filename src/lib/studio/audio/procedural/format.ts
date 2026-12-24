@@ -1,9 +1,5 @@
 /**
- * lib/studio/audio/procedural/format.ts
- * ─────────────────────────────────────────────────────────────────────────────
- * Shared sample format for procedural audio. Every stage here works at 48 kHz
- * mono, the rate BS.1770 K-weighting coefficients are published for.
- * ─────────────────────────────────────────────────────────────────────────────
+ * Compatibility shim — implementation moved during Phase 4b.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-export const PROCEDURAL_SAMPLE_RATE = 48_000;
+export * from '../../../../../systems/studio/src/lib/audio/procedural/format';

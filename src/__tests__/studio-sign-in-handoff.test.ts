@@ -6,12 +6,12 @@ jest.mock('../main/browser-use', () => ({
   focusBrowser: jest.fn(),
 }));
 
-jest.mock('../main/studio-recorder', () => ({
+jest.mock('../../systems/studio/src/main/studio-recorder', () => ({
   hasActiveStudioRecording: jest.fn(() => false),
 }));
 
 import { focusBrowser } from '../main/browser-use';
-import { hasActiveStudioRecording } from '../main/studio-recorder';
+import { hasActiveStudioRecording } from '../../systems/studio/src/main/studio-recorder';
 import { StudioSignInHandoff } from '../main/studio-sign-in-handoff';
 import { createStudioSignInTool } from '../main/tools/studio-sign-in';
 

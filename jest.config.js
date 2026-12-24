@@ -32,6 +32,12 @@ module.exports = {
     '^@qeda/system-builder/renderer$':
       '<rootDir>/systems/builder/src/renderer.ts',
     '^@qeda/system-builder/host$': '<rootDir>/systems/builder/src/host.ts',
+    '^@qeda/media-core$': '<rootDir>/packages/media-core/src/index.ts',
+    '^@qeda/system-studio$': '<rootDir>/systems/studio/src/index.ts',
+    '^@qeda/system-studio/main$': '<rootDir>/systems/studio/src/main.ts',
+    '^@qeda/system-studio/renderer$':
+      '<rootDir>/systems/studio/src/renderer.ts',
+    '^@qeda/system-studio/host$': '<rootDir>/systems/studio/src/host.ts',
     // TypeScript ESM-style relative imports ('./x.js' for './x.ts').
     '^(\\.{1,2}/.*)\\.js$': '$1',
     // ESM-only packages that Jest cannot require directly.
@@ -56,7 +62,10 @@ module.exports = {
     '^monaco-editor$': '<rootDir>/.erb/mocks/monacoEditorMock.js',
     '^@monaco-editor/react$': '<rootDir>/.erb/mocks/monacoReactMock.js',
   },
-  setupFiles: ['./.erb/scripts/check-build-exists.ts'],
+  setupFiles: [
+    './.erb/scripts/check-build-exists.ts',
+    './.erb/scripts/bind-studio-test-host.ts',
+  ],
   testEnvironment: 'jsdom',
   testEnvironmentOptions: {
     url: 'http://localhost/',
