@@ -13,7 +13,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { ipcMain } from 'electron';
+import { handleIpc } from '../handle';
 import { getDb } from '../../db/client';
 import {
   getSessionSpend,
@@ -64,16 +64,9 @@ export interface DashboardData {
 }
 
 export function registerUsageDashboardHandlers(): void {
-  ipcMain.handle(
+  handleIpc(
     'usage:dashboard-data',
-    async (
-      _e,
-      {
-        sessionId,
-      }: {
-        sessionId: string;
-      },
-    ) => {
+    async (_e, { sessionId }) => {
       try {
         const db = getDb();
         const currentSession = getSessionSpend(db, sessionId);

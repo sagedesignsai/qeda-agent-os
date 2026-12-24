@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/select';
 import { timelineStore } from '@/hooks/use-timeline-store';
 import { useVoiceoverCopilotChat } from '@/hooks/use-voiceover-copilot-chat';
+import { CopilotShell } from '@qeda/copilot-ui';
 import { ttsClient } from '@/lib/tts';
 import {
   DEFAULT_TTS_VOICE,
@@ -128,12 +129,13 @@ export function VoiceoverCopilotDialog({
     return timelineStore.getTrackNotes(selectedTrackId) || '';
   }, [selectedTrackId]);
 
+  const voiceoverChat = useVoiceoverCopilotChat({ projectId, trackNotes });
   const {
     messages,
     status,
     error: copilotError,
     sendMessage,
-  } = useVoiceoverCopilotChat({ projectId, trackNotes });
+  } = voiceoverChat;
 
   const selectedVoice =
     voices.find((voice) => voice.id === voiceId) ?? voices[0];
@@ -472,6 +474,16 @@ export function VoiceoverCopilotDialog({
                   {copilotError.message}
                 </p>
               )}
+
+              <div className="min-h-40 overflow-hidden rounded-lg border border-border/50">
+                <CopilotShell
+                  containerType="panel"
+                  title="Voiceover Copilot"
+                  description="Draft or revise the spoken script. The editor below stays the source of truth for TTS."
+                  placeholder="Ask the voiceover copilot to revise the script…"
+                  hookState={voiceoverChat}
+                />
+              </div>
 
               <div className="flex min-h-0 flex-1 flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">

@@ -13,6 +13,10 @@ module.exports = {
       '<rootDir>/.erb/mocks/fileMock.js',
     '\\.(css|less|sass|scss)$': 'identity-obj-proxy',
     '^@/(.*)$': '<rootDir>/src/$1',
+    '^@qeda/ipc-contracts$': '<rootDir>/packages/ipc-contracts/src/index.ts',
+    '^@qeda/agent-core$': '<rootDir>/packages/agent-core/src/index.ts',
+    '^@qeda/copilot-ui$': '<rootDir>/packages/copilot-ui/src/index.ts',
+    '^@qeda/db-core$': '<rootDir>/packages/db-core/src/index.ts',
     // TypeScript ESM-style relative imports ('./x.js' for './x.ts').
     '^(\\.{1,2}/.*)\\.js$': '$1',
     // ESM-only packages that Jest cannot require directly.
@@ -49,6 +53,23 @@ module.exports = {
     '<rootDir>/scripts/agent-harness/',
   ],
   transform: {
+    // Workspace packages inherit nodenext from tsconfig.base.json. Jest needs
+    // them emitted as CommonJS, same as the OpenCode plugin.
+    '^<rootDir>/packages/.+\\.(ts|tsx)$': [
+      toolingRequire.resolve('ts-jest'),
+      {
+        compiler: toolingRequire.resolve('typescript'),
+        tsconfig: {
+          isolatedModules: true,
+          module: 'CommonJS',
+          moduleResolution: 'Node',
+          target: 'ES2022',
+          jsx: 'react-jsx',
+          esModuleInterop: true,
+          types: ['node', 'jest'],
+        },
+      },
+    ],
     // The plugin has its own tsconfig (ESNext for OpenCode). Jest needs it
     // emitted as CommonJS under its own test runner.
     '^<rootDir>/plugins/qeda-builder/src/.*\\.ts$': [

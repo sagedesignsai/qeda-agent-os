@@ -12,8 +12,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { ipcMain } from 'electron';
 import type { UIMessage } from 'ai';
+import { handleIpc } from '../handle';
 import { getDb } from '../../db/client';
 import { loadMessages, listSessions, getSession } from '../../db/sessions';
 import {
@@ -216,13 +216,7 @@ export function collectContextDiagnostics(
 }
 
 export function registerContextDiagnosticsHandlers(): void {
-  ipcMain.handle(
-    'diagnostics:context-state',
-    async (
-      _e,
-      payload?: {
-        sessionId?: string;
-      },
-    ) => collectContextDiagnostics(payload?.sessionId),
+  handleIpc('diagnostics:context-state', async (_e, payload) =>
+    collectContextDiagnostics(payload?.sessionId),
   );
 }
