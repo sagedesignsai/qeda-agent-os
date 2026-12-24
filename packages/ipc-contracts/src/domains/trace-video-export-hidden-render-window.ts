@@ -48,19 +48,19 @@ import type {
   MotionAssetCommit,
   MotionImportError,
   MotionStagedAsset,
-} from '../../../../src/main/motion/asset-store.js';
+} from '../motion/ipc-types.js';
 import type {
   MotionBackupSummary,
   MotionOpenResult,
   MotionProjectSummary,
-} from '../../../../src/main/motion/project-store.js';
+} from '../motion/ipc-types.js';
 import type {
   WorldbuilderBuildInput,
   WorldbuilderBuildOutput,
   WorldbuilderPreviewOutput,
-} from '../../../../src/main/motion/worldbuilder/service.js';
-import type { GeoBBox } from '../../../../src/lib/motion/worldbuilder/types.js';
-import type { MotionLocalModelEntry } from '../../../../src/main/motion/local-models.js';
+} from '../motion/ipc-types.js';
+import type { GeoBBox } from '../motion/worldbuilder-types.js';
+import type { MotionLocalModelEntry } from '../motion/ipc-types.js';
 import type {
   MotionRemoteAssetHit,
   MotionRemoteAssetKind,
@@ -69,7 +69,7 @@ import type {
   MotionRemoteProvenance,
   MotionRemoteProviderId,
   MotionRemoteVariant,
-} from '../../../../src/main/motion/remote-assets.js';
+} from '../motion/ipc-types.js';
 import type {
   Notebook,
   Page,
@@ -313,7 +313,7 @@ export interface TraceVideoExportHiddenRenderWindowChannels {
       jobId: string;
       outputPath: string;
       frameCount: number;
-      settings: import('../../../../src/lib/motion/export/presets.js').MotionExportSettings;
+      settings: import('../motion/ipc-types.js').MotionExportSettings;
     };
   };
   'motion:pick-export-path': {
@@ -323,12 +323,12 @@ export interface TraceVideoExportHiddenRenderWindowChannels {
   'motion:reveal-export': { req: { path: string }; res: void };
   'motion:export-cancel': { req: { jobId: string }; res: void };
   'motion:export-progress': {
-    data: import('../../../../src/main/motion/render-jobs.js').MotionRenderProgress;
+    data: import('../motion/ipc-types.js').MotionRenderProgress;
   };
   'motion:export-cancel-requested': { data: { jobId: string } };
   'motion:export-job': {
     req: { jobId: string };
-    res: import('../../../../src/lib/motion/export/protocol.js').MotionRenderJobPayload;
+    res: import('../motion/ipc-types.js').MotionRenderJobPayload;
   };
   'motion:export-chunk': {
     req: { jobId: string; data: Uint8Array; position: number };
@@ -340,7 +340,7 @@ export interface TraceVideoExportHiddenRenderWindowChannels {
       phase: 'preflight' | 'prepare' | 'render' | 'finalize';
       frame?: number;
     };
-    res: import('../../../../src/main/motion/render-jobs.js').MotionRenderProgress;
+    res: import('../motion/ipc-types.js').MotionRenderProgress;
   };
   'motion:export-complete': {
     req: { jobId: string };

@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "src",
+    "jsx": "react-jsx",
+    "paths": {
+      "@qeda/ipc-contracts": ["../../packages/ipc-contracts/src/index.ts"],
+      "@qeda/agent-core": ["../../packages/agent-core/src/index.ts"],
+      "@qeda/copilot-ui": ["../../packages/copilot-ui/src/index.ts"],
+      "@qeda/ui": ["../../packages/ui/src/index.ts"],
+      "@qeda/ui/*": ["../../packages/ui/src/*"]
+    }
+  },
+  "include": ["src"]
+}

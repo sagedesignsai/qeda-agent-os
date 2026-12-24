@@ -1,14 +1,7 @@
 /**
- * components/motion/scene/nodes/scene.tsx
- * ─────────────────────────────────────────────────────────────────────────────
- * Containers and cameras draw nothing themselves: the canvas already supplies a
- * group per node, and the camera is applied by the frame binding.
+ * Compatibility shim — implementation moved during Phase 4c.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-export function GroupRenderer() {
-  return null;
-}
-
-export function CameraRenderer() {
-  return null;
-}
+import { ensureMotionRendererHost } from '../../../../renderer/motion-renderer-host';
+ensureMotionRendererHost();
+export * from '../../../../../systems/motion/src/renderer/components/motion/scene/nodes/scene';

@@ -44,20 +44,20 @@ jest.mock('three', () => ({
   Vector3: class Vector3 {},
 }));
 
-jest.mock('@/components/motion/scene/MotionNodeRenderers', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionNodeRenderers', () => ({
   getMotionThreeRenderer: () => () => null,
   MissingRenderer: () => null,
 }));
 
-jest.mock('@/components/motion/scene/MotionWorldBinding', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionWorldBinding', () => ({
   MotionWorldBinding: () => null,
 }));
 
-jest.mock('@/components/motion/scene/MotionLookComposer', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionLookComposer', () => ({
   MotionLookComposer: () => null,
 }));
 
-jest.mock('@/components/motion/scene/motion-frame-clock', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/motion-frame-clock', () => ({
   subscribeMotionFrameClock: () => () => {},
 }));
 

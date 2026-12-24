@@ -17,11 +17,11 @@ const mockMotionProject = {
   saveNow: jest.fn().mockResolvedValue(true),
 };
 
-jest.mock('@/components/motion/MotionTimeline', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/MotionTimeline', () => ({
   MotionTimeline: () => <div data-testid="motion-timeline" />,
 }));
 
-jest.mock('@/components/motion/scene/MotionSceneCanvas', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionSceneCanvas', () => ({
   MotionSceneCanvas: (props: { doc: { scene: { nodes: unknown[] } } }) => (
     <div data-testid="motion-scene-canvas">{props.doc.scene.nodes.length} scene nodes</div>
   ),

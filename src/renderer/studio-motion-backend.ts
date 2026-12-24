@@ -11,11 +11,13 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-import { MotionExportStageView } from '@/components/motion/export/MotionExportApp';
-import type { MotionExportStage } from '@/components/motion/export/run-motion-export';
-import { waitForMotionAssets } from '@/lib/motion/asset-readiness';
+import {
+  MotionExportStageView,
+  waitForMotionAssets,
+  motionProgramDurationSeconds,
+  type MotionExportStage,
+} from '@qeda/system-motion/renderer';
 import type { MotionRenderJobPayload } from '@/lib/motion/export/protocol';
-import { motionProgramDurationSeconds } from '@/lib/motion/showcase-program';
 import type { MotionProgramSnapshot } from '../../systems/studio/src/lib/types';
 import type {
   MotionProgramFrameBackend,

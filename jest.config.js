@@ -38,6 +38,12 @@ module.exports = {
     '^@qeda/system-studio/renderer$':
       '<rootDir>/systems/studio/src/renderer.ts',
     '^@qeda/system-studio/host$': '<rootDir>/systems/studio/src/host.ts',
+    '^@qeda/system-motion$': '<rootDir>/systems/motion/src/index.ts',
+    '^@qeda/system-motion/main$': '<rootDir>/systems/motion/src/main.ts',
+    '^@qeda/system-motion/renderer$':
+      '<rootDir>/systems/motion/src/renderer.ts',
+    '^@qeda/system-motion/host$': '<rootDir>/systems/motion/src/host.ts',
+    '^property-graph$': '<rootDir>/.erb/mocks/propertyGraphMock.cjs',
     // TypeScript ESM-style relative imports ('./x.js' for './x.ts').
     '^(\\.{1,2}/.*)\\.js$': '$1',
     // ESM-only packages that Jest cannot require directly.
@@ -65,6 +71,7 @@ module.exports = {
   setupFiles: [
     './.erb/scripts/check-build-exists.ts',
     './.erb/scripts/bind-studio-test-host.ts',
+    './.erb/scripts/bind-motion-test-host.ts',
   ],
   testEnvironment: 'jsdom',
   testEnvironmentOptions: {

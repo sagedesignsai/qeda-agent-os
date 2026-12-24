@@ -1,16 +1,7 @@
 /**
- * components/motion/scene/motion-frame-clock.ts
- * ─────────────────────────────────────────────────────────────────────────────
- * Bridges the deterministic playback clock to R3F's demand-render invalidation.
+ * Compatibility shim — implementation moved during Phase 4c.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-export function subscribeMotionFrameClock(
-  clock: { subscribe(listener: () => void): () => void },
-  invalidate: () => void,
-): () => void {
-  const unsubscribe = clock.subscribe(invalidate);
-  // Demand mode otherwise waits for a playhead change and can show only a blank
-  // clear color immediately after opening a document.
-  invalidate();
-  return unsubscribe;
-}
+import { ensureMotionRendererHost } from '../../../renderer/motion-renderer-host';
+ensureMotionRendererHost();
+export * from '../../../../systems/motion/src/renderer/components/motion/scene/motion-frame-clock';

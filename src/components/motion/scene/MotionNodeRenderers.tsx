@@ -1,13 +1,7 @@
 /**
- * components/motion/scene/MotionNodeRenderers.tsx
- * ─────────────────────────────────────────────────────────────────────────────
- * Public surface for node renderers. The registry engine lives in
- * `./renderer-registry` and the per-category implementations in `./nodes/*`;
- * importing this module performs the registration side effect.
+ * Compatibility shim — implementation moved during Phase 4c.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-import './nodes';
-
-export type { MotionThreeNodeRenderer } from './renderer-registry';
-export { getMotionThreeRenderer, registerMotionThreeRenderer } from './renderer-registry';
-export { MissingAssetRenderer, MissingRenderer } from './nodes/placeholders';
+import { ensureMotionRendererHost } from '../../../renderer/motion-renderer-host';
+ensureMotionRendererHost();
+export * from '../../../../systems/motion/src/renderer/components/motion/scene/MotionNodeRenderers';

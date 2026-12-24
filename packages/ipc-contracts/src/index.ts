@@ -78,6 +78,8 @@ export * from './motion/types.js';
 export * from './motion/transitions.js';
 export * from './motion/sequence.js';
 export * from './motion/showcase-program.js';
+export * from './motion/worldbuilder-types.js';
+export * from './motion/ipc-types.js';
 export * from './trace/types.js';
 export * from './trace/filters/types.js';
 export * from './tts/types.js';

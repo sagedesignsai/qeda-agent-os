@@ -12,7 +12,7 @@ import { MotionExportApp } from '@/components/motion/export/MotionExportApp';
 import { createStarterMotionDocument } from '@/lib/motion/defaults';
 import type { MotionRenderJobPayload } from '@/lib/motion/export/protocol';
 
-jest.mock('@/components/motion/scene/MotionSceneCanvas', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionSceneCanvas', () => ({
   MotionSceneCanvas: (props: Record<string, unknown>) => (
     <div
       data-testid="export-scene-canvas"
