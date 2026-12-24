@@ -4,9 +4,8 @@
   "description": "Qeda — A local agent OS: describe the goal, approve the work",
   "license": "MIT",
   "author": {
-    "name": "Electron React Boilerplate Maintainers",
-    "email": "electronreactboilerplate@gmail.com",
-    "url": "https://github.com/electron-react-boilerplate"
+    "name": "sagedesignsai",
+    "url": "https://github.com/sagedesignsai"
   },
   "main": "./dist/main/main.js",
   "scripts": {

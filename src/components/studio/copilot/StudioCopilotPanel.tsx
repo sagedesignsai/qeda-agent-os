@@ -11,7 +11,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   SparklesIcon,
   PlusIcon,
@@ -28,28 +28,16 @@ import {
 } from 'lucide-react';
 
 import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from '@/components/ai-elements/conversation';
-import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputSubmit,
   PromptInputSelect,
   PromptInputSelectContent,
   PromptInputSelectItem,
   PromptInputSelectTrigger,
   PromptInputSelectValue,
-  PromptInputTextarea,
-  PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { MessageList } from '@/components/chat/MessageList';
-import { PlanPanel } from '@/components/plan/PlanPanel';
 import { ActiveProjectNotice } from '@/components/projects/ActiveProjectNotice';
+import { CopilotShell } from '@qeda/copilot-ui';
 import {
   useStudioCopilot,
   type StudioCopilotMode,
@@ -60,7 +48,6 @@ import type {
   StudioSignInDecision,
   StudioSignInRequest,
 } from '@/lib/studio/types';
-import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
 import { StudioCopilotSessionBrowser } from './StudioCopilotSessionBrowser';
 
 const SHOWCASE_SUGGESTIONS = [
@@ -256,14 +243,6 @@ export function StudioCopilotPanel({
 
   const suggestions = mode === 'showcase' ? SHOWCASE_SUGGESTIONS : SUGGESTIONS;
 
-  // Automatically dispatch when opened with an initial prompt (e.g. from Inspector buttons)
-  useEffect(() => {
-    if (open && initialPrompt && initialPrompt.trim()) {
-      sendMessage(initialPrompt.trim());
-      onInitialPromptHandled?.();
-    }
-  }, [open, initialPrompt, sendMessage, onInitialPromptHandled]);
-
   // Take/timeline refresh is centralized in useStudio, which owns the active
   // take. A second listener here raced it and could reload the previous take.
 
@@ -442,107 +421,56 @@ export function StudioCopilotPanel({
           </p>
         )}
 
-        {/* ── Conversation Stream ─────────────────────────────────────────────── */}
-        <Conversation className="min-h-0 flex-1 overflow-hidden">
-          <ConversationContent className="p-0 pb-20">
-            <MessageList
-              messages={messages}
-              status={status}
-              error={error}
-              onApproval={respondToApproval}
-              emptyState={emptyState}
-              onRetry={(text) => sendMessage(text)}
-            />
-          </ConversationContent>
-          <ConversationScrollButton />
-          {plan && (
-            <div className="absolute bottom-0 left-0 right-0 z-20 px-3 pb-1 bg-card/80 backdrop-blur-xs">
-              <PlanPanel plan={plan} compact />
-            </div>
-          )}
-        </Conversation>
-
-        {/* ── Model Fallback Notice ───────────────────────────────────────────── */}
-        {fallbackNotice && (
-          <div className="mx-3 my-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-500">
-            <span className="truncate">
-              Provider <strong>{fallbackNotice.fromProvider}</strong>{' '}
-              unavailable ({fallbackNotice.reason}) — switched to{' '}
-              <strong>{fallbackNotice.toProvider}</strong>
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-5 shrink-0 text-amber-500 hover:text-amber-400"
-              onClick={dismissFallbackNotice}
-            >
-              <XIcon className="size-3" />
-            </Button>
-          </div>
-        )}
-
-        {/* ── Prompt Input Footer ─────────────────────────────────────────────── */}
-        <div className="border-t border-border/40 p-3 bg-card/60">
-          <PromptInput
-            onSubmit={({ text }) => {
-              const value = text.trim();
-              if (value) sendMessage(value);
-            }}
-          >
-            <PromptInputBody>
-              <PromptInputTextarea
-                placeholder={
-                  mode === 'showcase'
-                    ? 'Build scenes, author Trace/Motion programs, or place pinned clips...'
-                    : 'Ask Copilot to zoom, cut silence, subtitle, or style...'
+        <CopilotShell
+          containerType="panel"
+          hideHeader
+          title="Studio Copilot"
+          emptyState={emptyState}
+          placeholder={
+            mode === 'showcase'
+              ? 'Build scenes, author Trace/Motion programs, or place pinned clips...'
+              : 'Ask Copilot to zoom, cut silence, subtitle, or style...'
+          }
+          initialPrompt={open ? initialPrompt : null}
+          onInitialPromptHandled={onInitialPromptHandled}
+          footerTools={
+            <PromptInputSelect
+              value={mode}
+              onValueChange={(nextMode) => {
+                if (nextMode === 'edit' || nextMode === 'showcase') {
+                  handleModeChange(nextMode);
                 }
-                className="text-xs min-h-12"
-              />
-            </PromptInputBody>
-            <PromptInputFooter>
-              <PromptInputTools>
-                <PromptInputSelect
-                  value={mode}
-                  onValueChange={(nextMode) => {
-                    if (nextMode === 'edit' || nextMode === 'showcase') {
-                      handleModeChange(nextMode);
-                    }
-                  }}
-                >
-                  <PromptInputSelectTrigger
-                    aria-label="Copilot mode"
-                    className="h-7 w-[112px] justify-between px-2 text-[10px]"
-                  >
-                    <PromptInputSelectValue />
-                  </PromptInputSelectTrigger>
-                  <PromptInputSelectContent>
-                    <PromptInputSelectItem value="edit">
-                      Edit
-                    </PromptInputSelectItem>
-                    <PromptInputSelectItem value="showcase">
-                      Showcase
-                    </PromptInputSelectItem>
-                  </PromptInputSelectContent>
-                </PromptInputSelect>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-[11px] text-muted-foreground cursor-pointer"
-                  onClick={handleClear}
-                  disabled={messages.length === 0}
-                >
-                  Clear
-                </Button>
-                <CopilotTokenBadge messages={messages} />
-              </PromptInputTools>
-              <PromptInputSubmit
-                status={status}
-                disabled={status === 'streaming'}
-              />
-            </PromptInputFooter>
-          </PromptInput>
-        </div>
+              }}
+            >
+              <PromptInputSelectTrigger
+                aria-label="Copilot mode"
+                className="h-7 w-[112px] justify-between px-2 text-[10px]"
+              >
+                <PromptInputSelectValue />
+              </PromptInputSelectTrigger>
+              <PromptInputSelectContent>
+                <PromptInputSelectItem value="edit">
+                  Edit
+                </PromptInputSelectItem>
+                <PromptInputSelectItem value="showcase">
+                  Showcase
+                </PromptInputSelectItem>
+              </PromptInputSelectContent>
+            </PromptInputSelect>
+          }
+          hookState={{
+            messages,
+            status,
+            error,
+            fallbackNotice,
+            dismissFallbackNotice,
+            sendMessage,
+            respondToApproval,
+            clearMessages: handleClear,
+            plan,
+            clearPlan,
+          }}
+        />
       </div>
     </aside>
   );

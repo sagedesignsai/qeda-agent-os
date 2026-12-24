@@ -10,6 +10,7 @@
 @source '../lib';
 @source '../stores';
 @source '../components/model-builder';
+@source '../../../packages/copilot-ui/src';
 
 @custom-variant dark (&:is(.dark *));
 

@@ -1,0 +1,5 @@
+# Keep the pre-workspace node_modules layout. The Electron app at the repo
+# root still imports transitive packages such as `react-router` directly, and
+# native addons must remain installable under release/app.
+[install]
+linker = "hoisted"

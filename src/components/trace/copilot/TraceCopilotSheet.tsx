@@ -11,7 +11,6 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { useEffect } from 'react';
 import {
   SparklesIcon,
   PlusIcon,
@@ -23,19 +22,6 @@ import {
   BarChart3Icon,
 } from 'lucide-react';
 
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from '@/components/ai-elements/conversation';
-import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-  PromptInputTools,
-} from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -45,14 +31,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { MessageList } from '@/components/chat/MessageList';
-import { PlanPanel } from '@/components/plan/PlanPanel';
 import { ActiveProjectNotice } from '@/components/projects/ActiveProjectNotice';
 import { useTraceCopilot } from '@/hooks/use-trace-copilot';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { useIpcEvent } from '@/hooks/use-ipc';
 import { useTraceStore } from '@/stores/trace-store';
-import { CopilotTokenBadge } from '@/components/copilot/CopilotTokenBadge';
+import { CopilotShell } from '@qeda/copilot-ui';
 
 const SUGGESTIONS = [
   {
@@ -121,14 +105,6 @@ export function TraceCopilotSheet({
     clearPlan();
     clearMessages();
   };
-
-  // Automatically dispatch when opened with an initial prompt
-  useEffect(() => {
-    if (open && initialPrompt && initialPrompt.trim()) {
-      sendMessage(initialPrompt.trim());
-      onInitialPromptHandled?.();
-    }
-  }, [open, initialPrompt, sendMessage, onInitialPromptHandled]);
 
   // Refresh canvas/timeline on changes
   useIpcEvent('trace:changed', () => onChanged?.());
@@ -218,95 +194,42 @@ export function TraceCopilotSheet({
           <ActiveProjectNotice className="mt-1.5" compact />
         </SheetHeader>
 
-        {/* ── Conversation Stream ─────────────────────────────────────────────── */}
-        <Conversation className="flex-1 overflow-hidden">
-          <ConversationContent className="p-0 pb-20">
-            <MessageList
-              messages={messages}
-              status={status}
-              error={error}
-              onApproval={respondToApproval}
-              emptyState={emptyState}
-              onRetry={(text) => sendMessage(text)}
-            />
-          </ConversationContent>
-          <ConversationScrollButton />
-          {plan && (
-            <div className="absolute bottom-0 left-0 right-0 z-20 px-3 pb-1 bg-card/80 backdrop-blur-xs">
-              <PlanPanel plan={plan} compact />
-            </div>
-          )}
-        </Conversation>
-
-        {/* ── Model Fallback Notice ───────────────────────────────────────────── */}
-        {fallbackNotice && (
-          <div className="mx-3 my-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-500">
-            <span className="truncate">
-              Provider <strong>{fallbackNotice.fromProvider}</strong>{' '}
-              unavailable ({fallbackNotice.reason}) — switched to{' '}
-              <strong>{fallbackNotice.toProvider}</strong>
-            </span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-5 shrink-0 text-amber-500 hover:text-amber-400"
-              onClick={dismissFallbackNotice}
-            >
-              <XIcon className="size-3" />
-            </Button>
-          </div>
-        )}
-
-        {/* ── Revision Drift Notice ──────────────────────────────────────────── */}
-        {driftNotice && (
-          <div className="mx-3 my-2 flex items-start justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-            <span>{driftNotice.message}</span>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-5 shrink-0 text-destructive hover:text-destructive/80"
-              onClick={dismissDriftNotice}
-            >
-              <XIcon className="size-3" />
-            </Button>
-          </div>
-        )}
-
-        {/* ── Prompt Input Footer ─────────────────────────────────────────────── */}
-        <div className="border-t border-border/40 p-3 bg-card/60">
-          <PromptInput
-            onSubmit={({ text }) => {
-              const value = text.trim();
-              if (value) sendMessage(value);
-            }}
-          >
-            <PromptInputBody>
-              <PromptInputTextarea
-                placeholder="Ask Copilot to create a composition, animate elements, or apply a recipe..."
-                className="text-xs min-h-12"
-              />
-            </PromptInputBody>
-            <PromptInputFooter>
-              <PromptInputTools>
+        <CopilotShell
+          containerType="sheet"
+          hideHeader
+          title="Trace Copilot"
+          emptyState={emptyState}
+          placeholder="Ask Copilot to create a composition, animate elements, or apply a recipe..."
+          initialPrompt={open ? initialPrompt : null}
+          onInitialPromptHandled={onInitialPromptHandled}
+          notices={
+            driftNotice ? (
+              <div className="mx-3 my-2 flex items-start justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+                <span>{driftNotice.message}</span>
                 <Button
-                  type="button"
+                  size="icon"
                   variant="ghost"
-                  size="sm"
-                  className="h-7 text-[11px] text-muted-foreground cursor-pointer"
-                  onClick={handleClear}
-                  disabled={messages.length === 0}
+                  className="size-5 shrink-0 text-destructive hover:text-destructive/80"
+                  onClick={dismissDriftNotice}
                 >
-                  Clear
+                  <XIcon className="size-3" />
                 </Button>
-                <CopilotTokenBadge messages={messages} />
-              </PromptInputTools>
-              <PromptInputSubmit
-                status={status}
-                disabled={status === 'streaming'}
-              />
-            </PromptInputFooter>
-          </PromptInput>
-        </div>
+              </div>
+            ) : null
+          }
+          hookState={{
+            messages,
+            status,
+            error,
+            fallbackNotice,
+            dismissFallbackNotice,
+            sendMessage,
+            respondToApproval,
+            clearMessages: handleClear,
+            plan,
+            clearPlan,
+          }}
+        />
       </SheetContent>
     </Sheet>
   );

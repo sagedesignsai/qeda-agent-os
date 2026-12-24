@@ -12,6 +12,7 @@ This folder contains all project documentation organized by category.
 
 ### Design & Architecture
 - **AGENTS.md** - Agent architecture and design
+- **MONOREPO_MIGRATION.md** - Bun workspace layout, package boundaries, and remaining migration phases
 - **Implementation Plan.md** - Overall implementation roadmap
 - **services-audit.md** - Services and infrastructure audit
 

@@ -17,4 +17,16 @@ module.exports = {
     encryptString: (value) => Buffer.from(value, 'utf8'),
     decryptString: (buffer) => buffer.toString('utf8'),
   },
+  ipcMain: {
+    handle: () => undefined,
+  },
+  ipcRenderer: {
+    invoke: async () => undefined,
+    on: () => undefined,
+    once: () => undefined,
+    removeListener: () => undefined,
+  },
+  contextBridge: {
+    exposeInMainWorld: () => undefined,
+  },
 };
