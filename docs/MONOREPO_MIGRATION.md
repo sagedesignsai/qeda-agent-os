@@ -53,6 +53,7 @@ Remaining shims and caveats for Phase 3:
 - `@qeda/db-core` is still a skeleton.
 - Some live IPC channels used by correspondence, voiceover, PTY, and title-card exporters are allowlisted but not yet declared on `IpcChannels`.
 - `src/main/tools/capability.ts`, `approval-mode.ts`, `src/main/ai/context-*.ts`, `src/hooks/use-agent-chat.ts`, and the Copilot shell files remain as re-export shims.
+- `vercel.json` stays in the repo with `"ignoreCommand": "exit 0"` so the connected Vercel project skips this Electron app instead of attempting a web deploy.
 
 ## Remaining phases
 
