@@ -24,4 +24,5 @@ export * from './plan-tools.js';
 export * from './shell-env.js';
 export * from './terminal-service.js';
 export * from './terminal-parse.js';
+export * from './subagent.js';
 export type { AgentPlan, PlanItem, PlanItemStatus, AgentPlanEvent } from '@qeda/ipc-contracts';

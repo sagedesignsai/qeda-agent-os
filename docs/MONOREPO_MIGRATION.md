@@ -1,6 +1,6 @@
 # Monorepo migration
 
-Qeda is moving from a single Electron package to a Bun workspace. Phase 0 cleaned leftover boilerplate and a broken diagnostics IPC path. Phase 1 enabled the workspace. Phase 2 extracted the shared IPC, agent-core, and Copilot UI foundations. Phase 3 modularized persistence into `@qeda/db-core`. Phase 4 extracted the first vertical system, `@qeda/system-builder`.
+Qeda is moving from a single Electron package to a Bun workspace. Phase 0 cleaned leftover boilerplate and a broken diagnostics IPC path. Phase 1 enabled the workspace. Phase 2 extracted the shared IPC, agent-core, and Copilot UI foundations. Phase 3 modularized persistence into `@qeda/db-core`. Phase 4 extracted the first vertical system, `@qeda/system-builder`. Phase 4b extracted Showcase Studio as `@qeda/system-studio`.
 
 ## Current layout
 
@@ -9,7 +9,9 @@ qeda-agent-os/                 Electron desktop app (repo root)
 ├── src/                       Main, preload, renderer, compatibility shims
 │   ├── main/ipc/channels.ts   Thin re-export of `@qeda/ipc-contracts`
 │   ├── main/db/schema.ts      Thin re-export of `@qeda/db-core`
-│   └── main/builder-host.ts   Electron/DB/settings adapters for Builder
+│   ├── main/builder-host.ts   Electron/DB/settings adapters for Builder
+│   ├── main/studio-host.ts    Electron/DB/settings adapters for Studio
+│   └── renderer/studio-renderer-host.ts  Desktop chrome + Motion/Trace frame backends
 ├── release/app/               Packaged app manifest + native modules
 ├── plugins/qeda-builder/      Workspace package (`@qeda/opencode-builder`)
 ├── packages/
@@ -17,9 +19,11 @@ qeda-agent-os/                 Electron desktop app (repo root)
 │   ├── db-core/               `@qeda/db-core` — domain DDL, registry, migration runner
 │   ├── agent-core/            `@qeda/agent-core` — capability, ACP, plan, process helpers
 │   ├── copilot-ui/            `@qeda/copilot-ui` — shell, token badge, chat hooks
+│   ├── media-core/            `@qeda/media-core` — shared renderer audio context helpers
 │   └── ui/                    `@qeda/ui` — shadcn primitives, ai-elements, plan chrome
 └── systems/
-    └── builder/               `@qeda/system-builder` — first extracted domain system
+    ├── builder/               `@qeda/system-builder` — first extracted domain system
+    └── studio/                `@qeda/system-studio` — Showcase Studio recorder, timeline, render
 ```
 
 Root `package.json` workspaces:
@@ -119,7 +123,72 @@ Tracked compatibility re-exports (safe to delete after call sites move):
 - `src/components/builder/**`, coding `src/hooks/use-builder-*.ts`
 - `src/components/ui/**`, `src/components/ai-elements/**`, `src/components/plan/PlanPanel.tsx`, `src/components/agent-ui/PromptCapsule.tsx`
 
-### System package contract (Phases 4b+)
+## Phase 4b status — `systems/studio`
+
+Completed: Showcase Studio is `@qeda/system-studio`. Document Studio / PDF (`src/lib/pdf-studio/**`) stayed in `src/` because it belongs to the documents system, not Showcase Studio. Motion Worldbuilder, Trace editors, Music, and Settings chrome stayed in `src/` for later extractions.
+
+### Studio dependency and sharing map
+
+**Moved to `packages/*` (shared):**
+
+| Shared piece | Destination | Why it is shared |
+| --- | --- | --- |
+| Studio take/composition/timeline/media/pack/procedural-audio/showcase-preset contracts | `@qeda/ipc-contracts` | Renderer, main, IPC, Projects, and later Motion/Trace all consume these types. |
+| Motion document/timeline/transition/sequence/showcase-program types | `@qeda/ipc-contracts` | Studio pins Motion programs; Motion itself is not extracted yet. |
+| Trace document/filter types and element type contracts | `@qeda/ipc-contracts` | Studio pins Trace programs; Trace editors still live in `src/`. |
+| TTS asset types and chat `Session` | `@qeda/ipc-contracts` | Studio voiceover and copilot IPC already exposed them. |
+| `useIpcInvoke` / `useIpcEvent`, `useProjectScope`, agent-plan hooks | `@qeda/copilot-ui` | Studio, Builder, Chat, and other copilots share these renderer hooks. |
+| `PageHeader`, `OverflowMenu`, `TraceTransformGizmo`, gizmo geometry | `@qeda/ui` | Studio, Trace, and app chrome share these primitives. |
+| Nested subagent runner | `@qeda/agent-core` | Studio edit subagent and later systems reuse the same helper. |
+| Renderer `AudioContext` helpers | `@qeda/media-core` | Studio, Music, and soundscapes share one audio context. |
+
+**Moved to `systems/studio` (system-owned):**
+
+- Main services: recorder, export, draft, media prep/migration/rehome/cleanup, thumbs, primitive packs, project media, sign-in handoff
+- Studio / composition / voiceover DB stores (SQL only; DB handle injected)
+- Studio tools, policies, copilot/showcase/voiceover agents, and `studio:*` IPC registration
+- Renderer pages, canvas/timeline/inspector/content/copilot UI, hooks, and the HTML composition compiler (`doc` / `compile` / `tokens`)
+
+**Still injected from Electron (`src/main/studio-host.ts` and `src/renderer/studio-renderer-host.ts`):**
+
+- `ipcMain`, `app` paths, desktop capture, dialogs, screen/cursor, power-save blocker, notifications
+- `getDb()` (`better-sqlite3` stays in `src/main/db/client.ts`)
+- `getSettings()`, project lookup, model/provider resolution, TTS, usage capture
+- Computer-use, browser-use, filesystem, skills, Trace/Motion stores and tools
+- Builder preview controller (injected; Studio never imports `@qeda/system-builder`)
+- Renderer chrome: `ActiveProjectNotice`, `ProjectFileBrowserDialog`, `AssetSearchDialog`
+- Trace SVG frame backend and Motion R3F frame backend (`src/renderer/studio-motion-backend.ts`)
+
+**Left in `src/` on purpose:**
+
+- `src/main/media/studio.ts` — desktop `qeda-media://` protocol adapter that resolves Studio ids through store shims and the shared range server in `src/main/media/http.ts`. Music/Motion keep the same pattern until those systems extract.
+- `src/lib/pdf-studio/**` — Document Studio / PDF composer, not Showcase Studio.
+- `src/components/motion/**`, `src/lib/motion/**` runtime (except lifted types), Trace editors, Music, Settings views, Projects chrome, and asset search dialogs.
+- `src/lib/trace/elements/**` runtime types remain the Trace source of truth; `@qeda/ipc-contracts` holds a copy so Studio and IPC can compile without importing `src/`.
+- Compatibility re-export shims at the old Studio paths so not-yet-extracted systems and existing tests keep compiling.
+
+### Remaining Studio shims
+
+Tracked compatibility re-exports (safe to delete after call sites move):
+
+- `src/lib/studio/**`, `src/lib/studio-types.ts`, `src/lib/image-bitmap-lifetime.ts`
+- `src/lib/studio/primitives/motion/frame-host.ts` (re-exports the desktop Motion backend)
+- `src/lib/motion/{types,transitions,sequence,showcase-program}.ts`, `src/lib/trace/{types,filters/types}.ts`, `src/lib/trace/gizmo/geometry.ts`, `src/lib/tts/types.ts`
+- `src/lib/audio/context.ts`
+- `src/main/studio-*.ts`, `src/main/db/studio-*.ts`, `src/main/ipc/handlers/studio*.ts`
+- `src/main/ai/studio-*.ts`, `src/main/tools/studio*.ts`, `src/main/tools/policies/studio.ts`, `src/main/tools/subagent.ts`
+- `src/renderer/pages/Studio.tsx`, `src/renderer/pages/StudioComposition.tsx`
+- `src/components/studio/**`, `src/hooks/use-studio*.ts`, `src/hooks/use-timeline-*.ts`, `src/hooks/use-primitive-registry.ts`, `src/hooks/use-voiceover-copilot-chat.ts`
+- `src/components/PageHeader.tsx`, `src/components/OverflowMenu.tsx`, `src/components/trace/gizmo/TraceTransformGizmo.tsx`
+- `src/hooks/use-ipc.ts`, `src/hooks/use-project-scope.ts`, `src/hooks/use-agent-plan.ts`
+
+Intentionally deferred:
+
+- `@qeda/ipc-contracts` still type-imports models from unextracted systems (`src/main/ai/settings`, Trace editors, Motion stores, Music, Workspace, Chat).
+- `@qeda/copilot-ui` still imports `MessageList`, `use-agent-chat` stream helpers, and `use-offline-ai` from `src/`.
+- Studio copilot still reaches Trace/Motion/Builder through the injected host rather than sibling system packages.
+
+### System package contract (Phases 4c+)
 
 Every later system (`studio`, `motion`, `trace`, `terminal`, `music`, `workspace`) should follow this template:
 
@@ -134,7 +203,7 @@ Every later system (`studio`, `motion`, `trace`, `terminal`, `music`, `workspace
 
 ## Remaining phases
 
-**Phase 4b+ — Extract the remaining domain systems** using the contract above: `studio`, `motion`, `trace`, `terminal`, `music`, `workspace`.
+**Phase 4c+ — Extract the remaining domain systems** using the contract above: `motion`, `trace`, `terminal`, `music`, `workspace`.
 
 **Phase 5 — Relocate the desktop app.** Move the Electron app into an `apps/*` workspace package after the shared packages and systems no longer depend on root-relative `src/` paths.
 

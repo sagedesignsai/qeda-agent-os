@@ -1,9 +1,5 @@
-export { GlobalFramingSection } from './GlobalFramingSection';
-export { GlobalWallpaperSection } from './GlobalWallpaperSection';
-export { GlobalCameraSection } from './GlobalCameraSection';
-export { ClipPropertiesSection } from './ClipPropertiesSection';
-export { ClipEffectsSection } from './ClipEffectsSection';
-export { ClipEffectsStudioDialog } from '../ClipEffectsStudioDialog';
-export { EffectParamsEditorSection } from './EffectParamsEditorSection';
-export { EffectsPalette } from './EffectsPalette';
-export { PrimitiveInspectorSection } from './PrimitiveInspectorSection';
+/**
+ * Compatibility shim — implementation moved during Phase 4b.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
+ */
+export * from '../../../../../systems/studio/src/renderer/components/inspector/sections/index';

@@ -1,10 +1,5 @@
 /**
- * components/studio/StudioInspector.tsx
- * ─────────────────────────────────────────────────────────────────────────────
- * Backward-compatible entrypoint forwarding to the modular Studio Inspector:
- *   - @see '@/components/studio/inspector'
- * ─────────────────────────────────────────────────────────────────────────────
+ * Compatibility shim — implementation moved during Phase 4b.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-export { StudioInspector } from './inspector/StudioInspector';
-export type { StudioInspectorProps } from './inspector/StudioInspector';
+export * from '../../../systems/studio/src/renderer/components/StudioInspector';

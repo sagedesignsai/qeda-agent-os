@@ -53,7 +53,7 @@ const mockTake: StudioTake = {
 // destructures the pagination and timeline-persistence members too, and a
 // partial mock leaves them `undefined`, which only blows up once a timeline
 // commit reaches `updateTimelineData`.
-jest.mock('@/hooks/use-studio', () => ({
+jest.mock('../../systems/studio/src/renderer/hooks/use-studio', () => ({
   useStudio: () => ({
     takes: [mockTake],
     activeTake: mockTake,
@@ -88,7 +88,8 @@ jest.mock('@/hooks/use-studio', () => ({
 }));
 
 // Mock useProjectScope
-jest.mock('@/hooks/use-project-scope', () => ({
+jest.mock('@qeda/copilot-ui', () => ({
+  ...jest.requireActual('@qeda/copilot-ui'),
   useProjectScope: () => ({
     projectId: null,
     projectName: null,
@@ -195,11 +196,23 @@ describe('Studio Resizable Panels Layout', () => {
       screen.getByRole('button', { name: 'Save project' }),
     ).toBeInTheDocument();
 
-    // Verify left content dock tabs
-    expect(screen.getByRole('button', { name: 'Media' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Text' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Effects' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Audio' })).toBeInTheDocument();
+    // Verify left content dock tabs (dense dropdown selector)
+    const contentTabTrigger = screen.getByRole('button', { name: 'Media' });
+    expect(contentTabTrigger).toBeInTheDocument();
+    fireEvent.pointerDown(contentTabTrigger, {
+      button: 0,
+      ctrlKey: false,
+      pointerType: 'mouse',
+    });
+    fireEvent.pointerUp(contentTabTrigger, {
+      button: 0,
+      ctrlKey: false,
+      pointerType: 'mouse',
+    });
+    expect(screen.getByRole('menuitem', { name: 'Text' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Effects' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Audio' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     // Verify right inspector (header shows 'Clip Properties' or 'Global Settings')
     expect(screen.getByText('Global Settings')).toBeInTheDocument();

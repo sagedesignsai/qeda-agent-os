@@ -28,6 +28,8 @@ const workspacePackages = [
   '@qeda/opencode-builder',
   '@qeda/ui',
   '@qeda/system-builder',
+  '@qeda/media-core',
+  '@qeda/system-studio',
 ];
 const workspaceAliases = {
   '@qeda/ipc-contracts': path.join(root, 'packages/ipc-contracts/src/index.ts'),
@@ -43,6 +45,14 @@ const workspaceAliases = {
     'systems/builder/src/renderer.ts',
   ),
   '@qeda/system-builder': path.join(root, 'systems/builder/src'),
+  '@qeda/media-core': path.join(root, 'packages/media-core/src/index.ts'),
+  '@qeda/system-studio/host': path.join(root, 'systems/studio/src/host.ts'),
+  '@qeda/system-studio/main': path.join(root, 'systems/studio/src/main.ts'),
+  '@qeda/system-studio/renderer': path.join(
+    root,
+    'systems/studio/src/renderer.ts',
+  ),
+  '@qeda/system-studio': path.join(root, 'systems/studio/src'),
 };
 
 export default defineConfig({

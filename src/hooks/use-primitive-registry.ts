@@ -1,22 +1,5 @@
 /**
- * hooks/use-primitive-registry.ts
- * ─────────────────────────────────────────────────────────────────────────────
- * The shared primitive shelf, re-rendering its consumers when installed packs
- * change.
- * ─────────────────────────────────────────────────────────────────────────────
+ * Compatibility shim — implementation moved during Phase 4b.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-import { useSyncExternalStore } from 'react';
-import {
-  getPrimitiveRegistry,
-  subscribePrimitiveRegistry,
-  type PrimitiveRegistry,
-} from '@/lib/studio/primitives/registry';
-
-export function usePrimitiveRegistry(): PrimitiveRegistry {
-  return useSyncExternalStore(
-    subscribePrimitiveRegistry,
-    getPrimitiveRegistry,
-    getPrimitiveRegistry,
-  );
-}
+export * from '../../systems/studio/src/renderer/hooks/use-primitive-registry';

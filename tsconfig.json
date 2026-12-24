@@ -14,7 +14,12 @@
       "@qeda/system-builder": ["./systems/builder/src/index.ts"],
       "@qeda/system-builder/main": ["./systems/builder/src/main.ts"],
       "@qeda/system-builder/renderer": ["./systems/builder/src/renderer.ts"],
-      "@qeda/system-builder/host": ["./systems/builder/src/host.ts"]
+      "@qeda/system-builder/host": ["./systems/builder/src/host.ts"],
+      "@qeda/media-core": ["./packages/media-core/src/index.ts"],
+      "@qeda/system-studio": ["./systems/studio/src/index.ts"],
+      "@qeda/system-studio/main": ["./systems/studio/src/main.ts"],
+      "@qeda/system-studio/renderer": ["./systems/studio/src/renderer.ts"],
+      "@qeda/system-studio/host": ["./systems/studio/src/host.ts"]
     },
     "outDir": ".erb/dll",
     "rootDir": ".",

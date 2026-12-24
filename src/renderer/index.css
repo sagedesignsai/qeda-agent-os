@@ -13,6 +13,7 @@
 @source '../../../packages/copilot-ui/src';
 @source '../../../packages/ui/src';
 @source '../../../systems/builder/src';
+@source '../../../systems/studio/src';
 
 @custom-variant dark (&:is(.dark *));
 

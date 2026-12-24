@@ -23,7 +23,7 @@
 
 import type { UIMessage } from 'ai';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useIpcEvent } from '../../../src/hooks/use-ipc.js';
+import { useIpcEvent } from './use-ipc.js';
 import type { AgentIntent } from '@qeda/ipc-contracts';
 import {
   applyStreamPart,
