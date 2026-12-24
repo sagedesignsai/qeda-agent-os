@@ -42,7 +42,12 @@ module.exports = {
   testEnvironmentOptions: {
     url: 'http://localhost/',
   },
-  testPathIgnorePatterns: ['release/app/dist', '.erb/dll'],
+  testPathIgnorePatterns: [
+    'release/app/dist',
+    '.erb/dll',
+    // Bun-only deterministic harness tests (need the real ESM AI SDK + Electron shim).
+    '<rootDir>/scripts/agent-harness/',
+  ],
   transform: {
     // The plugin has its own tsconfig (ESNext for OpenCode). Jest needs it
     // emitted as CommonJS under its own test runner.

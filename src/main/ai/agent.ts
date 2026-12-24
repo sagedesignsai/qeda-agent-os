@@ -14,7 +14,12 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { ToolLoopAgent, isStepCount, type ModelMessage } from 'ai';
+import {
+  ToolLoopAgent,
+  isStepCount,
+  type LanguageModel,
+  type ModelMessage,
+} from 'ai';
 import { getSettings } from './settings';
 import { resolveModel } from './provider';
 import type { ModelTarget } from './fallback';
@@ -288,6 +293,11 @@ export interface CreateAgentOptions {
    */
   mode?: 'chat' | 'research' | 'notebook';
   planManager?: PlanManager;
+  /**
+   * Optional injected language model. Used only by deterministic tests and the
+   * headless harness; when omitted the real provider registry resolves one.
+   */
+  model?: LanguageModel;
 }
 
 /**
@@ -300,7 +310,8 @@ export function createDesktopAgent(options: CreateAgentOptions = {}) {
   const settings = getSettings();
   const providerId = options.target?.providerId ?? settings.activeProvider;
   const modelId = options.target?.modelId ?? settings.activeModel;
-  const model = resolveModel(providerId, modelId);
+  const model =
+    options.model ?? resolveModel(providerId, modelId);
 
   // Notebook mode implies a larger budget, so derive the effective mode rather
   // than trusting the caller to pass both consistently.

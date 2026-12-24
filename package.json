@@ -49,6 +49,8 @@
     "rebuild": "electron-rebuild --parallel --types prod,dev,optional --module-dir release/app",
 "start": "NODE_OPTIONS='--max-old-space-size=8192' electron-vite dev --watch",
     "test": "jest",
+    "agent:run": "bun --tsconfig-override scripts/agent-harness/tsconfig.harness.json scripts/agent-run.ts",
+    "test:agent": "bun test --tsconfig-override scripts/agent-harness/tsconfig.harness.json scripts/agent-harness/__tests__",
     "test:export": "electron scripts/export-smoke.cjs",
     "test:smoke": "node .erb/scripts/smoke-test.cjs",
     "worldbuilder:endpoints": "node scripts/test-worldbuilder-endpoints.mjs",

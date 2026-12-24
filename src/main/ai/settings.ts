@@ -328,6 +328,11 @@ export function getRawSettings(): AppSettings {
   return _cache;
 }
 
+/** Drop the in-process cache so the next read reloads from disk. */
+export function resetSettingsCache(): void {
+  _cache = null;
+}
+
 /** Whether the OS-backed store can protect credentials before persistence. */
 export function isCredentialStorageAvailable(): boolean {
   return safeStorage.isEncryptionAvailable();

@@ -11,17 +11,16 @@
 import { type UIMessage } from 'ai';
 import { ipcMain, type BrowserWindow } from 'electron';
 import {
-  clearMessages,
   createSession,
   deleteSession,
   ensureSession,
   getSession,
   listSessions,
   loadMessages,
+  saveSessionMessages,
   updateSessionContext,
   updateSessionProject,
   updateSessionTitle,
-  upsertMessage,
 } from '../../db/sessions';
 
 export function registerSessionsHandlers({
@@ -139,27 +138,7 @@ export function registerSessionsHandlers({
         projectId?: string;
       },
     ) => {
-      if (!sessionId || !Array.isArray(messages)) return;
-
-      // Ensure the session exists and associate with project if provided
-      if (projectId) {
-        ensureSession(sessionId, `Voiceover - ${new Date().toLocaleString()}`, projectId);
-      } else {
-        ensureSession(sessionId);
-      }
-
-      // An empty list is the renderer's explicit "conversation cleared":
-      // upserts cannot express a deletion, so history would otherwise come
-      // back on the next hydration.
-      if (messages.length === 0) {
-        clearMessages(sessionId);
-        return;
-      }
-      for (const message of messages) {
-        if (message?.id && Array.isArray(message.parts)) {
-          upsertMessage(sessionId, message);
-        }
-      }
+      saveSessionMessages({ sessionId, messages, projectId });
     },
   );
 }

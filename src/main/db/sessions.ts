@@ -180,3 +180,41 @@ export function loadMessages(sessionId: string): UIMessage[] {
 export function clearMessages(sessionId: string): void {
   getDb().prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
 }
+
+/**
+ * Persist the renderer-owned message list for a session.
+ *
+ * Shared by the `sessions:save-messages` IPC handler and the headless agent
+ * harness so both apply the same ensure / clear / upsert rules.
+ */
+export function saveSessionMessages({
+  sessionId,
+  messages,
+  projectId,
+}: {
+  sessionId: string;
+  messages: UIMessage[];
+  projectId?: string | null;
+}): void {
+  if (!sessionId || !Array.isArray(messages)) return;
+
+  // Ensure the session exists and associate with project if provided
+  if (projectId) {
+    ensureSession(sessionId, `Voiceover - ${new Date().toLocaleString()}`, projectId);
+  } else {
+    ensureSession(sessionId);
+  }
+
+  // An empty list is the renderer's explicit "conversation cleared":
+  // upserts cannot express a deletion, so history would otherwise come
+  // back on the next hydration.
+  if (messages.length === 0) {
+    clearMessages(sessionId);
+    return;
+  }
+  for (const message of messages) {
+    if (message?.id && Array.isArray(message.parts)) {
+      upsertMessage(sessionId, message);
+    }
+  }
+}

@@ -255,3 +255,17 @@ for the structured manifest.
 - `.slim/clonedeps/repos/Yusuke710__manim-skill/` — `Yusuke710/manim-skill` at
   `a0048d9`; narration-first TTS→timeline pipeline and the timestamped
   video-notes review loop, cloned for the same purpose.
+
+## Headless agent harness
+
+To run or debug the real in-app agents from a terminal without the frontend, use
+the headless harness: `bun run agent:run -- "<prompt>"` (see `--help`). It uses
+the real agent factories, instructions, tools, approval policy and SQLite state
+through per-agent adapters (`chat`, `focus`, `studio`, `music`,
+`correspondence`, `drafter`, `trace`, `presence`, `voiceover`). Artifacts
+(`trace.jsonl`, `state.json`, `messages.json`, generated files) are written to
+`--out`. Browser-only Electron APIs fail honestly through the headless shim.
+Deterministic offline tests: `bun run test:agent` (Bun test runner with the real
+AI SDK; Jest ignores `scripts/agent-harness/`). Full details in
+`docs/agent-harness.md`. Keep tool-result folding and approval rewriting in the
+shared `src/lib/agent-stream.ts` helpers so the UI and harness stay in lockstep.

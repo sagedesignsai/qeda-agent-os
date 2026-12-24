@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "paths": {
+      "electron": ["./src/main/ai/harness/electron-shim.ts"],
+      "@/*": ["./src/*"]
+    }
+  }
+}
