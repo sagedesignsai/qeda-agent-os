@@ -171,6 +171,38 @@ describe('Research tool renderers', () => {
     expect(
       screen.queryByText('A question that never ran'),
     ).not.toBeInTheDocument();
-    expect(screen.getByText('startResearchRun')).toBeInTheDocument();
+    expect(
+      screen.getByText('Starting research investigation'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders three graphic directions and sends a selected concept back to chat', () => {
+    const onSelect = jest.fn();
+    const card = renderSpecializedTool(
+      'proposeGraphicConcepts',
+      {
+        success: true,
+        title: 'Archive mark',
+        concepts: [
+          { id: 'concept-a', previewId: 'preview-a', name: 'Signal cut', direction: 'A sharp sonic mark.', previewUrl: 'qeda-media://illustration/preview/inbox/11111111-1111-4111-8111-111111111111.png' },
+          { id: 'concept-b', previewId: 'preview-b', name: 'Sleeve relic', direction: 'A tactile archive seal.', previewUrl: 'qeda-media://illustration/preview/inbox/22222222-2222-4222-8222-222222222222.png' },
+          { id: 'concept-c', previewId: 'preview-c', name: 'Night index', direction: 'An asymmetric index glyph.', previewUrl: 'qeda-media://illustration/preview/inbox/33333333-3333-4333-8333-333333333333.png' },
+        ],
+      },
+      {},
+      onSelect,
+    );
+    render(<>{card}</>);
+
+    expect(screen.getByText('Choose a visual direction')).toBeInTheDocument();
+    expect(screen.getByText('Signal cut')).toBeInTheDocument();
+    expect(screen.getByText('Sleeve relic')).toBeInTheDocument();
+    expect(screen.getByText('Night index')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Choose this direction' })[1]);
+
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.stringContaining('I choose the "Sleeve relic" graphic direction.'),
+    );
+    expect(onSelect).toHaveBeenCalledWith(expect.stringContaining('"preview-b"'));
   });
 });

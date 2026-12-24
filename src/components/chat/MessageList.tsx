@@ -302,6 +302,7 @@ export function MessageList({
                     output={toolPart.output}
                     errorText={toolPart.errorText}
                     state={state}
+                    onSend={status === 'streaming' ? undefined : onRetry}
                   />
                 );
               }

@@ -43,6 +43,8 @@ import { documentDrafterToolPolicies, documentSubagentToolPolicies } from '../to
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
+import { createStallGuard } from './loop-guards.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 
 // ─── Step budget ───────────────────────────────────────────────────────────────
 
@@ -63,7 +65,7 @@ import type { ModelTarget } from './fallback.js';
  * still failing loudly before a document is left half-written; the instructions
  * tell the model to say so rather than truncate.
  */
-export const DRAFTER_STEP_BUDGET = 20;
+export const DRAFTER_STEP_BUDGET = 40;
 
 // ─── Instructions ─────────────────────────────────────────────────────────────
 
@@ -240,7 +242,7 @@ export function createDocumentDrafterAgent(opts?: {
   return new ToolLoopAgent({
     model: model as any,
     instructions: [buildInstructions(opts), VECTOR_GRAPHIC_GUIDE].join('\n\n'),
-    tools: {
+    tools: withBoundedToolOutput({
       ...documentDrafterTools,
       generateVectorGraphic: createVectorGraphicSubagentTool({
         target: opts?.target,
@@ -248,7 +250,7 @@ export function createDocumentDrafterAgent(opts?: {
       getDocumentCapability: createDocumentCapabilityTool(),
       ...(draftSubagent ? { buildDocumentSections: draftSubagent } : {}),
       ...createPlanTools(planManager),
-    },
+    }),
     // Handles the dynamic-call guard internally; a dynamic call is not covered
     // by a name-keyed table, so it always requires approval. An unclassified
     // name denies with an explanatory reason rather than running unclassified.
@@ -257,6 +259,7 @@ export function createDocumentDrafterAgent(opts?: {
     ...(opts?.forSubagent ? {} : { toolApproval: drafterApproval }),
     stopWhen: [
       isStepCount(DRAFTER_STEP_BUDGET),
+      createStallGuard(),
       planManager.stopCondition(),
     ],
   });

@@ -43,6 +43,8 @@ import { reviewCompositionFrames } from '../trace/vision-review.js';
 import type { ModelTarget } from './fallback.js';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
+import { createStallGuard } from './loop-guards.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 
 const ANIMATABLE_PROPERTIES = [
   'x',
@@ -488,8 +490,8 @@ export function createVectorGraphicAgent(
   const agent = new ToolLoopAgent({
     model: model as any,
     instructions,
-    tools: { inspectBrief, proposeGraphic, reviewRenderedGraphic },
-    stopWhen: [isStepCount(16)],
+    tools: withBoundedToolOutput({ inspectBrief, proposeGraphic, reviewRenderedGraphic }),
+    stopWhen: [isStepCount(40), createStallGuard()],
   });
 
   return {

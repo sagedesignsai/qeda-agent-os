@@ -102,6 +102,7 @@ import {
 } from './capability-simple-tools.js';
 import { createMotionCapabilityTool } from './motion-capability-tool.js';
 import { createLoadSkillTool } from '../ai/skills.js';
+import { proposeGraphicConceptsTool } from './graphic-concepts.js';
 
 /**
  * Showcase Studio's editing verbs, as the union exposes them.
@@ -142,6 +143,7 @@ export const allTools = {
   ...visionTools,
   ...coreProjectTools,
   ...coreVectorGraphicTools,
+  proposeGraphicConcepts: proposeGraphicConceptsTool,
   ...studioTools,
   ...workspaceResourceTools,
   ...appKnowledgeTools,
@@ -265,6 +267,7 @@ const CHAT_RING_RESEARCH = [
   'searchScholar',
   'searchPatents',
   'downloadResource',
+  'proposeGraphicConcepts',
   'generateGraphic',
   // Notebooks, pages, and the deep-research chain.
   'createNotebook',

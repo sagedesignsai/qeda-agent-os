@@ -338,6 +338,41 @@ describe('readProjectFile', () => {
     expect(result.relativePath).toBe('engagement.md');
   });
 
+  it('supports offset pagination across truncated reads', async () => {
+    fs.writeFileSync(path.join(root, 'paged.txt'), 'abcdefghij', 'utf8');
+    const first = await run(projectFilesTools.readProjectFile, {
+      projectId,
+      filePath: 'paged.txt',
+      maxBytes: 4,
+    });
+    expect(first.success).toBe(true);
+    expect(first.content).toBe('abcd');
+    expect(first.truncated).toBe(true);
+    expect(first.nextOffset).toBe(4);
+
+    const second = await run(projectFilesTools.readProjectFile, {
+      projectId,
+      filePath: 'paged.txt',
+      maxBytes: 4,
+      offset: first.nextOffset,
+    });
+    expect(second.success).toBe(true);
+    expect(second.content).toBe('efgh');
+    expect(second.truncated).toBe(true);
+    expect(second.nextOffset).toBe(8);
+
+    const third = await run(projectFilesTools.readProjectFile, {
+      projectId,
+      filePath: 'paged.txt',
+      maxBytes: 4,
+      offset: second.nextOffset,
+    });
+    expect(third.success).toBe(true);
+    expect(third.content).toBe('ij');
+    expect(third.truncated).toBe(false);
+    expect(third.nextOffset).toBeUndefined();
+  });
+
   it('errors for a missing file', async () => {
     const result = await run(projectFilesTools.readProjectFile, {
       projectId,

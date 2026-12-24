@@ -28,6 +28,7 @@ import {
   illustrateTool,
   sanitizeSvg,
 } from '../main/tools/core';
+import { proposeGraphicConceptsTool } from '../main/tools/graphic-concepts';
 import { coreToolPolicies } from '../main/tools/policies/core';
 import { policyDrift } from '../main/tools/capability';
 import { serveIllustration } from '../main/media/illustration';
@@ -157,6 +158,43 @@ describe('generateGraphic project scope', () => {
   });
 });
 
+describe('proposeGraphicConceptsTool', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'graphic-concepts-test-'));
+    (app as unknown as { __setUserData: (d: string) => void }).__setUserData(tmpDir);
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('renders exactly three distinct concepts as temporary previews, not project assets', async () => {
+    const result = (await proposeGraphicConceptsTool.execute!(
+      {
+        projectId: 'sonic-genius',
+        title: 'Sonic Genius archive mark',
+        concepts: [
+          { id: 'concept-a', name: 'Signal cut', direction: 'A sharp signal motif.', svg: '<svg width="200" height="200" viewBox="0 0 200 200"><path fill="#be3144" d="M20 100h45l20-60 35 120 20-60h40v16h-50l-10 30-35-110-20 80H20z"/></svg>' },
+          { id: 'concept-b', name: 'Sleeve relic', direction: 'A worn archival seal.', svg: '<svg width="200" height="200" viewBox="0 0 200 200"><circle cx="100" cy="100" r="76" fill="#111"/><circle cx="100" cy="100" r="64" fill="none" stroke="#be3144" stroke-width="5"/><path fill="#f4f0e8" d="M60 95h80v10H60z"/></svg>' },
+          { id: 'concept-c', name: 'Night index', direction: 'An asymmetric catalog glyph.', svg: '<svg width="200" height="200" viewBox="0 0 200 200"><path fill="#be3144" d="M30 30h140v28H58v84h112v28H30z"/><path fill="#f4f0e8" d="M78 78h92v28H78z"/></svg>' },
+        ],
+      },
+      { toolCallId: 'concepts-1', messages: [], context: undefined as never },
+    )) as { success: boolean; concepts: Array<{ previewId: string; previewUrl: string; svg: string }> };
+
+    expect(result.success).toBe(true);
+    expect(result.concepts).toHaveLength(3);
+    expect(new Set(result.concepts.map((concept) => concept.svg)).size).toBe(3);
+    for (const concept of result.concepts) {
+      expect(existsSync(path.join(tmpDir, 'graphic-previews', 'sonic-genius', `${concept.previewId}.png`))).toBe(true);
+      expect(concept.previewUrl).toContain(`/preview/sonic-genius/${concept.previewId}.png`);
+    }
+    expect(existsSync(path.join(tmpDir, 'projects', 'sonic-genius', 'graphics'))).toBe(false);
+  });
+});
+
 describe('serveIllustration media host allow-list', () => {
   let tmpDir: string;
   const origResponse = globalThis.Response;
@@ -210,5 +248,19 @@ describe('serveIllustration media host allow-list', () => {
     expect((await serveIllustration(makeReq('qeda-media://illustration/ill_1234.png'))).status).toBe(200);
     expect((await serveIllustration(makeReq('qeda-media://illustration/ill_1234.txt'))).status).toBe(404);
     expect((await serveIllustration(makeReq('qeda-media://illustration/..%2Fsecret.png'))).status).toBe(404);
+  });
+
+  it('serves only allow-listed staged graphic previews', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const dir = path.join(tmpDir, 'graphic-previews', 'sonic-genius');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `${id}.png`), Buffer.from([137, 80, 78, 71]));
+
+    expect(
+      (await serveIllustration(makeReq(`qeda-media://illustration/preview/sonic-genius/${id}.png`))).status,
+    ).toBe(200);
+    expect(
+      (await serveIllustration(makeReq('qeda-media://illustration/preview/sonic-genius/../../secret.png'))).status,
+    ).toBe(404);
   });
 });

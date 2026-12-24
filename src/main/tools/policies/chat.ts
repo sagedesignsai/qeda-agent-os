@@ -113,7 +113,16 @@ export const desktopToolPolicies: ToolPolicyMap = {
     'not-applicable',
     'Auto-approved when downloading non-executable media/assets into the project directory.',
   ),
-  generateGraphic: t('write-local'),
+  generateGraphic: t(
+    'cost',
+    'not-applicable',
+    'Direct, user-requested graphics generation includes a bounded visual review of the rendered result.',
+  ),
+  proposeGraphicConcepts: t(
+    'cost',
+    'not-applicable',
+    'Direct, user-requested concept exploration includes a bounded visual review of three previews.',
+  ),
 
   // ── Workspace ──────────────────────────────────────────────────────────────
   listPages: t('read'),

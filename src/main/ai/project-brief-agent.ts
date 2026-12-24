@@ -29,6 +29,7 @@ import { renderProjectContext, resolveActiveProjectId } from './project-context.
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
 import type { ModelTarget } from './fallback.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 
 const PROJECT_BRIEF_MAX_CHARS = 8000;
 const PROJECT_BRIEF_STEP_BUDGET = 12;
@@ -125,7 +126,7 @@ export async function runProjectBriefAgent(
   const agent = new ToolLoopAgent({
     model: model as any,
     instructions: buildBriefInstructions(args),
-    tools: {
+    tools: withBoundedToolOutput({
       inspectProject,
       listProjectFiles: projectFilesTools.listProjectFiles,
       readProjectFile: projectFilesTools.readProjectFile,
@@ -133,7 +134,7 @@ export async function runProjectBriefAgent(
       gitLog: repoTools.gitLog,
       gitDiffStat: repoTools.gitDiffStat,
       grepSearch: repoTools.grepSearch,
-    },
+    }),
     stopWhen: [isStepCount(PROJECT_BRIEF_STEP_BUDGET)],
   });
 

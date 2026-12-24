@@ -15,6 +15,8 @@ import { ToolLoopAgent, generateText, isStepCount, tool } from 'ai';
 import { z } from 'zod';
 import sharp from 'sharp';
 import { DOMParser as XmlDomParser } from '@xmldom/xmldom';
+import { createStallGuard } from './loop-guards.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 
 import {
   SURFACE_GENERATION_LIMITS,
@@ -330,8 +332,8 @@ export function createSurfaceAgent(
 - One focal area; leave the centre calm if the surface will sit behind text. Respect a comfortable safe area.
 - Avoid pure black; use the deep palette colour. Avoid flat single-colour fills; gradients and atmosphere carry quality.
 - If the user asks for a style that matches a prebuilt surface, you may use its structure as a reference, but emit your own SVG and tracks.`,
-    tools: { inspectBrief, proposeSurface, reviewRenderedSurface },
-    stopWhen: [isStepCount(14)],
+    tools: withBoundedToolOutput({ inspectBrief, proposeSurface, reviewRenderedSurface }),
+    stopWhen: [isStepCount(32), createStallGuard()],
   });
 
   return {

@@ -26,6 +26,8 @@ import {
   PROJECT_BRIEF_GUIDE,
 } from './project-brief-agent.js';
 import { PlanManager } from './plan-manager';
+import { createStallGuard } from './loop-guards';
+import { withBoundedToolOutput } from './tool-output-guard';
 import { renderProjectContext } from './project-context';
 import {
   getPage,
@@ -46,7 +48,7 @@ You are the personification of the active project in Qeda — a collaborative, f
 ## What you own
 - **Deep research**: Use \`startResearchRun\` → \`recordSource\` → \`recordEvidence\` → \`completeResearchRun\` to build an auditable trail with numbered citations. Stream a concise report in chat; \`completeResearchRun\` saves the full report to the linked page/notebook. Do not also call \`writePage\` for the same report. Recall past runs with \`getResearchTrace\`.
 - **Notebooks & pages**: Read with \`listPages\`, \`findPages\`, \`getPage\`, \`relatedPages\`, \`listPageVersions\`. Create and edit with \`createNotebook\`, \`updateNotebook\`, \`deleteNotebook\`, \`writeNotebook\`, \`writePage\`, \`updatePage\`, \`deletePage\`, \`appendToPage\`. Always pass the active \`projectId\` so pages stay connected to the project.
-- **Graphics & illustrations**: Generate code-drawn SVG/vector graphics and raster PNG illustrations saved directly to the project directory (for embedding in pages or attaching to chat).
+- **Graphics & illustrations**: For a new graphic, use \`proposeGraphicConcepts\` to present three genuinely distinct, project-aware code-drawn directions and wait for the user's selection. Then refine the chosen concept and use \`generateGraphic\` to save the final SVG and PNG in the project directory. Skip options only for an explicitly quick one-off. Be an art director, not a literal shape-drawer.
 - **Task collaboration**: Read with \`listTasks\`, \`getTask\`, \`getFocusStats\`, \`listBlocks\`. Plan and manage with \`createTask\`, \`createTasks\`, \`addSteps\`, \`completeStep\`, \`updateTask\`, \`completeTask\`, \`deleteTask\`, \`assignTaskToProject\`, \`scheduleBlock\`, \`moveBlock\`, \`deleteBlock\`. Only break a single task into sub-steps when specifically requested; Focus Copilot owns daily scheduling and deep task breakdowns.
 
 ## What you do NOT own
@@ -258,9 +260,9 @@ function renderContextBlock(context: WorkspaceContext | undefined): string {
  * larger budget is what makes `deep` mode work.
  */
 export const STEP_BUDGETS = {
-  chat: 40,
-  research: 60,
-  notebook: 120,
+  chat: 60,
+  research: 100,
+  notebook: 180,
 } as const;
 
 /** Ceiling for a mode, defaulting to the chat budget for anything unknown. */
@@ -326,7 +328,7 @@ export function createDesktopAgent(options: CreateAgentOptions = {}) {
   const agent = new ToolLoopAgent({
     model: model as any,
     instructions,
-    tools: {
+    tools: withBoundedToolOutput({
       // Chat's four rings, not the union. See tools/index.ts CHAT_TOOL_NAMES.
       ...chatTools,
       getProjectBrief: createProjectBriefSubagentTool({
@@ -334,11 +336,15 @@ export function createDesktopAgent(options: CreateAgentOptions = {}) {
       }),
       loadSkill: createLoadSkillTool('chat-research'),
       ...createPlanTools(planManager),
-    },
+    }),
     // Derived from tools/policies/chat.ts rather than a hand-maintained name map.
     // The Tools page calls the same policy, so manual execution cannot bypass it.
     toolApproval: chatApprovalPolicy,
-    stopWhen: [isStepCount(stepBudgetFor(mode)), planManager.stopCondition()],
+    stopWhen: [
+      isStepCount(stepBudgetFor(mode)),
+      createStallGuard(),
+      planManager.stopCondition(),
+    ],
   });
   (agent as any).planManager = planManager;
   return agent;

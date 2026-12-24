@@ -37,6 +37,8 @@ import { traceToolPolicies } from '../tools/policies/trace.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
 import type { ModelTarget } from './fallback.js';
+import { createStallGuard } from './loop-guards.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 import { traceAddonGuidance } from '../../lib/trace/addons';
 import { createLoadSkillTool, skillPrompt } from './skills.js';
 
@@ -50,7 +52,7 @@ import { createLoadSkillTool, skillPrompt } from './skills.js';
  * set tracks → add feature list → stagger tracks → lint → export. Each is
  * necessary and the output quality depends on completing the sequence.
  */
-export const TRACE_COPILOT_STEP_BUDGET = 40;
+export const TRACE_COPILOT_STEP_BUDGET = 60;
 
 // ─── Instructions ────────────────────────────────────────────────────────────
 
@@ -319,7 +321,7 @@ export function createTraceCopilotAgent(opts?: {
       skillPrompt('trace') +
       '\n\n' +
       PROJECT_BRIEF_GUIDE,
-    tools: {
+    tools: withBoundedToolOutput({
       ...traceTools,
       listProjectFiles: projectFilesTools.listProjectFiles,
       readProjectFile: projectFilesTools.readProjectFile,
@@ -336,10 +338,11 @@ export function createTraceCopilotAgent(opts?: {
         : {}),
       ...createPlanTools(planManager),
       loadSkill: createLoadSkillTool('trace'),
-    },
+    }),
     ...(opts?.forSubagent ? {} : { toolApproval: traceApproval }),
     stopWhen: [
       isStepCount(TRACE_COPILOT_STEP_BUDGET),
+      createStallGuard(),
       planManager.stopCondition(),
     ],
   });

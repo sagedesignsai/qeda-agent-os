@@ -41,6 +41,7 @@ interface ToolCardProps {
   output?: unknown;
   errorText?: string;
   state: string;
+  onSend?: (text: string) => void;
 }
 
 /** Generate a clean, natural-language action summary for the tool call. */
@@ -324,6 +325,7 @@ export function ToolCard({
   output,
   errorText,
   state,
+  onSend,
 }: ToolCardProps) {
   const [expanded, setExpanded] = useState(false);
   const navigate = useNavigate();
@@ -343,7 +345,7 @@ export function ToolCard({
   // human-readable payload there (the question, the quote) rather than in the
   // result, which is only an id.
   if (isDone && !isError) {
-    const specialized = renderSpecializedTool(toolName, output, input);
+    const specialized = renderSpecializedTool(toolName, output, input, onSend);
     if (specialized) return <>{specialized}</>;
   }
 

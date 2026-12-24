@@ -24,6 +24,8 @@ import { resolveVisionModel, selectVisionModel } from './vision-provider.js';
 import { runAuthoredBlenderJob, probeBlender } from '../blender/runner.js';
 import { blenderPreviewUrlForPath } from '../../lib/blender-preview.js';
 import type { ModelTarget } from './fallback.js';
+import { createStallGuard } from './loop-guards.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 
 export interface BlenderSpecialistOptions {
   target?: ModelTarget;
@@ -184,12 +186,12 @@ export function createBlenderSpecialistAgent(opts: BlenderSpecialistOptions = {}
       '- Check health once first if unsure Blender is available.\n' +
       '- When done, write a final summary: glbPath, bytes, part inventory (names + tri counts), attempts, and any caveat.\n' +
       '- You do NOT edit any Motion document. The caller places the file.',
-    tools: {
+    tools: withBoundedToolOutput({
       generateAuthoredAsset: generateAuthoredAssetTool,
       checkBlenderHealth: healthTool,
       scoreRender: scoreRenderTool,
-    },
-    stopWhen: [isStepCount(8)],
+    }),
+    stopWhen: [isStepCount(24), createStallGuard()],
   });
 }
 

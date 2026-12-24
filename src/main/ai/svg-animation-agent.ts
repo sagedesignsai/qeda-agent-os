@@ -21,6 +21,8 @@ import { getTraceProjectStore } from '../trace/service.js';
 import type { ModelTarget } from './fallback.js';
 import { getSettings } from './settings.js';
 import { resolveModel } from './provider.js';
+import { createStallGuard } from './loop-guards.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 
 const ANIMATABLE_PROPERTIES = [
   'x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity', 'fillOpacity',
@@ -404,8 +406,8 @@ export function createSvgAnimationAgent(request: SvgAnimationRequest, target?: M
   const agent = new ToolLoopAgent({
     model: model as any,
     instructions: `You are NovaTrace's SVG Animation Specialist. Your job is to understand the selected vector artwork and fulfill the user's requested motion with a polished, editable animation. The user's direction is authoritative; a preset is never allowed to override it.\n\nUse inspectSelectedSvg first. Use its visual description and element ids rather than guessing what each path represents. If visual inspection is unavailable or geometry is truncated, state that limitation and do not invent path semantics. Only animate the selected id or descendants. Preserve recognizable artwork unless the user explicitly requests a transformation.\n\nUser direction: ${request.prompt?.trim() || 'Design a polished animation appropriate to the selected SVG.'}\nPreset hint: ${request.motion}. ${presetHint} ${motionHint[request.motion]}\nPlayback preference: ${preferredPlayback}\nPreferred duration: ${durationMs} ms; this is a starting point. Follow an explicit duration in the user's direction, within the project duration of ${Math.round(request.project.durationMs)} ms. Intensity preference: ${Math.max(0, Math.min(100, request.intensity))}%; the user's explicit description takes priority.\n\nThe portable properties available to this specialist are: ${ANIMATABLE_PROPERTIES.join(', ')}. Path morphing is supported when each keyframe keeps the same subpath and anchor counts; SVG arc commands are not supported by the current morph interpolator. If the requested morph cannot meet those constraints or needs another unsupported capability, explain that and offer a clearly labeled alternative instead of claiming the exact effect was created. Do not silently substitute a different effect.\n\nUse proposeAnimation to stage a plan. It accepts up to ${MAX_TRACKS} tracks with 2–${MAX_KEYFRAMES_PER_TRACK} ordered keyframes each. Choose a duration up to the project duration and end every track at that plan duration. A loop must span the full ${Math.round(request.project.durationMs)} ms project timeline because playback loops the whole project; if the user's preferred loop period differs, mention that limitation in warnings. Looping tracks must have matching endpoint values; one-shot tracks may end at a different value. Keep opacity in 0–1, scale in 0.1–4, rotation within ±360 degrees, and respect the property-specific limits reported by tool errors. Use color strings for fill and stroke. For d tracks, keep every frame compatible with the original path topology and begin with the exact original d value.\n\nAfter proposing, call reviewRenderedMotion. It compares the original artwork and up to six animation frames. If it identifies a mismatch, clipped art, or broken continuity, revise the tracks and review again. Treat tool validation errors as actionable: correct the named property or frame and retry within the step budget. The tool stages a proposal only; it never modifies the project. Finish with a concise summary, playback mode, duration, and any limitations or review failure.`,
-    tools: { inspectSelectedSvg, proposeAnimation, reviewRenderedMotion },
-    stopWhen: [isStepCount(14)],
+    tools: withBoundedToolOutput({ inspectSelectedSvg, proposeAnimation, reviewRenderedMotion }),
+    stopWhen: [isStepCount(32), createStallGuard()],
   });
 
   return {

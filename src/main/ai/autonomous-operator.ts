@@ -19,6 +19,7 @@ import { resolveModel } from './provider.js';
 import { allTools } from '../tools/index.js';
 import { createPlanTools } from '../tools/plan.js';
 import { PlanManager } from './plan-manager.js';
+import { withBoundedToolOutput } from './tool-output-guard.js';
 import {
   getTask,
   updateTask,
@@ -349,7 +350,7 @@ class AutonomousOperator {
         '- presenceCoach: Delegate for social presence strategy and content batch planning.',
       ].filter(Boolean).join('\n');
 
-      const tools = { ...allTools, ...createPlanTools(planManager) };
+      const tools = withBoundedToolOutput({ ...allTools, ...createPlanTools(planManager) });
       const agent = new ToolLoopAgent({
         model: model as any,
         instructions,

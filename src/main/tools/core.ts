@@ -23,6 +23,7 @@ import { illustrationUrl } from '../../lib/illustration-media.js';
 import { projectFilesTools } from './project-files.js';
 import { createVectorGraphicSubagentTool } from '../ai/vector-graphic-agent.js';
 import { createProjectBriefSubagentTool } from '../ai/project-brief-agent.js';
+import { reviewCompositionFrames } from '../trace/vision-review.js';
 import { libraryDocsTool } from './services.js';
 import { visionTools } from './vision.js';
 import { fetchUrlTool, webSearchTool } from './web.js';
@@ -243,8 +244,13 @@ export const generateGraphicTool = tool({
     svg: z.string().describe('Valid, self-contained SVG markup (<svg ...>...</svg>).'),
     filename: z.string().optional().describe('Optional base filename (without extension).'),
     width: z.number().int().min(64).max(4096).optional().default(1200).describe('Raster PNG width in pixels.'),
+    previewIds: z
+      .array(z.string().regex(/^[a-f0-9-]{36}$/))
+      .max(3)
+      .optional()
+      .describe('Temporary concept preview IDs to clean up after the selected final has been saved.'),
   }),
-  execute: async ({ projectId, title, kind, svg, filename, width }) => {
+  execute: async ({ projectId, title, kind, svg, filename, width, previewIds }) => {
     try {
       const fs = require('node:fs') as typeof import('node:fs');
       const path = require('node:path') as typeof import('node:path');
@@ -275,10 +281,53 @@ export const generateGraphicTool = tool({
       const pngPath = path.join(dir, `${base}-${stamp}.png`);
 
       fs.writeFileSync(svgPath, cleanSvg, 'utf8');
-      await sharp(Buffer.from(cleanSvg, 'utf8'))
+      const png = await sharp(Buffer.from(cleanSvg, 'utf8'))
         .resize({ width, withoutEnlargement: false })
         .png()
-        .toFile(pngPath);
+        .toBuffer();
+      fs.writeFileSync(pngPath, png);
+
+      let visualReview;
+      try {
+        const metadata = await sharp(png).metadata();
+        visualReview = await reviewCompositionFrames({
+          projectName: title,
+          canvas: { width: metadata.width ?? width, height: metadata.height ?? width },
+          frames: [{ timeMs: 0, label: 'Final graphic', png }],
+          focus:
+            'Review this finished graphic for concept-to-brief fit, distinctiveness, composition, visual hierarchy, craft, readable details, clipping and empty areas. Flag concrete issues, not subjective stylistic preferences.',
+        });
+      } catch (error) {
+        visualReview = {
+          performed: false,
+          model: null,
+          notes: `Visual review unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+
+      if (Array.isArray(previewIds)) {
+        for (const previewId of previewIds) {
+          if (!/^[a-f0-9-]{36}$/.test(previewId)) continue;
+          const previewPath = path.resolve(
+            app.getPath('userData'),
+            'graphic-previews',
+            safePid,
+            `${previewId}.png`,
+          );
+          const previewRoot = path.resolve(
+            app.getPath('userData'),
+            'graphic-previews',
+            safePid,
+          );
+          if (previewPath.startsWith(previewRoot + path.sep)) {
+            try {
+              fs.unlinkSync(previewPath);
+            } catch {
+              // Preview cleanup is best-effort.
+            }
+          }
+        }
+      }
 
       return {
         success: true,
@@ -289,6 +338,7 @@ export const generateGraphicTool = tool({
         pngPath,
         assetUrl: `qeda-media://illustration/project/${safePid}/${path.basename(svgPath)}`,
         pngUrl: `qeda-media://illustration/project/${safePid}/${path.basename(pngPath)}`,
+        visualReview,
       };
     } catch (err) {
       return { success: false, error: String(err) };
@@ -313,4 +363,4 @@ You also have Qeda's shared core tools:
 - **Project**: \`getProjectBrief\` (a read-only subagent that returns a detailed brief for a focused question: status, progress, resources, memories, repo state, files and excerpts), \`listProjectFiles\`, \`readProjectFile\`.
 - **Web**: \`webSearch\`, \`fetchUrl\`, \`libraryDocs\` (for external references or APIs).
 - **Vision**: \`analyzeViewport\`, \`scorePreview\`, \`validateComposition\`, \`checkConsistency\`.
-- **Vector graphics**: \`generateVectorGraphic\` (AI vector graphics specialist for logos, icons, illustrations, diagrams, charts, patterns and decorations; creates editable Trace layers and SVG/PNG assets).`;
+- **Graphics**: \`proposeGraphicConcepts\` renders three temporary visual directions; after the user chooses, \`generateGraphic\` saves the refined SVG and PNG in the project graphics folder. \`generateVectorGraphic\` is the separate Trace-editable graphics specialist.`;

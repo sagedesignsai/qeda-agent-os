@@ -28,6 +28,20 @@ export async function serveIllustration(request: Request): Promise<Response> {
 
   if (
     segments.length === 3 &&
+    segments[0] === 'preview' &&
+    PROJECT_ID_PATTERN.test(segments[1] ?? '') &&
+    /^[a-f0-9-]{36}\.png$/.test(segments[2] ?? '')
+  ) {
+    const root = path.join(app.getPath('userData'), 'graphic-previews', segments[1]);
+    const filePath = path.join(root, segments[2]);
+    if (!filePath.startsWith(root + path.sep)) {
+      return new Response(null, { status: 404 });
+    }
+    return serveFileRequest(request, filePath);
+  }
+
+  if (
+    segments.length === 3 &&
     segments[0] === 'project' &&
     PROJECT_ID_PATTERN.test(segments[1] ?? '') &&
     FILE_NAME_PATTERN.test(segments[2] ?? '')

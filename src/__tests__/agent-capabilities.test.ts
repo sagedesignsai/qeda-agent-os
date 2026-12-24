@@ -425,10 +425,17 @@ describe('chat tool scope — the four-ring contract', () => {
     expect(chatTools).toHaveProperty('queryAppKnowledge');
     expect(chatTools).toHaveProperty('getModuleDetails');
     expect(chatTools).toHaveProperty('loadSkill');
+    expect(chatTools).toHaveProperty('proposeGraphicConcepts');
     expect(chatToolPolicies.loadSkill?.capability).toBe('read');
+    expect(chatToolPolicies.proposeGraphicConcepts?.capability).toBe('cost');
     expect(
       createApprovalPolicy(chatToolPolicies)({
         toolCall: { toolName: 'loadSkill' },
+      }),
+    ).toBe('not-applicable');
+    expect(
+      createApprovalPolicy(chatToolPolicies)({
+        toolCall: { toolName: 'proposeGraphicConcepts' },
       }),
     ).toBe('not-applicable');
     expect(chatTools).not.toHaveProperty('navigatePage');
@@ -443,6 +450,8 @@ describe('chat tool scope — the four-ring contract', () => {
       'completeResearchRun',
       'createNotebook',
       'writeNotebook',
+      'proposeGraphicConcepts',
+      'generateGraphic',
     ]) {
       expect(chatTools).toHaveProperty(name);
     }

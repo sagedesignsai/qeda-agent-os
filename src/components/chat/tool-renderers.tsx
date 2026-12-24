@@ -1569,6 +1569,89 @@ export function HandoffCard({ output }: { output: Output }) {
   );
 }
 
+function GraphicConceptsCard({
+  output,
+  onSelect,
+}: {
+  output: Output;
+  onSelect?: (text: string) => void;
+}) {
+  const concepts = asArray<Record<string, unknown>>(output.concepts);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const previewIds = concepts
+    .map((concept) => asString(concept.previewId))
+    .filter(Boolean);
+
+  if (concepts.length !== 3) return null;
+  return (
+    <CardShell className="border-primary/20 bg-card/70">
+      <CardHeader
+        icon={<WandSparklesIcon className="size-3.5" />}
+        label="Choose a visual direction"
+        meta={<Badge variant="outline" className="text-xs">3 concepts</Badge>}
+      />
+      <div className="grid gap-2 p-2 sm:grid-cols-3">
+        {concepts.map((concept, index) => {
+          const id = asString(concept.id);
+          const name = asString(concept.name) || `Direction ${index + 1}`;
+          const selected = selectedId === id;
+          return (
+            <section
+              key={id || index}
+              className={cn(
+                'overflow-hidden rounded-md border bg-background/70',
+                selected && 'border-primary ring-1 ring-primary/40',
+              )}
+            >
+              {typeof concept.previewUrl === 'string' && (
+                <img
+                  src={concept.previewUrl}
+                  alt={`${name} concept preview`}
+                  className="aspect-[4/3] w-full bg-muted object-contain"
+                />
+              )}
+              <div className="space-y-2 p-2.5">
+                <h4 className="text-xs font-semibold">{name}</h4>
+                <p className="min-h-10 text-[11px] leading-relaxed text-muted-foreground">
+                  {asString(concept.direction)}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selected ? 'secondary' : 'outline'}
+                  className="h-7 w-full text-[11px]"
+                  disabled={!onSelect}
+                  onClick={() => {
+                    setSelectedId(id);
+                    onSelect?.(
+                      `I choose the "${name}" graphic direction. Refine this selected concept against my original brief, preserve its defining visual idea, then save the finished SVG and PNG with generateGraphic. Pass previewIds ${JSON.stringify(previewIds)} so the temporary concept previews can be cleaned up.`,
+                    );
+                  }}
+                >
+                  {selected ? 'Selected' : 'Choose this direction'}
+                </Button>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {typeof output.visualReview === 'object' &&
+        output.visualReview !== null &&
+        (output.visualReview as Record<string, unknown>).performed === true &&
+        typeof (output.visualReview as Record<string, unknown>).notes === 'string' && (
+          <details className="border-t px-3 py-2 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">
+              Visual review
+            </summary>
+            <p className="mt-2 whitespace-pre-wrap text-foreground/80">
+              {String((output.visualReview as Record<string, unknown>).notes)}
+            </p>
+          </details>
+        )}
+    </CardShell>
+  );
+}
+
 // ─── Dispatch ─────────────────────────────────────────────────────────────────
 
 /** Tool names that have a purpose-built renderer. */
@@ -1615,6 +1698,7 @@ export const SPECIALIZED_TOOLS = new Set([
   'recordSource',
   'recordEvidence',
   'completeResearchRun',
+  'proposeGraphicConcepts',
   'generateGraphic',
   'readTerminalTranscript',
 ]);
@@ -1631,6 +1715,7 @@ export function renderSpecializedTool(
   toolName: string,
   output: unknown,
   input: Record<string, unknown> = {},
+  onSelectGraphicOption?: (text: string) => void,
 ): ReactNode | null {
   if (!SPECIALIZED_TOOLS.has(toolName)) return null;
   const data = (output ?? {}) as Output;
@@ -1710,7 +1795,22 @@ export function renderSpecializedTool(
           {typeof data.svgPath === 'string' && (
             <p className="truncate text-[10px] text-muted-foreground">{data.svgPath}</p>
           )}
+          {typeof data.visualReview === 'object' &&
+            data.visualReview !== null &&
+            (data.visualReview as Record<string, unknown>).performed === true &&
+            typeof (data.visualReview as Record<string, unknown>).notes === 'string' && (
+              <details className="border-t pt-2 text-xs">
+                <summary className="cursor-pointer text-muted-foreground">Visual review</summary>
+                <p className="mt-2 whitespace-pre-wrap text-foreground/80">
+                  {String((data.visualReview as Record<string, unknown>).notes)}
+                </p>
+              </details>
+            )}
         </div>
+      ) : null;
+    case 'proposeGraphicConcepts':
+      return data.success ? (
+        <GraphicConceptsCard output={data} onSelect={onSelectGraphicOption} />
       ) : null;
     case 'readTerminalTranscript':
       return Array.isArray(data.blocks) ? (

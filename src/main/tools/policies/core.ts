@@ -16,7 +16,7 @@ const t = (
   approval ? { capability, approval, reason } : { capability };
 
 export const coreToolPolicies: ToolPolicyMap = {
-  generateGraphic: t('write-local'),
+  generateGraphic: t('cost'),
   // ── Project reads ──────────────────────────────────────────────────────────
   // `getProjectBrief` runs a read-only subagent over project metadata, files
   // and repo tools; it returns a brief and changes nothing.
