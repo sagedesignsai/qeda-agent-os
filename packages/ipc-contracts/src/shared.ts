@@ -19,15 +19,15 @@ import type { AppSettings } from '../../../src/main/ai/settings.js';
 import type { ChatGPTSignInOptions, ChatGPTStatus } from '../../../src/main/ai/chatgpt-account.js';
 import type { MotionDocument } from '../../../src/lib/motion/types.js';
 import type { SkillCopilot, SkillPackage, SkillSummary } from '../../../src/main/ai/skills.js';
-import type { BuilderModeId } from '../../../src/lib/builder/modes.js';
-import type { AcpAgentAvailability } from '../../../src/lib/acp/types.js';
-import type { BuilderReference } from '../../../src/lib/builder/references.js';
+import type { BuilderModeId } from './builder/modes.js';
+import type { AcpAgentAvailability } from './acp-types.js';
+import type { BuilderReference } from './builder/references.js';
 import type {
   BuilderLivePickResult,
   BuilderLiveSnapshot,
   BuilderLiveStatus,
   BuilderLiveViewport,
-} from '../../../src/lib/builder/live.js';
+} from './builder/live.js';
 import type { TraceProject } from '../../../src/lib/trace/types.js';
 import type {
   InstalledPrimitivePack,
@@ -140,7 +140,7 @@ import type {
   ProjectFileSource,
   ProjectFileTextResult,
 } from '../../../src/lib/project-files.js';
-import type { CodeProject } from '../../../src/main/db/code-projects.js';
+import type { CodeProject } from './code-project.js';
 import type { GamificationState } from '../../../src/lib/gamification.js';
 import type { PdfDocumentRecord, PdfDocumentSummary } from '../../../src/main/db/documents.js';
 import type {
@@ -191,7 +191,7 @@ import type {
   McpToolSummary,
   McpTransportKind,
   McpServerPreset,
-} from '../../../src/lib/builder/engine.js';
+} from './builder/engine.js';
 import type {
   Contact,
   ContactChannel,
@@ -333,7 +333,7 @@ export type { SerperImage, ImageFormatFilter, DownloadResourceResult };
 import type {
   BuilderConnectionStatus,
   BuilderModelOption,
-} from '../../../src/lib/builder/types.js';
+} from './builder/types.js';
 import type {
   BuilderActiveSessionSummary,
   BuilderSessionEvent,
@@ -341,23 +341,23 @@ import type {
   BuilderSessionStart,
   BuilderSessionState,
   BuilderWorktreeEntry,
-} from '../../../src/lib/builder/session.js';
+} from './builder/session.js';
 import type {
   BuilderWorkspace,
   BuilderFileNode,
   BuilderFileChange,
-} from '../../../src/lib/builder/workspace.js';
-import type { BuilderPreviewStatus } from '../../../src/lib/builder/preview.js';
+} from './builder/workspace.js';
+import type { BuilderPreviewStatus } from './builder/preview.js';
 export type {
   BuilderPreviewOwner,
   BuilderPreviewState,
   BuilderPreviewStatus,
-} from '../../../src/lib/builder/preview.js';
+} from './builder/preview.js';
 export type {
   BuilderConnectionStatus,
   BuilderConnectionState,
   BuilderModelOption,
-} from '../../../src/lib/builder/types.js';
+} from './builder/types.js';
 export type {
   BuilderActiveSessionSummary,
   BuilderSessionEvent,
@@ -367,20 +367,20 @@ export type {
   BuilderSessionSummary,
   BuilderFormReply,
   BuilderWorktreeEntry,
-} from '../../../src/lib/builder/session.js';
+} from './builder/session.js';
 export type {
   BuilderWorkspace,
   BuilderFile,
   BuilderFileChange,
   BuilderFileNode,
   BuilderChangeKind,
-} from '../../../src/lib/builder/workspace.js';
+} from './builder/workspace.js';
 import type {
   AgentPlan,
   PlanItem,
   PlanItemStatus,
   AgentPlanEvent,
-} from '../../../src/lib/agent-plan.js';
+} from './agent-plan.js';
 export type { AgentPlan, PlanItem, PlanItemStatus, AgentPlanEvent };
 
 import type {
@@ -522,5 +522,5 @@ export type {
 
 // OpenCode setup types (renderer-facing). Re-exported so the renderer never
 // reaches into the main-process modules directly.
-export type { OpenCodeDetection } from '../../../src/main/opencode/detection.js';
-export type { RegistrationResult } from '../../../src/main/opencode/registration.js';
+export type { OpenCodeDetection } from './opencode.js';
+export type { RegistrationResult } from './opencode.js';

@@ -1,11 +1,5 @@
-'use client';
-
-import { AspectRatio as AspectRatioPrimitive } from 'radix-ui';
-
-function AspectRatio({
-  ...props
-}: React.ComponentProps<typeof AspectRatioPrimitive.Root>) {
-  return <AspectRatioPrimitive.Root data-slot="aspect-ratio" {...props} />;
-}
-
-export { AspectRatio };
+/**
+ * Compatibility shim — implementation moved to @qeda/ui.
+ * Tracked in docs/MONOREPO_MIGRATION.md (Phase 4).
+ */
+export * from '@qeda/ui/aspect-ratio';

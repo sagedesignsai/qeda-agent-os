@@ -21,7 +21,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from '../../../src/components/ui/tooltip.js';
+} from '@qeda/ui/tooltip';
 import {
   useSessionUsageSummary,
   formatTokens,

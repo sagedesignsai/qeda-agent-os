@@ -50,3 +50,19 @@ import type { AutonomousOperatorChannels } from './domains/autonomous-operator.j
 export interface IpcChannels extends MotionChannels, NovaTrace2dVectorMotionChannels, TraceVideoExportHiddenRenderWindowChannels, McpServerManagementChannels, OllamaLocalModelsChannels, SerperResourceSearchDownloadChannels, WorkspaceChannels, ResearchChannels, AgentChatStreamingViaIpcEventEmitterChannels, AgenticTerminalChannels, ProjectsTheProductivitySpineChannels, ProjectFileBrowserChannels, AdhdTaskManagerChannels, FocusSystemBreakdownStepsChannels, FocusSystemTimeBlockingChannels, FocusSystemSessionsStatsChannels, GamificationDopamineSystemChannels, NativeRemindersOsNotificationsChannels, AiFocusCopilotChannels, FocusCopilotAgentChatStreamingViaIpcEventsChannels, RawPtyShellShellModeShellIntegrationChannels, DocumentStudioReactPdfDocumentComposerChannels, StudioShowcaseVideoGeneratorRecorderChannels, ComputerUseScreenCaptureInputChannels, StudioCopilotAutonomousVideoDirectorAgentChannels, TraceCopilotAiNovatraceCompositionAgentChannels, MotionCopilotAiMotionSceneDirectorAgentChannels, ModelBuilderAi3dModelBuilderAgentChannels, ModelBuilderLiveBlenderSessionArchitectModeChannels, DocumentDrafterProfessionalDocumentDraftingAgentChannels, PresenceChannels, EmbeddedPresenceBrowserWebcontentsviewTabsChannels, MusicChannels, MusicCopilotDjAgentChannels, TextToSpeechChannels, NativeShellIntegrationChannels, AssetReferencesProjectFileImportsContextForAnySurfaceChannels, AutonomousOperatorChannels {}
 
 export type ChannelName = keyof IpcChannels;
+
+export * from './agent-plan.js';
+export * from './acp-types.js';
+export * from './localhost-urls.js';
+export * from './code-project.js';
+export * from './opencode.js';
+export * from './builder/activity.js';
+export * from './builder/engine.js';
+export * from './builder/interactions.js';
+export * from './builder/preview.js';
+export * from './builder/session.js';
+export * from './builder/types.js';
+export * from './builder/workspace.js';
+export * from './builder/modes.js';
+export * from './builder/live.js';
+export * from './builder/references.js';

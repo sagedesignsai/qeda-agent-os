@@ -6,7 +6,7 @@ import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
-} from '../../../src/components/ai-elements/conversation.js';
+} from '@qeda/ui/ai-elements/conversation';
 import {
   PromptInput,
   PromptInputBody,
@@ -14,12 +14,12 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
-} from '../../../src/components/ai-elements/prompt-input.js';
+} from '@qeda/ui/ai-elements/prompt-input';
 import { MessageList } from '../../../src/components/chat/MessageList.js';
-import { PlanPanel } from '../../../src/components/plan/PlanPanel.js';
-import { Button } from '../../../src/components/ui/button.js';
-import { cn } from '../../../src/lib/utils.js';
-import type { AgentPlan } from '../../../src/lib/agent-plan.js';
+import { PlanPanel } from '@qeda/ui/PlanPanel';
+import { Button } from '@qeda/ui/button';
+import { cn } from '@qeda/ui/utils';
+import type { AgentPlan } from '@qeda/ipc-contracts';
 import type { UseAgentChatReturn } from './use-agent-chat.js';
 import { CopilotTokenBadge } from './CopilotTokenBadge.js';
 

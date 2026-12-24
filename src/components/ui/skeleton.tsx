@@ -1,13 +1,5 @@
-import { cn } from 'cn';
-
-function Skeleton({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <div
-      data-slot="skeleton"
-      className={cn('animate-pulse rounded-md bg-muted', className)}
-      {...props}
-    />
-  );
-}
-
-export { Skeleton };
+/**
+ * Compatibility shim — implementation moved to @qeda/ui.
+ * Tracked in docs/MONOREPO_MIGRATION.md (Phase 4).
+ */
+export * from '@qeda/ui/skeleton';

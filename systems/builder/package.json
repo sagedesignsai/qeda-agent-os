@@ -1,0 +1,23 @@
+{
+  "name": "@qeda/system-builder",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Qeda coding Builder system: engines, IPC, stores, and renderer surfaces.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./main": "./src/main.ts",
+    "./renderer": "./src/renderer.ts",
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@qeda/agent-core": "workspace:*",
+    "@qeda/ipc-contracts": "workspace:*",
+    "@qeda/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

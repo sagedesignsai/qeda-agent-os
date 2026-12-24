@@ -1,6 +1,5 @@
-/*
- * shadcn/ui components in this project import `cn` straight from the `cn`
- * package. This module keeps the `@/lib/utils` alias (used by custom and
- * third-party registry items) pointing at the same helper.
+/**
+ * Compatibility shim — implementation moved to @qeda/ui.
+ * Tracked in docs/MONOREPO_MIGRATION.md (Phase 4).
  */
-export { cn } from 'cn';
+export { cn } from '@qeda/ui/utils';

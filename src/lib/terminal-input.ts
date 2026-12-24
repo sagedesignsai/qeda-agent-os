@@ -155,18 +155,8 @@ export function formatDuration(ms: number): string {
   return `${minutes}m ${remainder}s`;
 }
 
-/** Regex matching local development server addresses (localhost, 127.0.0.1, 0.0.0.0). */
-export const LOCALHOST_REGEX =
-  /(https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/[^\s"')\]]*)?)/gi;
+export { LOCALHOST_REGEX, extractLocalhostUrls } from '@qeda/ipc-contracts';
 
-/** Extract unique local dev server URLs from stdout/stderr (e.g. Next.js, Vite). */
-export function extractLocalhostUrls(text: string): string[] {
-  if (!text) return [];
-  const matches = text.match(LOCALHOST_REGEX);
-  if (!matches) return [];
-  const cleaned = matches.map((u) => u.replace(/[.,;:)\]]+$/, ''));
-  return Array.from(new Set(cleaned));
-}
 
 /** Detect whether a command or its output represents a unified Git diff. */
 export function isGitDiff(cmd?: string, text?: string): boolean {

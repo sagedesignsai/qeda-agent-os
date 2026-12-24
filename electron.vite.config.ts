@@ -26,12 +26,23 @@ const workspacePackages = [
   '@qeda/agent-core',
   '@qeda/copilot-ui',
   '@qeda/opencode-builder',
+  '@qeda/ui',
+  '@qeda/system-builder',
 ];
 const workspaceAliases = {
   '@qeda/ipc-contracts': path.join(root, 'packages/ipc-contracts/src/index.ts'),
   '@qeda/db-core': path.join(root, 'packages/db-core/src/index.ts'),
+  '@qeda/agent-core/acp': path.join(root, 'packages/agent-core/src/acp/index.ts'),
   '@qeda/agent-core': path.join(root, 'packages/agent-core/src/index.ts'),
   '@qeda/copilot-ui': path.join(root, 'packages/copilot-ui/src/index.ts'),
+  '@qeda/ui': path.join(root, 'packages/ui/src'),
+  '@qeda/system-builder/host': path.join(root, 'systems/builder/src/host.ts'),
+  '@qeda/system-builder/main': path.join(root, 'systems/builder/src/main.ts'),
+  '@qeda/system-builder/renderer': path.join(
+    root,
+    'systems/builder/src/renderer.ts',
+  ),
+  '@qeda/system-builder': path.join(root, 'systems/builder/src'),
 };
 
 export default defineConfig({

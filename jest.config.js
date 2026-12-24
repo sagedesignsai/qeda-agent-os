@@ -15,8 +15,23 @@ module.exports = {
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@qeda/ipc-contracts$': '<rootDir>/packages/ipc-contracts/src/index.ts',
     '^@qeda/agent-core$': '<rootDir>/packages/agent-core/src/index.ts',
+    '^@qeda/agent-core/acp$': '<rootDir>/packages/agent-core/src/acp/index.ts',
+    '^@qeda/agent-core/acp/(.*)$':
+      '<rootDir>/packages/agent-core/src/acp/$1.ts',
     '^@qeda/copilot-ui$': '<rootDir>/packages/copilot-ui/src/index.ts',
     '^@qeda/db-core$': '<rootDir>/packages/db-core/src/index.ts',
+    '^@qeda/ui$': '<rootDir>/packages/ui/src/index.ts',
+    '^@qeda/ui/utils$': '<rootDir>/packages/ui/src/utils.ts',
+    '^@qeda/ui/use-mobile$': '<rootDir>/packages/ui/src/use-mobile.ts',
+    '^@qeda/ui/PlanPanel$': '<rootDir>/packages/ui/src/PlanPanel.tsx',
+    '^@qeda/ui/PromptCapsule$': '<rootDir>/packages/ui/src/PromptCapsule.tsx',
+    '^@qeda/ui/ai-elements/(.*)$': '<rootDir>/packages/ui/src/ai-elements/$1.tsx',
+    '^@qeda/ui/(.*)$': '<rootDir>/packages/ui/src/$1.tsx',
+    '^@qeda/system-builder$': '<rootDir>/systems/builder/src/index.ts',
+    '^@qeda/system-builder/main$': '<rootDir>/systems/builder/src/main.ts',
+    '^@qeda/system-builder/renderer$':
+      '<rootDir>/systems/builder/src/renderer.ts',
+    '^@qeda/system-builder/host$': '<rootDir>/systems/builder/src/host.ts',
     // TypeScript ESM-style relative imports ('./x.js' for './x.ts').
     '^(\\.{1,2}/.*)\\.js$': '$1',
     // ESM-only packages that Jest cannot require directly.
@@ -55,7 +70,7 @@ module.exports = {
   transform: {
     // Workspace packages inherit nodenext from tsconfig.base.json. Jest needs
     // them emitted as CommonJS, same as the OpenCode plugin.
-    '^<rootDir>/packages/.+\\.(ts|tsx)$': [
+    '^<rootDir>/(packages|systems)/.+\\.(ts|tsx)$': [
       toolingRequire.resolve('ts-jest'),
       {
         compiler: toolingRequire.resolve('typescript'),

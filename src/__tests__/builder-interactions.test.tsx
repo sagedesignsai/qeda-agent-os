@@ -14,7 +14,13 @@ import { BuilderToolCall } from '@/components/builder/tools/BuilderToolCall';
 import type { BuilderFormRequest } from '@/lib/builder/interactions';
 import type { ToolPart } from '@/components/ai-elements/tool';
 
-jest.mock('@/components/ai-elements/tool', () => ({
+global.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
+jest.mock('@qeda/ui/ai-elements/tool', () => ({
   Tool: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ToolContent: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
@@ -33,7 +39,7 @@ jest.mock('@/components/ai-elements/tool', () => ({
   ToolOutput: () => null,
 }));
 
-jest.mock('@/components/ui/switch', () => ({
+jest.mock('@qeda/ui/switch', () => ({
   Switch: ({
     checked,
     onCheckedChange,
