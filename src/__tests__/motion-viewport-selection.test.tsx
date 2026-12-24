@@ -12,7 +12,7 @@ import { motionStore } from '@/hooks/use-motion-store';
 import { createStarterMotionDocument } from '@/lib/motion/defaults';
 import { buildMotionSceneCreation } from '@/lib/motion/scene-create';
 
-jest.mock('@/components/motion/scene/MotionSceneCanvas', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionSceneCanvas', () => ({
   MotionSceneCanvas: (props: {
     onSelectNode?: (
       id: string | null,

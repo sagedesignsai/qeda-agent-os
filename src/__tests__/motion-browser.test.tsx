@@ -18,7 +18,10 @@ jest.mock('react-router', () => ({
   useNavigate: () => navigateMock,
 }));
 
-jest.mock('@/components/PageHeader', () => ({ PageHeader: () => <header /> }));
+jest.mock('@qeda/ui', () => {
+  const actual = jest.requireActual('@qeda/ui');
+  return { ...actual, PageHeader: () => <header /> };
+});
 
 describe('Motion browser', () => {
   beforeEach(() => {

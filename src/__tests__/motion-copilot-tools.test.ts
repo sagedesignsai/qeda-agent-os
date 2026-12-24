@@ -14,7 +14,7 @@
 // tools/worldbuilder.ts statically imports @gltf-transform/core (ESM-only), which
 // jest's CJS runtime cannot load. This suite only needs the two tool names, so
 // stub the factory instead of dragging the GLB writer into the test process.
-jest.mock('../main/tools/worldbuilder', () => ({
+jest.mock('../../systems/motion/src/main/tools/worldbuilder', () => ({
   createWorldbuilderTools: () => ({
     'worldbuilder.generateFromLocation': {},
     'worldbuilder.swapModelPool': {},

@@ -89,6 +89,7 @@
     "@qeda/media-core": "workspace:*",
     "@qeda/system-builder": "workspace:*",
     "@qeda/system-studio": "workspace:*",
+    "@qeda/system-motion": "workspace:*",
     "@qeda/ui": "workspace:*",
     "@agentclientprotocol/sdk": "^2.12.0",
     "@ai-sdk/alibaba": "^2.0.93",

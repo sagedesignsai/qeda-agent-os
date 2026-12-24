@@ -1,6 +1,6 @@
 # Monorepo migration
 
-Qeda is moving from a single Electron package to a Bun workspace. Phase 0 cleaned leftover boilerplate and a broken diagnostics IPC path. Phase 1 enabled the workspace. Phase 2 extracted the shared IPC, agent-core, and Copilot UI foundations. Phase 3 modularized persistence into `@qeda/db-core`. Phase 4 extracted the first vertical system, `@qeda/system-builder`. Phase 4b extracted Showcase Studio as `@qeda/system-studio`.
+Qeda is moving from a single Electron package to a Bun workspace. Phase 0 cleaned leftover boilerplate and a broken diagnostics IPC path. Phase 1 enabled the workspace. Phase 2 extracted the shared IPC, agent-core, and Copilot UI foundations. Phase 3 modularized persistence into `@qeda/db-core`. Phase 4 extracted the first vertical system, `@qeda/system-builder`. Phase 4b extracted Showcase Studio as `@qeda/system-studio`. Phase 4c extracted Motion, Worldbuilder, 3D Model Builder, and Blender as `@qeda/system-motion`.
 
 ## Current layout
 
@@ -11,7 +11,9 @@ qeda-agent-os/                 Electron desktop app (repo root)
 │   ├── main/db/schema.ts      Thin re-export of `@qeda/db-core`
 │   ├── main/builder-host.ts   Electron/DB/settings adapters for Builder
 │   ├── main/studio-host.ts    Electron/DB/settings adapters for Studio
-│   └── renderer/studio-renderer-host.ts  Desktop chrome + Motion/Trace frame backends
+│   ├── main/motion-host.ts    Electron/DB/settings adapters for Motion
+│   ├── renderer/studio-renderer-host.ts  Desktop chrome + Motion/Trace frame backends
+│   └── renderer/motion-renderer-host.ts  Desktop MessageList adapter for Motion
 ├── release/app/               Packaged app manifest + native modules
 ├── plugins/qeda-builder/      Workspace package (`@qeda/opencode-builder`)
 ├── packages/
@@ -23,7 +25,8 @@ qeda-agent-os/                 Electron desktop app (repo root)
 │   └── ui/                    `@qeda/ui` — shadcn primitives, ai-elements, plan chrome
 └── systems/
     ├── builder/               `@qeda/system-builder` — first extracted domain system
-    └── studio/                `@qeda/system-studio` — Showcase Studio recorder, timeline, render
+    ├── studio/                `@qeda/system-studio` — Showcase Studio recorder, timeline, render
+    └── motion/                `@qeda/system-motion` — Motion, Worldbuilder, Model Builder, Blender
 ```
 
 Root `package.json` workspaces:
@@ -188,6 +191,70 @@ Intentionally deferred:
 - `@qeda/copilot-ui` still imports `MessageList`, `use-agent-chat` stream helpers, and `use-offline-ai` from `src/`.
 - Studio copilot still reaches Trace/Motion/Builder through the injected host rather than sibling system packages.
 
+## Phase 4c status — `systems/motion`
+
+Completed: Motion is `@qeda/system-motion`. This includes the 3D scene editor, Worldbuilder, 3D Model Builder / Architect / Blender live integration, Motion copilots, and the Motion timeline kit. Coding Builder (`/builder`) remains `@qeda/system-builder`. Trace editors, Music, Workspace, and Settings chrome stayed in `src/` for later extractions.
+
+### Motion dependency and sharing map
+
+**Moved to `packages/*` (shared):**
+
+| Shared piece | Destination | Why it is shared |
+| --- | --- | --- |
+| Motion project/asset/worldbuilder/remote/local-model/export IPC types | `@qeda/ipc-contracts` | Renderer, main, IPC domain maps, and Studio already consumed these contracts. This removes Motion-related `packages/ipc-contracts` → `src/` imports. |
+| Worldbuilder data contracts | `@qeda/ipc-contracts` | Pure types used by IPC, Motion UI, and Worldbuilder services. |
+| `ColorField` | `@qeda/ui` | Motion inspector and Settings Appearance both edit colours with the same control. |
+
+**Moved to `systems/motion` (system-owned):**
+
+- Main services: project/asset stores, local/remote model libraries, render host/jobs, showcase packaging, Worldbuilder sources/service
+- Blender headless runner, live session, Architect/hard-surface modes, reference critic
+- Motion / Model Builder / Worldbuilder tools, policies, copilots, and `motion:*` / `motion-copilot:*` / `model-builder:*` / `builder-live:*` IPC registration
+- Renderer pages, scene/timeline/viewport/inspector/export UI, Model Builder dialog, hooks, and the Motion-only timeline kit
+
+**Still injected from Electron (`src/main/motion-host.ts` and `src/renderer/motion-renderer-host.ts`):**
+
+- `ipcMain`, `app` paths, dialogs, shell, `nativeImage`, hidden render windows
+- `getDb()` (`better-sqlite3` stays in `src/main/db/client.ts`)
+- `getSettings()`, model/provider/vision resolution, MCP, skills, usage capture
+- Shared core agent tools and policies
+- Renderer `MessageList`
+
+**Studio / Trace relations:**
+
+- `systems/studio` still reaches Motion only through `StudioHost` (`getMotionProjectStore`, `createMotionTools`, showcase packaging). Studio never imports `@qeda/system-motion`.
+- `src/renderer/studio-motion-backend.ts` stays in desktop composition and now loads Motion's export stage from `@qeda/system-motion/renderer`.
+- Trace keeps its own projects, editors, and `trace:*` IPC. The historical `nova-trace-2d-vector-motion` channel map is Trace, not Motion.
+- Studio motion cards / composition-motion remain Studio chrome.
+
+**Left in `src/` on purpose:**
+
+- `src/main/media/{motion,motion-preview,blender-preview,builder-live}.ts` — desktop `qeda-media://` protocol adapters, same pattern as Studio media.
+- `src/renderer/motion-render.tsx` / `motion-render.html` — electron-vite hidden-window entry.
+- `src/renderer/studio-motion-backend.ts` — Studio↔Motion frame backend composition.
+- Trace, Music, Workspace, Settings, Projects chrome, and Chat `MessageList`.
+- Compatibility re-export shims at the old Motion paths so not-yet-extracted systems and existing tests keep compiling.
+
+### Remaining Motion shims
+
+Tracked compatibility re-exports (safe to delete after call sites move):
+
+- `src/lib/motion/**`, `src/lib/timeline/**`, `src/lib/blender-preview.ts`, `src/lib/builder/model-package.ts`
+- `src/components/motion/**`, `src/components/model-builder/**`, `src/components/timeline/**`
+- `src/hooks/use-motion-*.ts`, `src/hooks/use-model-builder.ts`, `src/hooks/use-builder-live.ts`
+- `src/main/motion/**`, `src/main/blender/**`, `src/main/builder/modes/**`, `src/main/builder/reference-critic.ts`, `src/main/builder-references-store.ts`
+- `src/main/ai/{motion-*,model-builder-agent,blender-specialist-agent}.ts`
+- `src/main/tools/{motion*,worldbuilder,blender,builder-architect,builder-live,builder-package,model-builder-subagent}.ts`
+- `src/main/tools/policies/{motion,model-builder}.ts`
+- `src/main/ipc/handlers/{motion-*,model-builder,builder-live,builder-references}.ts`
+- `src/renderer/pages/Motion.tsx`, `src/renderer/pages/MotionBrowser.tsx`
+
+Intentionally deferred:
+
+- `@qeda/ipc-contracts` still type-imports models from unextracted systems (Trace editors, Music, Workspace, Chat, Settings).
+- `@qeda/copilot-ui` still imports `MessageList`, `use-agent-chat` stream helpers, and `use-offline-ai` from `src/`.
+- Media protocol adapters stay in `src/main/media` until a later desktop relocation.
+
 ### System package contract (Phases 4c+)
 
 Every later system (`studio`, `motion`, `trace`, `terminal`, `music`, `workspace`) should follow this template:
@@ -203,7 +270,7 @@ Every later system (`studio`, `motion`, `trace`, `terminal`, `music`, `workspace
 
 ## Remaining phases
 
-**Phase 4c+ — Extract the remaining domain systems** using the contract above: `motion`, `trace`, `terminal`, `music`, `workspace`.
+**Phase 4d+ — Extract the remaining domain systems** using the contract above: `trace`, `terminal`, `music`, `workspace`.
 
 **Phase 5 — Relocate the desktop app.** Move the Electron app into an `apps/*` workspace package after the shared packages and systems no longer depend on root-relative `src/` paths.
 

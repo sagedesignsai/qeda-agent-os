@@ -1,14 +1,7 @@
 /**
- * main/motion/vendor-modules.d.ts
- * ─────────────────────────────────────────────────────────────────────────────
- * Minimal CJS declarations for runtime dependencies that do not ship types.
+ * Compatibility shim — implementation moved during Phase 4c.
+ * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-
-declare module 'write-file-atomic' {
-  const writeFileAtomic: (
-    filename: string,
-    data: string | Uint8Array,
-    options?: unknown,
-  ) => Promise<void>;
-  export default writeFileAtomic;
-}
+import { ensureMotionHost } from '../motion-host';
+ensureMotionHost();
+export * from '../../../systems/motion/src/main/motion/vendor-modules.d';

@@ -3,8 +3,10 @@ import './index.css';
 import App from './App';
 import { syncInstalledPrimitivePacks } from '@/lib/studio/primitives/pack-sync';
 import { ensureStudioRendererHost } from './studio-renderer-host';
+import { ensureMotionRendererHost } from './motion-renderer-host';
 
 ensureStudioRendererHost();
+ensureMotionRendererHost();
 
 const container = document.getElementById('root') as HTMLElement;
 const root = createRoot(container);

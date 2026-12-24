@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Button } from '@/components/ui/button';
 import { CompassIcon, MonitorIcon, MoonIcon, SunIcon } from 'lucide-react';
 import { useAppearance } from '@/hooks/use-appearance';
-import { ColorField } from '@/components/motion/inspector/controls/color-field';
+import { ColorField } from '@qeda/ui';
 import { THEME_PRESETS, TOKEN_NAMES } from '@/lib/theme-presets';
 
 const THEMES = [

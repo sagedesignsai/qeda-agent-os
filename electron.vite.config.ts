@@ -30,6 +30,7 @@ const workspacePackages = [
   '@qeda/system-builder',
   '@qeda/media-core',
   '@qeda/system-studio',
+  '@qeda/system-motion',
 ];
 const workspaceAliases = {
   '@qeda/ipc-contracts': path.join(root, 'packages/ipc-contracts/src/index.ts'),
@@ -53,6 +54,13 @@ const workspaceAliases = {
     'systems/studio/src/renderer.ts',
   ),
   '@qeda/system-studio': path.join(root, 'systems/studio/src'),
+  '@qeda/system-motion/host': path.join(root, 'systems/motion/src/host.ts'),
+  '@qeda/system-motion/main': path.join(root, 'systems/motion/src/main.ts'),
+  '@qeda/system-motion/renderer': path.join(
+    root,
+    'systems/motion/src/renderer.ts',
+  ),
+  '@qeda/system-motion': path.join(root, 'systems/motion/src'),
 };
 
 export default defineConfig({

@@ -11,6 +11,11 @@ jest.mock('@/components/motion/scene/MotionSceneCanvas', () => ({
     <div data-testid="mock-scene-canvas" data-view-mode={props.viewMode} />
   ),
 }));
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionSceneCanvas', () => ({
+  MotionSceneCanvas: (props: { viewMode: string }) => (
+    <div data-testid="mock-scene-canvas" data-view-mode={props.viewMode} />
+  ),
+}));
 
 describe('Worldbuilder UI & Play Mode', () => {
   beforeEach(() => {

@@ -13,3 +13,5 @@ export type { OverflowMenuItem } from './OverflowMenu.js';
 export { TraceTransformGizmo } from './TraceTransformGizmo.js';
 export type { TraceTransformGizmoProps } from './TraceTransformGizmo.js';
 export * from './gizmo-geometry.js';
+export { ColorField } from './ColorField.js';
+export type { ColorFieldProps } from './ColorField.js';

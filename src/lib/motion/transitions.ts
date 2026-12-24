@@ -1,6 +1,5 @@
 /**
- * Compatibility shim — implementation moved during Phase 4b.
+ * Compatibility shim — implementation moved during Phase 4c.
  * Tracked in docs/MONOREPO_MIGRATION.md.
  */
-export { MOTION_SHADER_TRANSITIONS, MOTION_SHADER_TRANSITION_IDS, isMotionShaderTransitionName, describeMotionTransition } from '@qeda/ipc-contracts';
-export type { MotionShaderTransitionName } from '@qeda/ipc-contracts';
+export * from '../../../systems/motion/src/lib/motion/transitions';

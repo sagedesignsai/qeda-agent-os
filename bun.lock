@@ -33,6 +33,7 @@
         "@qeda/media-core": "workspace:*",
         "@qeda/opencode-builder": "workspace:*",
         "@qeda/system-builder": "workspace:*",
+        "@qeda/system-motion": "workspace:*",
         "@qeda/system-studio": "workspace:*",
         "@qeda/ui": "workspace:*",
         "@radix-ui/react-use-controllable-state": "^1.2.6",
@@ -207,6 +208,20 @@
       "version": "0.0.0",
       "dependencies": {
         "@qeda/agent-core": "workspace:*",
+        "@qeda/ipc-contracts": "workspace:*",
+        "@qeda/ui": "workspace:*",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+    },
+    "systems/motion": {
+      "name": "@qeda/system-motion",
+      "version": "0.0.0",
+      "dependencies": {
+        "@qeda/agent-core": "workspace:*",
+        "@qeda/copilot-ui": "workspace:*",
         "@qeda/ipc-contracts": "workspace:*",
         "@qeda/ui": "workspace:*",
       },
@@ -814,6 +829,8 @@
     "@qeda/opencode-builder": ["@qeda/opencode-builder@workspace:plugins/qeda-builder"],
 
     "@qeda/system-builder": ["@qeda/system-builder@workspace:systems/builder"],
+
+    "@qeda/system-motion": ["@qeda/system-motion@workspace:systems/motion"],
 
     "@qeda/system-studio": ["@qeda/system-studio@workspace:systems/studio"],
 

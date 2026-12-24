@@ -13,7 +13,7 @@ jest.mock('@react-three/drei', () => ({
 // The composer pulls in `postprocessing`, which reads a large slice of Three at
 // module load. This test is about the canvas module graph, not rendering, so the
 // composer is stubbed; the look pipeline has its own tests.
-jest.mock('@/components/motion/scene/MotionLookComposer', () => ({
+jest.mock('../../systems/motion/src/renderer/components/motion/scene/MotionLookComposer', () => ({
   MotionLookComposer: () => null,
 }));
 

@@ -19,7 +19,11 @@
       "@qeda/system-studio": ["./systems/studio/src/index.ts"],
       "@qeda/system-studio/main": ["./systems/studio/src/main.ts"],
       "@qeda/system-studio/renderer": ["./systems/studio/src/renderer.ts"],
-      "@qeda/system-studio/host": ["./systems/studio/src/host.ts"]
+      "@qeda/system-studio/host": ["./systems/studio/src/host.ts"],
+      "@qeda/system-motion": ["./systems/motion/src/index.ts"],
+      "@qeda/system-motion/main": ["./systems/motion/src/main.ts"],
+      "@qeda/system-motion/renderer": ["./systems/motion/src/renderer.ts"],
+      "@qeda/system-motion/host": ["./systems/motion/src/host.ts"]
     },
     "outDir": ".erb/dll",
     "rootDir": ".",
@@ -30,6 +34,7 @@
     // Disconnected legacy prototype; its stale tests are not part of the app typecheck.
     "src/__tests__/motion-pipeline-*.test.ts",
     "src/lib/motion/pipeline",
+    "systems/motion/src/lib/motion/pipeline",
     "release/build",
     "release/app/dist",
     ".erb/dll",

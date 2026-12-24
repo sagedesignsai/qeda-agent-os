@@ -63,19 +63,19 @@ import type {
   MotionAssetCommit,
   MotionImportError,
   MotionStagedAsset,
-} from '../../../src/main/motion/asset-store.js';
+} from './motion/ipc-types.js';
 import type {
   MotionBackupSummary,
   MotionOpenResult,
   MotionProjectSummary,
-} from '../../../src/main/motion/project-store.js';
+} from './motion/ipc-types.js';
 import type {
   WorldbuilderBuildInput,
   WorldbuilderBuildOutput,
   WorldbuilderPreviewOutput,
-} from '../../../src/main/motion/worldbuilder/service.js';
-import type { GeoBBox } from '../../../src/lib/motion/worldbuilder/types.js';
-import type { MotionLocalModelEntry } from '../../../src/main/motion/local-models.js';
+} from './motion/ipc-types.js';
+import type { GeoBBox } from './motion/worldbuilder-types.js';
+import type { MotionLocalModelEntry } from './motion/ipc-types.js';
 import type {
   MotionRemoteAssetHit,
   MotionRemoteAssetKind,
@@ -84,7 +84,7 @@ import type {
   MotionRemoteProvenance,
   MotionRemoteProviderId,
   MotionRemoteVariant,
-} from '../../../src/main/motion/remote-assets.js';
+} from './motion/ipc-types.js';
 import type {
   Notebook,
   Page,
