@@ -39,6 +39,10 @@ jest.mock('@/hooks/use-builder-session', () => ({
   ...jest.requireActual('@/hooks/use-builder-session'),
   useBuilderSession: jest.fn(),
 }));
+jest.mock(
+  '../../systems/builder/src/renderer/hooks/use-builder-session',
+  () => jest.requireMock('@/hooks/use-builder-session'),
+);
 
 jest.mock('@/hooks/use-builder-runtime', () => ({
   useBuilderRuntime: () => ({
@@ -51,6 +55,11 @@ jest.mock('@/hooks/use-builder-runtime', () => ({
     refresh: jest.fn(),
   }),
 }));
+
+jest.mock(
+  '../../systems/builder/src/renderer/hooks/use-builder-runtime',
+  () => jest.requireMock('@/hooks/use-builder-runtime'),
+);
 
 jest.mock('@/hooks/use-builder-workspace', () => {
   const { useState } = jest.requireActual<typeof import('react')>('react');
@@ -76,6 +85,10 @@ jest.mock('@/hooks/use-builder-workspace', () => {
     },
   };
 });
+jest.mock(
+  '../../systems/builder/src/renderer/hooks/use-builder-workspace',
+  () => jest.requireMock('@/hooks/use-builder-workspace'),
+);
 
 const mockedUseBuilderSession = useBuilderSession as unknown as jest.Mock;
 
@@ -182,8 +195,8 @@ function makeSessionApi() {
 
 describe('useBuilderSession.chooseWorkspace', () => {
   const { useBuilderSession: useRealBuilderSession } = jest.requireActual<
-    typeof import('@/hooks/use-builder-session')
-  >('@/hooks/use-builder-session');
+    typeof import('../../systems/builder/src/renderer/hooks/use-builder-session')
+  >('../../systems/builder/src/renderer/hooks/use-builder-session');
 
   it('passes a path through as the picker default and binds the picked folder', async () => {
     const invoke = installIpc({
@@ -254,8 +267,8 @@ describe('useBuilderSession.chooseWorkspace', () => {
 
 describe('useBuilderSession.detachSession', () => {
   const { useBuilderSession: useRealBuilderSession } = jest.requireActual<
-    typeof import('@/hooks/use-builder-session')
-  >('@/hooks/use-builder-session');
+    typeof import('../../systems/builder/src/renderer/hooks/use-builder-session')
+  >('../../systems/builder/src/renderer/hooks/use-builder-session');
 
   it('releases the session over the detach channel without stopping it', async () => {
     const invoke = installIpc();
@@ -279,6 +292,10 @@ describe('Builder project scope', () => {
   beforeEach(() => {
     sessionApi = makeSessionApi();
     mockedUseBuilderSession.mockReturnValue(sessionApi);
+    const systemSession = jest.requireMock(
+      '../../systems/builder/src/renderer/hooks/use-builder-session',
+    ) as { useBuilderSession: jest.Mock };
+    systemSession.useBuilderSession.mockReturnValue(sessionApi);
     window.matchMedia = jest.fn().mockReturnValue({
       matches: false,
       addEventListener: jest.fn(),

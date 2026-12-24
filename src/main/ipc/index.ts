@@ -80,6 +80,7 @@ import { registerDocumentDrafterHandlers } from './handlers/document-drafter';
 import { registerSerperHandlers } from './handlers/serper';
 import { registerBuilderHandlers } from './handlers/builder';
 import { registerOpencodeSetupHandlers } from './handlers/opencode-setup';
+import { ensureBuilderHost } from '../builder-host';
 import { registerPresenceHandlers } from './handlers/presence';
 import { registerMotionProjectsHandlers } from './handlers/motion-projects';
 import { registerMotionExportHandlers } from './handlers/motion-export';
@@ -113,6 +114,7 @@ import { registerContextDiagnosticsHandlers } from './handlers/context-diagnosti
  * appeared in the original file so a future bisect reads sensibly.
  */
 export function registerIpcHandlers(mainWindow: BrowserWindow): void {
+  ensureBuilderHost();
   registerSessionsHandlers({ mainWindow });
   registerSettingsHandlers({ mainWindow });
   registerSkillsHandlers();
